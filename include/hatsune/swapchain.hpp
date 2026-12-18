@@ -129,7 +129,9 @@ namespace hatsune
         ///         Calling resize will recreate the swapchain with the proper window size.
         /// WARNING:
         /// * Due to wsi limitations this function will WAIT IDLE THE DEVICE.
-        void resize();
+        /// Pass the new framebuffer size in pixels for Wayland. Fixed-extent
+        /// surfaces (Win32, X11) use the size reported by the window system.
+        void resize(Extent2D framebuffer_extent = {});
         /// @brief Recreates swapchain with new present mode.
         /// WARNING:
         /// * Due to wsi limitations this function will WAIT IDLE THE DEVICE.

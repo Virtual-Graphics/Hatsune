@@ -149,8 +149,16 @@ namespace hatsune
         return result;
     }
 
-    void Swapchain::resize()
+    void Swapchain::resize(Extent2D framebuffer_extent)
     {
+        if (auto * window = std::get_if<NativeWindowInfoWayland>(&object->info.native_window_info))
+        {
+            if (framebuffer_extent.x && framebuffer_extent.y)
+            {
+                window->width = framebuffer_extent.x;
+                window->height = framebuffer_extent.y;
+            }
+        }
         check_result(object->recreate(), "failed to resize swapchain", {BackendResult::SUCCESS, BackendResult::ERROR_OUT_OF_DATE_KHR});
     }
 
