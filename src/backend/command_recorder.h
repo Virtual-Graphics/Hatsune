@@ -18,7 +18,7 @@ typedef struct
 {
     void const * data;
     uint64_t size;
-} daxa_PushConstantInfo;
+} daxa_PushDataInfo;
 
 typedef struct
 {
@@ -417,7 +417,7 @@ DAXA_NO_DISCARD daxa_Result
 daxa_cmd_reset_event(daxa_CommandRecorder cmd_enc, daxa_ResetEventInfo const * info);
 
 DAXA_NO_DISCARD daxa_Result
-daxa_cmd_push_constant(daxa_CommandRecorder cmd_enc, daxa_PushConstantInfo const * info);
+daxa_cmd_push_data(daxa_CommandRecorder cmd_enc, daxa_PushDataInfo const * info);
 DAXA_NO_DISCARD daxa_Result
 daxa_cmd_set_ray_tracing_pipeline(daxa_CommandRecorder cmd_enc, daxa_RayTracingPipeline pipeline);
 DAXA_NO_DISCARD daxa_Result

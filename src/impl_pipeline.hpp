@@ -6,18 +6,17 @@
 
 using namespace hatsune;
 
-static inline constexpr usize pipeline_manager_MAX_ATTACHMENTS = 16;
-
 struct PipelineZombie
 {
     VkPipeline vk_pipeline = {};
+    std::array<VkShaderEXT, 6> shader_objects = {};
 };
 
 struct ImplPipeline : ImplHandle
 {
     daxa_Device device = {};
     VkPipeline vk_pipeline = {};
-    VkPipelineLayout vk_pipeline_layout = {};
+    std::array<VkShaderEXT, 6> shader_objects = {};
 
     template <typename Pipeline>
     static void zero_ref_callback(ImplHandle const * handle);
@@ -25,6 +24,11 @@ struct ImplPipeline : ImplHandle
 
 struct daxa_ImplRasterPipeline final : ImplPipeline
 {
+    static constexpr std::array stages{
+        VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
+        VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, VK_SHADER_STAGE_FRAGMENT_BIT,
+        VK_SHADER_STAGE_TASK_BIT_EXT, VK_SHADER_STAGE_MESH_BIT_EXT,
+    };
     RasterPipelineInfo info = {};
 };
 

@@ -1,0 +1,5 @@
+add_executable(hatsune_test_shader_objects main.cpp)
+target_link_libraries(hatsune_test_shader_objects PRIVATE hatsune::shader_manager)
+target_compile_definitions(hatsune_test_shader_objects PRIVATE HATSUNE_SAMPLE_PATH="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME shader_objects COMMAND hatsune_test_shader_objects)
+hatsune_gpu_tests(shader_objects)

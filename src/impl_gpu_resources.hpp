@@ -12,8 +12,6 @@
 //          hot data should be stored in pre-allocated flat array
 //          cold data should be allocated on demand into growing address stable container (similar to DynamicArenaVector8k)
 
-// TODO:    Remove buffer descriptors.
-// TODO:    Remove tlas descriptors.
 
 namespace hatsune
 {
@@ -191,6 +189,7 @@ namespace hatsune
             // That is because we can not guarantee uniqueness of ids when the version wraps back to 0.
             // Clear slot MUST HAPPEN before pushing into free list.
             this->paged_data.at(page)->at(offset) = {};
+            this->hot_data.at(id.index).first = {};
             if (version != DAXA_ID_VERSION_MASK /* this is the maximum value a version is allowed to reach */)
             {
                 std::unique_lock l{mut};
@@ -245,7 +244,7 @@ namespace hatsune
                 for (usize new_page = this->valid_page_count.load(std::memory_order_relaxed); new_page <= page; ++new_page)
                 {
                     this->paged_data[new_page] = std::make_unique<PageT>();
-                    for (u32 i = 0; i < PAGE_SIZE; ++i)
+                    for (u32 i = 0; i < PAGE_SIZE && new_page * PAGE_SIZE + i < max_resources; ++i)
                     {
                         this->hot_data.at(new_page * PAGE_SIZE + i).second.store(pack_version_refcnt(1ull, 0ull), std::memory_order_relaxed);
                     }
@@ -424,30 +423,33 @@ namespace hatsune
         GpuResourcePool<ImplTlasSlot> tlas_slots = {};
         GpuResourcePool<ImplBlasSlot> blas_slots = {};
 
-        VkDescriptorSetLayout vk_descriptor_set_layout = {};
-        VkDescriptorSet vk_descriptor_set = {};
-        VkDescriptorPool vk_descriptor_pool = {};
+        struct Heap
+        {
+            VkBuffer buffer = {};
+            VmaAllocation allocation = {};
+            std::byte * mapped = {};
+            VkBindHeapInfoEXT binding = {.sType = VK_STRUCTURE_TYPE_BIND_HEAP_INFO_EXT};
+        } resources, samplers;
 
-        // Contains pipeline layouts with varying push constant range size.
-        // The first size is 0 word, second is 1 word, all others are a power of two (maximum is DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE).
-        std::array<VkPipelineLayout, DAXA_PIPELINE_LAYOUT_COUNT> pipeline_layouts = {};
+        VkDevice device = {};
+        VmaAllocator allocator = {};
+        PFN_vkWriteResourceDescriptorsEXT write_resources = {};
+        PFN_vkWriteSamplerDescriptorsEXT write_samplers = {};
+        PFN_vkCmdBindResourceHeapEXT bind_resources = {};
+        PFN_vkCmdBindSamplerHeapEXT bind_samplers = {};
+        PFN_vkCmdPushDataEXT push_data = {};
+        std::array<VkDescriptorSetAndBindingMappingEXT, 6> mappings = {};
+        VkShaderDescriptorSetAndBindingMappingInfoEXT shader_mapping = {};
 
-        auto initialize(
-            u32 max_buffers,
-            u32 max_images,
-            u32 max_samplers,
-            u32 max_acceleration_structures,
-            VkDevice device,
-            VkBuffer device_address_buffer,
-            PFN_vkSetDebugUtilsObjectNameEXT vkSetDebugUtilsObjectNameEXT) -> daxa_Result;
-        void cleanup(VkDevice device);
+        auto initialize(daxa_Device owner) -> daxa_Result;
+        void cleanup();
+        void bind(VkCommandBuffer commands) const;
+        auto write_buffer(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result;
+        auto write_image(u32 index, VkImageViewCreateInfo const & view, ImageUsageFlags usage) const -> daxa_Result;
+        auto write_sampler(u32 index, VkSamplerCreateInfo const & sampler) const -> daxa_Result;
+        auto write_tlas(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result;
+
+      private:
+        auto write(u32 binding, u32 index, VkDescriptorType type, VkResourceDescriptorDataEXT data) const -> daxa_Result;
     };
-
-    void write_descriptor_set_sampler(VkDevice vk_device, VkDescriptorSet vk_descriptor_set, VkSampler vk_sampler, u32 index);
-
-    void write_descriptor_set_buffer(VkDevice vk_device, VkDescriptorSet vk_descriptor_set, VkBuffer vk_buffer, VkDeviceSize offset, VkDeviceSize range, u32 index);
-
-    void write_descriptor_set_image(VkDevice vk_device, VkDescriptorSet vk_descriptor_set, VkImageView vk_image_view, ImageUsageFlags usage, u32 index);
-
-    void write_descriptor_set_acceleration_structure(VkDevice vk_device, VkDescriptorSet vk_descriptor_set, VkAccelerationStructureKHR vk_acceleration_structure, u32 index);
 } // namespace hatsune

@@ -25,7 +25,7 @@ auto main(int argc, char ** argv) -> int
         .source = inline_source ? hatsune::ShaderSource{hatsune::ShaderCode{"#include \"fill.slang\"\n"}}
                                 : hatsune::ShaderSource{hatsune::ShaderFile{"fill.slang"}},
         .defines = {{"USE_BINDLESS", bindless ? "1" : "0"}},
-        .push_constant_size = bindless ? sizeof(hatsune::BufferId) : sizeof(hatsune::DeviceAddress),
+        .push_data_size = bindless ? sizeof(hatsune::BufferId) : sizeof(hatsune::DeviceAddress),
     });
     if (result.is_err())
     {
@@ -51,9 +51,9 @@ auto main(int argc, char ** argv) -> int
                                      {
                                          ti.recorder.set_pipeline(*pipeline);
                                          if (bindless)
-                                             ti.recorder.push_constant(ti.id(output));
+                                             ti.recorder.push_data(ti.id(output));
                                          else
-                                             ti.recorder.push_constant(ti.device_address(output).value());
+                                             ti.recorder.push_data(ti.device_address(output).value());
                                          ti.recorder.dispatch({count / 32, 1, 1}); }));
         graph.copy_buffer_to_buffer({.src_buffer = output, .dst_buffer = staging});
         // Declare host visibility here; the CPU must still wait for completion below.

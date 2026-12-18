@@ -46,7 +46,7 @@ namespace hatsune
         std::vector<ShaderCompileInfo> miss_hit_infos = {};
         std::vector<RayTracingShaderGroupInfo> shader_groups_infos = {};
         u32 max_ray_recursion_depth = {};
-        u32 push_constant_size = DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE;
+        u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         std::string name = {};
     };
 
@@ -58,7 +58,7 @@ namespace hatsune
         std::optional<bool> enable_debug_info = {};
         std::optional<ShaderCreateFlags> create_flags = {};
         std::optional<u32> required_subgroup_size = {};
-        u32 push_constant_size = DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE;
+        u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         std::string name = {};
     };
 
@@ -74,7 +74,7 @@ namespace hatsune
         Optional<DepthTestInfo> depth_test = {};
         RasterizerInfo raster = {};
         TesselationInfo tesselation = {};
-        u32 push_constant_size = DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE;
+        u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         std::string name = {};
     };
 

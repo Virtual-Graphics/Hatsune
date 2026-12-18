@@ -6,11 +6,13 @@ Hatsune is an independent fork of Daxa by Patrick Ahrens (Ipotrick) and contribu
 
 Hatsune 是面向 Vulkan 1.4 的 C++23 框架。公共接口只有 C++，源码着色器只支持 Slang。不依赖 VulcalEngine 或 Vulchovy，也不在 Daxa 之上再封装一层 RHI。
 
-目前已经能通过资源 ID 或 GPU 地址访问缓冲区，用 TaskGraph 调度计算、复制、加速结构构建和光追。Ray Tracing Pipeline 和 Ray Query 共用同一个三角形场景。**当前 Bindless 实现仍使用上游的全局描述符集，参数通过 Push Constants 传递。** Descriptor Heap、Push Data、Shader Object 和反射生成 C++ 类型属于[后续迁移](HATSUNE.md)。
+Graphics 和 Compute 使用 **Shader Object**，Ray Tracing 使用专用 `VkPipeline` 和 SBT。三者共享 Bindless 描述符堆、Buffer Device Address 和 Push Data。TaskGraph 可以调度计算、复制、加速结构构建与光追。详见[迁移进度](HATSUNE.md)。
+
+运行设备必须支持 Vulkan 1.4、`VK_EXT_descriptor_heap`（至少 256 字节 Push Data）、`VK_EXT_shader_object` 和 Shader Draw Parameters；不提供旧描述符集或传统图形、计算管线回退。光追按设备能力单独检测。
 
 ## 构建与运行
 
-在仓库根目录运行。需要 CMake 3.28+、Ninja、C++23 编译器、Vulkan 1.4 SDK 和 `vk_mem_alloc.h`。默认还需要提供 `slang::slang` 的 Slang CMake 包。Linux 下先加载 Vulkan SDK 环境，确认 `VULKAN_SDK` 已设置。开发环境使用 GCC 16、Vulkan SDK 1.4.357.1 和 Slang 2026.13.1。
+在仓库根目录运行。需要 CMake 3.28+、Ninja、C++23 编译器、含以上扩展头文件的 Vulkan 1.4 SDK 和 `vk_mem_alloc.h`。默认还需要提供 `slang::slang` 的 Slang CMake 包。Linux 下先加载 Vulkan SDK 环境，确认 `VULKAN_SDK` 已设置。开发环境使用 GCC 16、Vulkan SDK 1.4.357.1 和 Slang 2026.13.1。
 
 ```sh
 cmake --preset hatsune
@@ -19,6 +21,19 @@ ctest --preset hatsune
 ```
 
 `hatsune` 是 Debug 预设。将三条命令中的 `hatsune` 换成 `release` 可构建和测试 Release。
+
+### 着色器与参数
+
+公共类型 `RasterPipeline` 和 `ComputePipeline` 持有 Shader Object，光栅状态在绑定时动态设置。Slang 中的 `[[vk::binding]]` 由 Vulkan 在创建着色器时映射到设备的资源堆或采样器堆，不需要用户分配描述符集。Slang 仍用 `[[vk::push_constant]]` 声明参数块，命令端使用 `vkCmdPushDataEXT`：
+
+```cpp
+// 创建时指定 .push_data_size = sizeof(Params)，须为 4 的倍数且不超过 256。
+recorder.set_pipeline(compute);
+recorder.push_data(params);
+recorder.dispatch({1, 1, 1});
+```
+
+[离屏回归](tests/shader_objects/main.cpp) 用三角形填满颜色附件，通过独立图像视图和采样器读出 `39`，再通过存储图像写入 `46`，同时验证 `BufferId` 到设备地址的映射。
 
 ### 无窗口光追示例
 

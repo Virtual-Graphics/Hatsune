@@ -31,7 +31,9 @@ auto main() -> int
         [shader("vertex")] float4 vertex() : SV_Position { return float4(0, 0, 0, 1); }
         [shader("compute")] [numthreads(1, 1, 1)] void compute() {}
     )"};
-    if (!expect_error(manager.add_compute_pipeline({.source = code, .entry_point = "vertex"}), "Expected stage comp") ||
+    if (!expect_error(manager.add_compute_pipeline({.source = code, .entry_point = "compute", .push_data_size = 3}), "not a multiple of 4") ||
+        !expect_error(manager.add_compute_pipeline({.source = code, .entry_point = "compute", .push_data_size = hs::MAX_PUSH_DATA_SIZE + 4}), "exceeds the maximum size") ||
+        !expect_error(manager.add_compute_pipeline({.source = code, .entry_point = "vertex"}), "Expected stage comp") ||
         !expect_error(manager.add_compute_pipeline({.source = code, .entry_point = "missing"}), "Failed to find entry point"))
         return 1;
 

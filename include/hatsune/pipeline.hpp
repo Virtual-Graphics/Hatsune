@@ -64,7 +64,7 @@ namespace hatsune
         Span<RayTracingShaderGroupInfo const> shader_groups = {};
         Span<struct RayTracingPipelineLibrary const> pipeline_libraries = {};
         u32 max_ray_recursion_depth = {};
-        u32 push_constant_size = DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE;
+        u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         SmallString name = {};
     };
 
@@ -119,7 +119,7 @@ namespace hatsune
     struct ComputePipelineInfo
     {
         ShaderInfo shader_info = {};
-        u32 push_constant_size = DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE;
+        u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         SmallString name = {};
     };
 
@@ -222,7 +222,7 @@ namespace hatsune
         Optional<DepthTestInfo> depth_test = {};
         Optional<TesselationInfo> tesselation = {};
         RasterizerInfo raster = {};
-        u32 push_constant_size = DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE;
+        u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         SmallString name = {};
     };
 

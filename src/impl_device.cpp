@@ -169,11 +169,9 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
     {
         if (result != DAXA_RESULT_SUCCESS)
         {
-            self->gpu_sro_table.buffer_slots.unsafe_destroy_zombie_slot(id);
             if (hot_data.vk_buffer)
-            {
-                vkDestroyBuffer(self->vk_device, hot_data.vk_buffer, nullptr);
-            }
+                vmaDestroyBuffer(self->vma_allocator, hot_data.vk_buffer, ret.vma_allocation);
+            self->gpu_sro_table.buffer_slots.unsafe_destroy_zombie_slot(id);
         }
     };
 
@@ -257,7 +255,6 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
         // On failure the defer destroys the buffer.
         _DAXA_RETURN_IF_ERROR(result, result)
 
-        opt_memory_block->inc_child_refcnt();
         if (host_accessible)
         {
             hot_data.host_address = static_cast<void *>(static_cast<u8 *>(opt_memory_block->alloc_info.pMappedData) + opt_offset);
@@ -288,16 +285,12 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
     }
 
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_buffer(
-            self->vk_device,
-            self->gpu_sro_table.vk_descriptor_set, hot_data.vk_buffer,
-            0,
-            static_cast<VkDeviceSize>(ret.info.size),
-            id.index);
+        result = self->gpu_sro_table.write_buffer(id.index, hot_data.device_address, ret.info.size);
+        _DAXA_RETURN_IF_ERROR(result, result);
     }
 
+    if (opt_memory_block)
+        opt_memory_block->inc_child_refcnt();
     *out_id = std::bit_cast<daxa_BufferId>(id);
     return result;
 }
@@ -439,7 +432,6 @@ auto create_image_helper(daxa_Device self, daxa_ImageInfo const * info, daxa_Ima
         result = static_cast<daxa_Result>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &ret.view_slot.vk_image_view));
         _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_DEFAULT_IMAGE_VIEW);
 
-        opt_memory_block->inc_child_refcnt();
     }
 
     if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && info->name.size != 0)
@@ -464,15 +456,11 @@ auto create_image_helper(daxa_Device self, daxa_ImageInfo const * info, daxa_Ima
     }
 
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_image(
-            self->vk_device,
-            self->gpu_sro_table.vk_descriptor_set,
-            ret.view_slot.vk_image_view,
-            std::bit_cast<ImageUsageFlags>(ret.info.usage),
-            id.index);
+        result = self->gpu_sro_table.write_image(id.index, vk_image_view_create_info, std::bit_cast<ImageUsageFlags>(ret.info.usage));
+        _DAXA_RETURN_IF_ERROR(result, result);
     }
+    if (opt_memory_block)
+        opt_memory_block->inc_child_refcnt();
     *out_id = std::bit_cast<daxa_ImageId>(id);
     return result;
 }
@@ -521,6 +509,8 @@ auto create_acceleration_structure_helper(
     {
         if (result != DAXA_RESULT_SUCCESS)
         {
+            if (hot_data.vk_acceleration_structure)
+                self->vkDestroyAccelerationStructureKHR(self->vk_device, hot_data.vk_acceleration_structure, nullptr);
             // Only destroy buffers this acceleration structure owns, never a user provided one.
             // Must happen before the slot is cleared.
             if (ret.owns_buffer && !ret.buffer_id.is_empty())
@@ -598,13 +588,8 @@ auto create_acceleration_structure_helper(
 
     if (vk_as_type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_acceleration_structure(
-            self->vk_device,
-            self->gpu_sro_table.vk_descriptor_set,
-            hot_data.vk_acceleration_structure,
-            id.index);
+        result = self->gpu_sro_table.write_tlas(id.index, hot_data.device_address, ret.info.size);
+        _DAXA_RETURN_IF_ERROR(result, result);
     }
 
     *out_id = std::bit_cast<typename std::remove_pointer<decltype(out_id)>::type>(id);
@@ -1066,11 +1051,11 @@ auto daxa_dvc_create_image_view(daxa_Device self, daxa_ImageViewInfo const * inf
     {
         if (result != DAXA_RESULT_SUCCESS)
         {
-            self->gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(id);
             if (image_slot.view_slot.vk_image_view)
             {
                 vkDestroyImageView(self->vk_device, image_slot.view_slot.vk_image_view, nullptr);
             }
+            self->gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(id);
         }
     };
 
@@ -1129,14 +1114,8 @@ auto daxa_dvc_create_image_view(daxa_Device self, daxa_ImageViewInfo const * inf
     }
 
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_image(
-            self->vk_device,
-            self->gpu_sro_table.vk_descriptor_set,
-            ret.vk_image_view,
-            std::bit_cast<ImageUsageFlags>(parent_image_slot.info.usage),
-            id.index);
+        result = self->gpu_sro_table.write_image(id.index, vk_image_view_create_info, std::bit_cast<ImageUsageFlags>(parent_image_slot.info.usage));
+        _DAXA_RETURN_IF_ERROR(result, result);
         *out_id = std::bit_cast<daxa_ImageViewId>(id);
     }
     return result;
@@ -1163,11 +1142,11 @@ auto daxa_dvc_create_sampler(daxa_Device self, daxa_SamplerInfo const * info, da
     {
         if (result != DAXA_RESULT_SUCCESS)
         {
-            self->gpu_sro_table.sampler_slots.unsafe_destroy_zombie_slot(id);
             if (ret.vk_sampler)
             {
                 vkDestroySampler(self->vk_device, ret.vk_sampler, nullptr);
             }
+            self->gpu_sro_table.sampler_slots.unsafe_destroy_zombie_slot(id);
         }
     };
 
@@ -1216,9 +1195,8 @@ auto daxa_dvc_create_sampler(daxa_Device self, daxa_SamplerInfo const * info, da
     }
 
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_sampler(self->vk_device, self->gpu_sro_table.vk_descriptor_set, ret.vk_sampler, id.index);
+        result = self->gpu_sro_table.write_sampler(id.index, vk_sampler_create_info);
+        _DAXA_RETURN_IF_ERROR(result, result);
     }
     *out_id = std::bit_cast<daxa_SamplerId>(id);
     return result;
@@ -1820,7 +1798,11 @@ auto daxa_dvc_collect_garbage(daxa_Device self) -> daxa_Result
         self->pipeline_zombies,
         [&](auto & pipeline_zombie)
         {
-            vkDestroyPipeline(self->vk_device, pipeline_zombie.vk_pipeline, nullptr);
+            for (auto shader : pipeline_zombie.shader_objects)
+                if (shader)
+                    self->vkDestroyShaderEXT(self->vk_device, shader, nullptr);
+            if (pipeline_zombie.vk_pipeline)
+                vkDestroyPipeline(self->vk_device, pipeline_zombie.vk_pipeline, nullptr);
         });
     check_and_cleanup_gpu_resources(
         self->semaphore_zombies,
@@ -2057,20 +2039,19 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
     self->info = std::bit_cast<DeviceInfo>(info);
 
     // Verify DeviceOptions:
-    if (self->info.max_allowed_buffers > self->properties.limits.max_descriptor_set_storage_buffers || self->info.max_allowed_buffers == 0)
+    if (self->info.max_allowed_buffers > GpuResourcePool<>::MAX_RESOURCE_COUNT || self->info.max_allowed_buffers == 0)
     {
         result = DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_BUFFER_COUNT;
     }
     _DAXA_RETURN_IF_ERROR(result, result)
 
-    auto const max_device_supported_images_in_set = std::min(self->properties.limits.max_descriptor_set_sampled_images, self->properties.limits.max_descriptor_set_storage_images);
-    if (self->info.max_allowed_images > max_device_supported_images_in_set || self->info.max_allowed_images == 0)
+    if (self->info.max_allowed_images > GpuResourcePool<>::MAX_RESOURCE_COUNT || self->info.max_allowed_images == 0)
     {
         result = DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_IMAGE_COUNT;
     }
     _DAXA_RETURN_IF_ERROR(result, result)
 
-    if (self->info.max_allowed_samplers > self->properties.limits.max_descriptor_set_samplers || self->info.max_allowed_samplers == 0)
+    if (self->info.max_allowed_samplers > GpuResourcePool<>::MAX_RESOURCE_COUNT || self->info.max_allowed_samplers == 0)
     {
         result = DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_SAMPLER_COUNT;
     }
@@ -2078,7 +2059,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
 
     if ((properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) != 0)
     {
-        if (self->info.max_allowed_acceleration_structures > self->properties.acceleration_structure_properties.value.max_descriptor_set_update_after_bind_acceleration_structures ||
+        if (self->info.max_allowed_acceleration_structures > GpuResourcePool<>::MAX_RESOURCE_COUNT ||
             self->info.max_allowed_acceleration_structures == 0)
         {
             result = DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_ACCELERATION_STRUCTURE_COUNT;
@@ -2210,10 +2191,41 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
 
     // Query ext function pointers
     {
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_DYNAMIC_STATE_3)
+        // VK_EXT_shader_object exposes the dynamic state commands without separately
+        // enabling the legacy extended dynamic state feature families.
+        auto load = [&](auto & fn, char const * name)
         {
-            self->vkCmdSetRasterizationSamplesEXT = r_cast<PFN_vkCmdSetRasterizationSamplesEXT>(vkGetDeviceProcAddr(self->vk_device, "vkCmdSetRasterizationSamplesEXT"));
+            fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(vkGetDeviceProcAddr(self->vk_device, name));
+            if (!fn)
+                result = DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
+        };
+        load(self->vkCreateShadersEXT, "vkCreateShadersEXT");
+        load(self->vkDestroyShaderEXT, "vkDestroyShaderEXT");
+        load(self->vkCmdBindShadersEXT, "vkCmdBindShadersEXT");
+        load(self->vkCmdSetVertexInputEXT, "vkCmdSetVertexInputEXT");
+        load(self->vkCmdSetPatchControlPointsEXT, "vkCmdSetPatchControlPointsEXT");
+        load(self->vkCmdSetTessellationDomainOriginEXT, "vkCmdSetTessellationDomainOriginEXT");
+        load(self->vkCmdSetPolygonModeEXT, "vkCmdSetPolygonModeEXT");
+        load(self->vkCmdSetDepthClampEnableEXT, "vkCmdSetDepthClampEnableEXT");
+        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_CONSERVATIVE_RASTERIZATION)
+        {
+            load(self->vkCmdSetConservativeRasterizationModeEXT, "vkCmdSetConservativeRasterizationModeEXT");
+            load(self->vkCmdSetExtraPrimitiveOverestimationSizeEXT, "vkCmdSetExtraPrimitiveOverestimationSizeEXT");
         }
+        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_LINE_RASTERIZATION)
+        {
+            load(self->vkCmdSetLineRasterizationModeEXT, "vkCmdSetLineRasterizationModeEXT");
+            load(self->vkCmdSetLineStippleEnableEXT, "vkCmdSetLineStippleEnableEXT");
+        }
+        load(self->vkCmdSetAlphaToCoverageEnableEXT, "vkCmdSetAlphaToCoverageEnableEXT");
+        load(self->vkCmdSetAlphaToOneEnableEXT, "vkCmdSetAlphaToOneEnableEXT");
+        load(self->vkCmdSetLogicOpEnableEXT, "vkCmdSetLogicOpEnableEXT");
+        load(self->vkCmdSetColorBlendEnableEXT, "vkCmdSetColorBlendEnableEXT");
+        load(self->vkCmdSetColorBlendEquationEXT, "vkCmdSetColorBlendEquationEXT");
+        load(self->vkCmdSetColorWriteMaskEXT, "vkCmdSetColorWriteMaskEXT");
+        load(self->vkCmdSetRasterizationSamplesEXT, "vkCmdSetRasterizationSamplesEXT");
+        load(self->vkCmdSetSampleMaskEXT, "vkCmdSetSampleMaskEXT");
+        _DAXA_RETURN_IF_ERROR(result, result);
 
         if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
         {
@@ -2392,17 +2404,19 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
     {
         if (result != DAXA_RESULT_SUCCESS)
         {
+            if (self->gpu_sro_table.allocator)
+                self->gpu_sro_table.cleanup();
             if (self->vk_null_buffer)
             {
                 vmaDestroyBuffer(self->vma_allocator, self->vk_null_buffer, self->vk_null_buffer_vma_allocation);
             }
-            if (self->vk_null_image)
-            {
-                vmaDestroyImage(self->vma_allocator, self->vk_null_image, self->vk_null_image_vma_allocation);
-            }
             if (self->vk_null_image_view)
             {
                 vkDestroyImageView(self->vk_device, self->vk_null_image_view, nullptr);
+            }
+            if (self->vk_null_image)
+            {
+                vmaDestroyImage(self->vma_allocator, self->vk_null_image, self->vk_null_image_vma_allocation);
             }
             if (self->vk_null_sampler)
             {
@@ -2454,6 +2468,8 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
 
         result = static_cast<daxa_Result>(vmaCreateBuffer(self->vma_allocator, &null_buffer_buffer_create_info, &null_buffer_allocation_create_info, &self->vk_null_buffer, &self->vk_null_buffer_vma_allocation, &vma_allocation_info));
         _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_NULL_BUFFER)
+        VkBufferDeviceAddressInfo const null_address_info{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = self->vk_null_buffer};
+        self->null_buffer_address = vkGetBufferDeviceAddress(self->vk_device, &null_address_info);
 
         if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
         {
@@ -2532,6 +2548,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
 
         result = static_cast<daxa_Result>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &self->vk_null_image_view));
         _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_NULL_IMAGE_VIEW)
+        self->null_view = vk_image_view_create_info;
 
         if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
         {
@@ -2608,6 +2625,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
         };
         result = static_cast<daxa_Result>(vkCreateSampler(self->vk_device, &vk_sampler_create_info, nullptr, &self->vk_null_sampler));
         _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_NULL_SAMPLER)
+        self->null_sampler = vk_sampler_create_info;
 
         if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
         {
@@ -2624,7 +2642,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
         VkBufferUsageFlags const usage_flags =
             VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
             VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
         VkBufferCreateInfo const bda_buffer_create_info{
             .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -2640,7 +2658,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
         VmaAllocationCreateInfo const bda_allocation_create_info{
             .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT,
             .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
-            .requiredFlags = {},
+            .requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             .preferredFlags = {},
             .memoryTypeBits = std::numeric_limits<u32>::max(),
             .pool = nullptr,
@@ -2707,14 +2725,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
         }
     }
 
-    result = self->gpu_sro_table.initialize(
-        self->info.max_allowed_buffers,
-        self->info.max_allowed_images,
-        self->info.max_allowed_samplers,
-        (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) ? self->info.max_allowed_acceleration_structures : (~0u),
-        self->vk_device,
-        self->buffer_device_address_buffer,
-        self->vkSetDebugUtilsObjectNameEXT);
+    result = self->gpu_sro_table.initialize(self);
     _DAXA_RETURN_IF_ERROR(result, result)
 
     result = static_cast<daxa_Result>(vkEndCommandBuffer(init_cmd_buffer));
@@ -2811,6 +2822,8 @@ auto daxa_ImplDevice::new_swapchain_image(VkImage swapchain_image, VkFormat form
     {
         if (result != DAXA_RESULT_SUCCESS)
         {
+            if (ret.view_slot.vk_image_view)
+                vkDestroyImageView(vk_device, ret.view_slot.vk_image_view, nullptr);
             gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(id);
         }
     };
@@ -2879,9 +2892,8 @@ auto daxa_ImplDevice::new_swapchain_image(VkImage swapchain_image, VkFormat form
     }
 
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_image(this->vk_device, this->gpu_sro_table.vk_descriptor_set, ret.view_slot.vk_image_view, usage, id.index);
+        result = gpu_sro_table.write_image(id.index, view_ci, usage);
+        _DAXA_RETURN_IF_ERROR(result, result);
     }
 
     *out = std::bit_cast<ImageId>(id);
@@ -2896,9 +2908,8 @@ void daxa_ImplDevice::cleanup_buffer(BufferId id)
     ImplBufferSlot::HotData const & hot_data = this->gpu_sro_table.buffer_slots.unsafe_get_hot(gid);
     this->buffer_device_address_buffer_host_ptr[gid.index] = 0;
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_buffer(this->vk_device, this->gpu_sro_table.vk_descriptor_set, this->vk_null_buffer, 0, VK_WHOLE_SIZE, gid.index);
+        [[maybe_unused]] auto const reset = gpu_sro_table.write_buffer(gid.index, null_buffer_address, 4);
+        DAXA_DBG_ASSERT_TRUE_M(reset == DAXA_RESULT_SUCCESS, "Failed to reset descriptor");
     }
     if (buffer_slot.opt_memory_block != nullptr)
     {
@@ -2916,14 +2927,8 @@ void daxa_ImplDevice::cleanup_image(ImageId id)
     auto gid = std::bit_cast<GPUResourceId>(id);
     ImplImageSlot const & image_slot = gpu_sro_table.image_slots.unsafe_get(gid);
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_image(
-            this->vk_device,
-            this->gpu_sro_table.vk_descriptor_set,
-            this->vk_null_image_view,
-            std::bit_cast<ImageUsageFlags>(image_slot.info.usage),
-            gid.index);
+        [[maybe_unused]] auto const reset = gpu_sro_table.write_image(gid.index, null_view, std::bit_cast<ImageUsageFlags>(image_slot.info.usage));
+        DAXA_DBG_ASSERT_TRUE_M(reset == DAXA_RESULT_SUCCESS, "Failed to reset descriptor");
     }
     vkDestroyImageView(vk_device, image_slot.view_slot.vk_image_view, nullptr);
     if (image_slot.swapchain_image_index == NOT_OWNED_BY_SWAPCHAIN)
@@ -2945,9 +2950,8 @@ void daxa_ImplDevice::cleanup_image_view(ImageViewId id)
     DAXA_DBG_ASSERT_TRUE_M(gpu_sro_table.image_slots.unsafe_get(std::bit_cast<GPUResourceId>(id)).vk_image == VK_NULL_HANDLE, "can not destroy default image view of image");
     ImplImageViewSlot const & image_slot = gpu_sro_table.image_slots.unsafe_get(std::bit_cast<GPUResourceId>(id)).view_slot;
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_image(this->vk_device, this->gpu_sro_table.vk_descriptor_set, this->vk_null_image_view, ImageUsageFlagBits::SHADER_STORAGE | ImageUsageFlagBits::SHADER_SAMPLED, std::bit_cast<hatsune::ImageViewId>(id).index);
+        [[maybe_unused]] auto const reset = gpu_sro_table.write_image(std::bit_cast<GPUResourceId>(id).index, null_view, ImageUsageFlagBits::SHADER_STORAGE | ImageUsageFlagBits::SHADER_SAMPLED);
+        DAXA_DBG_ASSERT_TRUE_M(reset == DAXA_RESULT_SUCCESS, "Failed to reset descriptor");
     }
     vkDestroyImageView(vk_device, image_slot.vk_image_view, nullptr);
     gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
@@ -2957,9 +2961,8 @@ void daxa_ImplDevice::cleanup_sampler(SamplerId id)
 {
     ImplSamplerSlot const & sampler_slot = this->gpu_sro_table.sampler_slots.unsafe_get(std::bit_cast<GPUResourceId>(id));
     {
-        // Does not need external sync given we use update after bind.
-        // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_sampler(this->vk_device, this->gpu_sro_table.vk_descriptor_set, this->vk_null_sampler, std::bit_cast<GPUResourceId>(id).index);
+        [[maybe_unused]] auto const reset = gpu_sro_table.write_sampler(std::bit_cast<GPUResourceId>(id).index, null_sampler);
+        DAXA_DBG_ASSERT_TRUE_M(reset == DAXA_RESULT_SUCCESS, "Failed to reset descriptor");
     }
     vkDestroySampler(this->vk_device, sampler_slot.vk_sampler, nullptr);
     gpu_sro_table.sampler_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
@@ -2968,8 +2971,6 @@ void daxa_ImplDevice::cleanup_sampler(SamplerId id)
 void daxa_ImplDevice::cleanup_tlas(TlasId id)
 {
     ImplTlasSlot::HotData const & hot_data = this->gpu_sro_table.tlas_slots.unsafe_get_hot(std::bit_cast<GPUResourceId>(id));
-    // TODO(Raytracing): Add null acceleration structure:
-    // write_descriptor_set_acceleration_structure(this->vk_device, this->gpu_sro_table.vk_descriptor_set, this->vk_null_acceleration_structure, std::bit_cast<GPUResourceId>(id).index);
     this->vkDestroyAccelerationStructureKHR(this->vk_device, hot_data.vk_acceleration_structure, nullptr);
     gpu_sro_table.tlas_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
 }
@@ -3050,12 +3051,12 @@ void daxa_ImplDevice::zero_ref_callback(ImplHandle const * handle)
     DAXA_DBG_ASSERT_TRUE_M(result == DAXA_RESULT_SUCCESS, "failed to wait idle");
     self->commands.cleanup(self->vk_device);
     vmaDestroyBuffer(self->vma_allocator, self->buffer_device_address_buffer, self->buffer_device_address_buffer_allocation);
-    self->gpu_sro_table.cleanup(self->vk_device);
+    self->gpu_sro_table.cleanup();
+    vkDestroySampler(self->vk_device, self->vk_null_sampler, nullptr);
+    vkDestroyImageView(self->vk_device, self->vk_null_image_view, nullptr);
     vmaDestroyImage(self->vma_allocator, self->vk_null_image, self->vk_null_image_vma_allocation);
     vmaDestroyBuffer(self->vma_allocator, self->vk_null_buffer, self->vk_null_buffer_vma_allocation);
     vmaDestroyAllocator(self->vma_allocator);
-    vkDestroySampler(self->vk_device, self->vk_null_sampler, nullptr);
-    vkDestroyImageView(self->vk_device, self->vk_null_image_view, nullptr);
     for (auto & queue : self->queues)
     {
         queue.cleanup(self->vk_device);

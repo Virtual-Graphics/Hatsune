@@ -38,8 +38,28 @@ struct daxa_ImplDevice final : public ImplHandle
     VkDevice vk_device = {};
     VmaAllocator vma_allocator = {};
 
+    PFN_vkCreateShadersEXT vkCreateShadersEXT = {};
+    PFN_vkDestroyShaderEXT vkDestroyShaderEXT = {};
+    PFN_vkCmdBindShadersEXT vkCmdBindShadersEXT = {};
+
     // Dynamic State:
+    PFN_vkCmdSetVertexInputEXT vkCmdSetVertexInputEXT = {};
+    PFN_vkCmdSetPatchControlPointsEXT vkCmdSetPatchControlPointsEXT = {};
+    PFN_vkCmdSetTessellationDomainOriginEXT vkCmdSetTessellationDomainOriginEXT = {};
+    PFN_vkCmdSetPolygonModeEXT vkCmdSetPolygonModeEXT = {};
+    PFN_vkCmdSetDepthClampEnableEXT vkCmdSetDepthClampEnableEXT = {};
+    PFN_vkCmdSetConservativeRasterizationModeEXT vkCmdSetConservativeRasterizationModeEXT = {};
+    PFN_vkCmdSetExtraPrimitiveOverestimationSizeEXT vkCmdSetExtraPrimitiveOverestimationSizeEXT = {};
+    PFN_vkCmdSetLineRasterizationModeEXT vkCmdSetLineRasterizationModeEXT = {};
+    PFN_vkCmdSetLineStippleEnableEXT vkCmdSetLineStippleEnableEXT = {};
+    PFN_vkCmdSetAlphaToCoverageEnableEXT vkCmdSetAlphaToCoverageEnableEXT = {};
+    PFN_vkCmdSetAlphaToOneEnableEXT vkCmdSetAlphaToOneEnableEXT = {};
+    PFN_vkCmdSetLogicOpEnableEXT vkCmdSetLogicOpEnableEXT = {};
+    PFN_vkCmdSetColorBlendEnableEXT vkCmdSetColorBlendEnableEXT = {};
+    PFN_vkCmdSetColorBlendEquationEXT vkCmdSetColorBlendEquationEXT = {};
+    PFN_vkCmdSetColorWriteMaskEXT vkCmdSetColorWriteMaskEXT = {};
     PFN_vkCmdSetRasterizationSamplesEXT vkCmdSetRasterizationSamplesEXT = {};
+    PFN_vkCmdSetSampleMaskEXT vkCmdSetSampleMaskEXT = {};
 
     // Debug utils:
     PFN_vkSetDebugUtilsObjectNameEXT vkSetDebugUtilsObjectNameEXT = {};
@@ -84,6 +104,9 @@ struct daxa_ImplDevice final : public ImplHandle
     // BUT, accessing garbage descriptors normally causes a device lost immediately, making debugging much harder.
     // So instead of leaving dead descriptors dangle, hatsune overwrites them with 'null' descriptors that just contain some debug value (pink 0xFF00FFFF).
     // This in particular prevents device hang in the case of a use after free if the device does not encounter a race condition on the descriptor update before.
+    VkDeviceAddress null_buffer_address = {};
+    VkImageViewCreateInfo null_view = {};
+    VkSamplerCreateInfo null_sampler = {};
     VkBuffer vk_null_buffer = {};
     VkImage vk_null_image = {};
     VkImageView vk_null_image_view = {};

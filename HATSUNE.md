@@ -15,13 +15,13 @@ Hatsune 基于 [Daxa](UPSTREAM.md) 演进。构建方法和示例见 [README](RE
 - [光追图](examples/ray_tracing/graph.cpp) 声明两次构建、共享 scratch、BLAS/TLAS 遍历、SBT 读取、复制与主机读取的依赖。显式命令版仍作为对照。TraceRays 与 Compute Ray Query 都验证了替换顶点缓冲区后的图回放。
 - `execute()` 返回各队列实际提交的序号，可供 CPU 等待或传给后续 GPU 提交。[跨队列测试](tests/task_graph_submission/main.cpp) 在销毁图之后等待并读回数据，不依赖 Slang 编译器和光追硬件。
 
-## 3. 下一步：统一资源与参数模型
+## 3. 已跑通：统一资源与参数模型
 
-保留资源 ID、Buffer Device Address、动态渲染、Synchronization2 和时间线信号量。将目前的全局描述符集与 Push Constants 迁移到 Descriptor Heap 与 Push Data。先验证缓冲区、图像和采样器，再验证同一个 TLAS 能被 Compute Ray Query 与 RT Pipeline 访问。迁移期间持续运行现有回归，并逐步去掉 `src/backend/` 里镜像 C++ 结构的旧声明和强制转换。
+资源堆按设备报告的描述符大小、对齐和保留区分配，采样器使用独立的堆。SPIR-V 的 set/binding 装饰映射到存储缓冲区、存储图像、采样图像、采样器、设备地址表和 TLAS。命令通过 `push_data()` 写入参数。旧的描述符集、管线布局和 Push Constants 命令路径已移除。
 
-## 4. 分离着色器执行方式
+## 4. 已跑通：分离着色器执行方式
 
-Graphics 和 Compute 迁移到 Shader Object；Ray Tracing 保留专用 `VkPipeline`、着色器组与 SBT。两条执行路径共用上一步的资源和参数布局，不要求光追模拟 Shader Object。补充光栅离屏读回、多材质命中组、间接发射与管线热重载后的 SBT 重建测试。
+Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline`、着色器组与 SBT。两条路径共享资源堆和 Push Data。[离屏回归](tests/shader_objects/main.cpp) 覆盖 Vertex、Fragment、Compute 三个阶段和小容量堆；独立光追与图回放测试覆盖 TraceRays 和 Compute Ray Query。Mesh、曲面细分尚未做 GPU 回归。后续补充多材质命中组、间接发射与管线热重载后的 SBT 重建测试。
 
 ## 5. Slang 成为布局的唯一来源
 

@@ -75,12 +75,6 @@ auto r_cast(FROM_T * ptr)
     return reinterpret_cast<TO_T>(ptr);
 }
 
-// TODO: WTF IS THIS?!
-static inline constexpr char const * MAX_PUSH_CONSTANT_SIZE_ERROR = {"push constant size is limited to 128 bytes/ 32 device words"};
-static inline constexpr u32 GPU_TABLE_SET_BINDING = 0;
-static inline constexpr u32 CONSTANT_BUFFER_BINDING_SET = 1;
-static inline constexpr u32 CONSTANT_BUFFER_BINDING_COUNT = 8;
-
 auto infer_aspect_from_format(Format format) -> VkImageAspectFlags;
 
 auto make_subresource_range(ImageMipArraySlice const & slice, VkImageAspectFlags aspect) -> VkImageSubresourceRange;

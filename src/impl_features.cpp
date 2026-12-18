@@ -219,6 +219,18 @@ namespace hatsune
         calibrated_timestamps = extensions.extensions_present[extensions.physical_device_calibrated_timestamps_khr] ||
                                 extensions.extensions_present[extensions.physical_device_calibrated_timestamps_ext];
 
+        if (extensions.extensions_present[extensions.descriptor_heap_ext])
+        {
+            descriptor_heap = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_FEATURES_EXT, .pNext = chain};
+            chain = &descriptor_heap;
+        }
+        if (extensions.extensions_present[extensions.shader_object_ext])
+        {
+            shader_object = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_OBJECT_FEATURES_EXT, .pNext = chain};
+            chain = &shader_object;
+        }
+        shader_draw_parameters = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DRAW_PARAMETERS_FEATURES, .pNext = chain};
+        chain = &shader_draw_parameters;
         physical_device_features_2.pNext = chain;
         physical_device_features_2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     }
@@ -232,6 +244,9 @@ namespace hatsune
     };
 
     constexpr static std::array REQUIRED_FEATURES = std::array{
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, descriptor_heap.descriptorHeap), DAXA_MISSING_REQUIRED_VK_FEATURE_DESCRIPTOR_HEAP},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, shader_object.shaderObject), DAXA_MISSING_REQUIRED_VK_FEATURE_SHADER_OBJECT},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, shader_draw_parameters.shaderDrawParameters), DAXA_MISSING_REQUIRED_VK_FEATURE_SHADER_DRAW_PARAMETERS},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_features_2.features.shaderStorageImageMultisample), DAXA_MISSING_REQUIRED_VK_FEATURE_SHADER_STORAGE_IMAGE_MULTISAMPLE},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_features_2.features.imageCubeArray), DAXA_MISSING_REQUIRED_VK_FEATURE_IMAGE_CUBE_ARRAY},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_features_2.features.independentBlend), DAXA_MISSING_REQUIRED_VK_FEATURE_INDEPENDENT_BLEND},
@@ -252,11 +267,6 @@ namespace hatsune
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.shaderSampledImageArrayNonUniformIndexing), DAXA_MISSING_REQUIRED_VK_FEATURE_SHADER_SAMPLED_IMAGE_ARRAY_NON_UNIFORM_INDEXING},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.shaderStorageBufferArrayNonUniformIndexing), DAXA_MISSING_REQUIRED_VK_FEATURE_SHADER_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.shaderStorageImageArrayNonUniformIndexing), DAXA_MISSING_REQUIRED_VK_FEATURE_SHADER_STORAGE_IMAGE_ARRAY_NON_UNIFORM_INDEXING},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.descriptorBindingSampledImageUpdateAfterBind), DAXA_MISSING_REQUIRED_VK_FEATURE_DESCRIPTOR_BINDING_SAMPLED_IMAGE_UPDATE_AFTER_BIND},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.descriptorBindingStorageImageUpdateAfterBind), DAXA_MISSING_REQUIRED_VK_FEATURE_DESCRIPTOR_BINDING_STORAGE_IMAGE_UPDATE_AFTER_BIND},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.descriptorBindingStorageBufferUpdateAfterBind), DAXA_MISSING_REQUIRED_VK_FEATURE_DESCRIPTOR_BINDING_STORAGE_BUFFER_UPDATE_AFTER_BIND},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.descriptorBindingUpdateUnusedWhilePending), DAXA_MISSING_REQUIRED_VK_FEATURE_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.descriptorBindingPartiallyBound), DAXA_MISSING_REQUIRED_VK_FEATURE_DESCRIPTOR_BINDING_PARTIALLY_BOUND},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.runtimeDescriptorArray), DAXA_MISSING_REQUIRED_VK_FEATURE_RUNTIME_DESCRIPTOR_ARRAY},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_host_query_reset_features.hostQueryReset), DAXA_MISSING_REQUIRED_VK_FEATURE_HOST_QUERY_RESET},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_dynamic_rendering_features.dynamicRendering), DAXA_MISSING_REQUIRED_VK_FEATURE_DYNAMIC_RENDERING},
@@ -284,38 +294,32 @@ namespace hatsune
 
     constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
     };
 
     constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_RAY_QUERY_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_query_features_khr.rayQuery),
     };
 
     constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTracingPipeline),
     };
 
     constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_TRACE_RAYS_INDIRECT_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTracingPipeline),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTracingPipelineTraceRaysIndirect),
     };
 
     constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRAVERSAL_PRIMITIVE_CULLING_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTracingPipeline),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTraversalPrimitiveCulling),
     };
 
     constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_INVOCATION_REORDER_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_query_features_khr.rayQuery),
 
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_invocation_reorder_features_nv.rayTracingInvocationReorder),
@@ -323,7 +327,6 @@ namespace hatsune
 
     constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_POSITION_FETCH_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_query_features_khr.rayQuery),
 
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_position_fetch_features_khr.rayTracingPositionFetch),
@@ -457,7 +460,6 @@ namespace hatsune
     constexpr static std::array PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_CAPTURE_REPLAY_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructureCaptureReplay),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_query_features_khr.rayQuery),
     };
 

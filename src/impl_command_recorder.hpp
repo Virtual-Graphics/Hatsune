@@ -159,6 +159,7 @@ struct daxa_ImplCommandRecorder final : ImplHandle
 {
     daxa_Device device = {};
     bool in_renderpass = {};
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     daxa_CommandRecorderInfo info = {};
     std::array<VkMemoryBarrier2, COMMAND_RECORDER_BARRIER_MAX_BATCH_SIZE> memory_barrier_batch = {};
     std::array<VkImageMemoryBarrier2, COMMAND_RECORDER_BARRIER_MAX_BATCH_SIZE> image_barrier_batch = {};

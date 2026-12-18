@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #define DAXA_EXPORT_CXX
-inline constexpr std::uint32_t DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE = 128;
+namespace hatsune { inline constexpr std::uint32_t MAX_PUSH_DATA_SIZE = 256; }
 inline constexpr int DAXA_SMALL_STRING_CAPACITY = 63;
 
 // Opaque backend storage, never exposed as a C API.

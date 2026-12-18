@@ -887,13 +887,13 @@ namespace hatsune
         {
             return Result<RayTracingPipelineState>(std::string_view{"Device does not support ray tracing pipelines"});
         }
-        if (a_info.push_constant_size > DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE)
+        if (a_info.push_data_size > hatsune::MAX_PUSH_DATA_SIZE)
         {
-            return Result<RayTracingPipelineState>(std::string("push constant size of ") + std::to_string(a_info.push_constant_size) + std::string(" exceeds the maximum size of ") + std::to_string(DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE));
+            return Result<RayTracingPipelineState>(std::string("push data size of ") + std::to_string(a_info.push_data_size) + std::string(" exceeds the maximum size of ") + std::to_string(hatsune::MAX_PUSH_DATA_SIZE));
         }
-        if (a_info.push_constant_size % 4 != 0)
+        if (a_info.push_data_size % 4 != 0)
         {
-            return Result<RayTracingPipelineState>(std::string("push constant size of ") + std::to_string(a_info.push_constant_size) + std::string(" is not a multiple of 4(bytes)"));
+            return Result<RayTracingPipelineState>(std::string("push data size of ") + std::to_string(a_info.push_data_size) + std::string(" is not a multiple of 4(bytes)"));
         }
         auto pipe_result = RayTracingPipelineState{
             .pipeline_ptr = std::make_shared<RayTracingPipeline>(),
@@ -910,7 +910,7 @@ namespace hatsune
             .miss_hit_shaders = {},
             .shader_groups = {a_info.shader_groups_infos.data(), a_info.shader_groups_infos.size()},
             .max_ray_recursion_depth = a_info.max_ray_recursion_depth,
-            .push_constant_size = a_info.push_constant_size,
+            .push_data_size = a_info.push_data_size,
             .name = a_info.name,
         };
         auto ray_gen_spirv_result = std::vector<hatsune::Result<std::vector<unsigned int>>>();
@@ -1060,13 +1060,13 @@ namespace hatsune
 
     auto ImplPipelineManager::create_compute_pipeline(ComputePipelineCompileInfo const & a_info) -> Result<ComputePipelineState>
     {
-        if (a_info.push_constant_size > DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE)
+        if (a_info.push_data_size > hatsune::MAX_PUSH_DATA_SIZE)
         {
-            return Result<ComputePipelineState>(std::string("push constant size of ") + std::to_string(a_info.push_constant_size) + std::string(" exceeds the maximum size of ") + std::to_string(DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE));
+            return Result<ComputePipelineState>(std::string("push data size of ") + std::to_string(a_info.push_data_size) + std::string(" exceeds the maximum size of ") + std::to_string(hatsune::MAX_PUSH_DATA_SIZE));
         }
-        if (a_info.push_constant_size % 4 != 0)
+        if (a_info.push_data_size % 4 != 0)
         {
-            return Result<ComputePipelineState>(std::string("push constant size of ") + std::to_string(a_info.push_constant_size) + std::string(" is not a multiple of 4(bytes)"));
+            return Result<ComputePipelineState>(std::string("push data size of ") + std::to_string(a_info.push_data_size) + std::string(" is not a multiple of 4(bytes)"));
         }
         auto pipe_result = ComputePipelineState{
             .pipeline_ptr = std::make_shared<ComputePipeline>(),
@@ -1097,7 +1097,7 @@ namespace hatsune
                     a_info.required_subgroup_size.has_value() ? Optional{a_info.required_subgroup_size.value()} : hatsune::None,
                 .entry_point = "main",
             },
-            .push_constant_size = a_info.push_constant_size,
+            .push_data_size = a_info.push_data_size,
             .name = a_info.name.c_str(),
         });
         return Result<ComputePipelineState>(std::move(pipe_result));
@@ -1105,13 +1105,13 @@ namespace hatsune
 
     auto ImplPipelineManager::create_raster_pipeline(RasterPipelineCompileInfo const & a_info) -> Result<RasterPipelineState>
     {
-        if (a_info.push_constant_size > DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE)
+        if (a_info.push_data_size > hatsune::MAX_PUSH_DATA_SIZE)
         {
-            return Result<RasterPipelineState>(std::string("push constant size of ") + std::to_string(a_info.push_constant_size) + std::string(" exceeds the maximum size of ") + std::to_string(DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE));
+            return Result<RasterPipelineState>(std::string("push data size of ") + std::to_string(a_info.push_data_size) + std::string(" exceeds the maximum size of ") + std::to_string(hatsune::MAX_PUSH_DATA_SIZE));
         }
-        if (a_info.push_constant_size % 4 != 0)
+        if (a_info.push_data_size % 4 != 0)
         {
-            return Result<RasterPipelineState>(std::string("push constant size of ") + std::to_string(a_info.push_constant_size) + std::string(" is not a multiple of 4(bytes)"));
+            return Result<RasterPipelineState>(std::string("push data size of ") + std::to_string(a_info.push_data_size) + std::string(" is not a multiple of 4(bytes)"));
         }
         auto pipe_result = RasterPipelineState{
             .pipeline_ptr = std::make_shared<RasterPipeline>(),
@@ -1124,7 +1124,7 @@ namespace hatsune
             .depth_test = a_info.depth_test,
             .tesselation = a_info.tesselation,
             .raster = a_info.raster,
-            .push_constant_size = a_info.push_constant_size,
+            .push_data_size = a_info.push_data_size,
             .name = a_info.name,
         };
         auto vertex_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");

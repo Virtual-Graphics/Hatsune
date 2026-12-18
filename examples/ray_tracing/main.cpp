@@ -28,13 +28,13 @@ void Triangle::trace(hs::CommandRecorder & recorder, Params params) const
     if (compute)
     {
         recorder.set_pipeline(*compute);
-        recorder.push_constant(params);
+        recorder.push_data(params);
         recorder.dispatch({1, 1, 1});
     }
     else
     {
         recorder.set_pipeline(*pipeline);
-        recorder.push_constant(params);
+        recorder.push_data(params);
         recorder.trace_rays({.width = 2, .shader_binding_table = sbt.table});
     }
 }
@@ -143,7 +143,7 @@ auto main(int argc, char ** argv) -> int
         auto result = manager.add_compute_pipeline({
             .source = source,
             .entry_point = "query",
-            .push_constant_size = sizeof(Params),
+            .push_data_size = sizeof(Params),
         });
         if (result.is_err())
         {
@@ -165,7 +165,7 @@ auto main(int argc, char ** argv) -> int
                 {.type = hs::ShaderGroup::GENERAL, .general_shader_index = 2},
             },
             .max_ray_recursion_depth = 1,
-            .push_constant_size = sizeof(Params),
+            .push_data_size = sizeof(Params),
             .name = "triangle",
         });
         if (result.is_err())

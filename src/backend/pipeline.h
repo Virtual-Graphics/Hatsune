@@ -41,13 +41,13 @@ daxa_ray_tracing_pipeline_library_dec_refcnt(daxa_RayTracingPipelineLibrary pipe
 typedef struct
 {
     daxa_ShaderInfo shader_info;
-    uint32_t push_constant_size;
+    uint32_t push_data_size;
     daxa_SmallString name;
 } daxa_ComputePipelineInfo;
 
 static daxa_ComputePipelineInfo const DAXA_DEFAULT_COMPUTE_PIPELINE_INFO = {
     .shader_info = DAXA_ZERO_INIT,
-    .push_constant_size = DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE,
+    .push_data_size = hatsune::MAX_PUSH_DATA_SIZE,
     .name = DAXA_ZERO_INIT,
 };
 
@@ -175,7 +175,7 @@ typedef struct
     daxa_Optional(daxa_DepthTestInfo) depth_test;
     daxa_Optional(daxa_TesselationInfo) tesselation;
     daxa_RasterizerInfo raster;
-    uint32_t push_constant_size;
+    uint32_t push_data_size;
     daxa_SmallString name;
 } daxa_RasterPipelineInfo;
 
@@ -190,7 +190,7 @@ static daxa_RasterPipelineInfo const DAXA_DEFAULT_RASTERIZER_PIPELINE_INFO = {
     .depth_test = DAXA_ZERO_INIT,
     .tesselation = DAXA_ZERO_INIT,
     .raster = DAXA_ZERO_INIT,
-    .push_constant_size = DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE,
+    .push_data_size = hatsune::MAX_PUSH_DATA_SIZE,
     .name = DAXA_ZERO_INIT,
 };
 

@@ -1,0 +1,9 @@
+#pragma once
+
+// SPIR-V binding numbers shared by Slang and the descriptor heap mapper.
+#define DAXA_STORAGE_BUFFER_BINDING 0
+#define DAXA_STORAGE_IMAGE_BINDING 1
+#define DAXA_SAMPLED_IMAGE_BINDING 2
+#define DAXA_SAMPLER_BINDING 3
+#define DAXA_BUFFER_DEVICE_ADDRESS_BUFFER_BINDING 4
+#define DAXA_ACCELERATION_STRUCTURE_BINDING 5

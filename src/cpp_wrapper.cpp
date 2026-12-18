@@ -68,7 +68,7 @@ DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockImageInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryToImageCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(PresentInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(PushConstantInfo);
+DAXA_ASSERT_INFO_SAME_SIZE(PushDataInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RasterizerInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RasterPipelineInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderAttachmentInfo);
@@ -197,7 +197,7 @@ auto daxa_result_to_string(daxa_Result result) -> std::string_view
     case DAXA_RESULT_NO_RASTER_PIPELINE_SET: return "NO_RASTER_PIPELINE_SET";
     case DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET: return "NO_RAYTRACING_PIPELINE_SET";
     case DAXA_RESULT_NO_PIPELINE_SET: return "NO_PIPELINE_SET";
-    case DAXA_RESULT_PUSH_CONSTANT_RANGE_EXCEEDED: return "PUSH_CONSTANT_RANGE_EXCEEDED";
+    case DAXA_RESULT_PUSH_DATA_RANGE_EXCEEDED: return "PUSH_DATA_RANGE_EXCEEDED";
     case DAXA_RESULT_MESH_SHADER_NOT_DEVICE_ENABLED: return "MESH_SHADER_NOT_DEVICE_ENABLED";
     case DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS: return "ERROR_COPY_OUT_OF_BOUNDS";
     case DAXA_RESULT_ERROR_NO_GRAPHICS_QUEUE_FOUND: return "ERROR_NO_GRAPHICS_QUEUE_FOUND";
@@ -1315,12 +1315,12 @@ namespace hatsune
         check_result(result, "failed to set raster pipeline");
     }
 
-    void RenderCommandRecorder::push_constant_vptr(PushConstantInfo const & info)
+    void RenderCommandRecorder::push_data_vptr(PushDataInfo const & info)
     {
-        auto c_info = std::bit_cast<daxa_PushConstantInfo>(info);
-        auto result = daxa_cmd_push_constant(
+        auto c_info = std::bit_cast<daxa_PushDataInfo>(info);
+        auto result = daxa_cmd_push_data(
             this->internal, &c_info);
-        check_result(result, "failed in push_constant_vptr");
+        check_result(result, "failed in push_data_vptr");
     }
 
     /// --- End RenderCommandBuffer
@@ -1384,12 +1384,12 @@ namespace hatsune
     DAXA_DECL_COMMAND_LIST_DESTROY_DEFERRED_FN(image_view, ImageView)
     DAXA_DECL_COMMAND_LIST_DESTROY_DEFERRED_FN(sampler, Sampler)
 
-    void CommandRecorder::push_constant_vptr(PushConstantInfo const & info)
+    void CommandRecorder::push_data_vptr(PushDataInfo const & info)
     {
-        auto const c_info = std::bit_cast<daxa_PushConstantInfo>(info);
-        auto result = daxa_cmd_push_constant(
+        auto const c_info = std::bit_cast<daxa_PushDataInfo>(info);
+        auto result = daxa_cmd_push_data(
             this->internal, &c_info);
-        check_result(result, "failed in push_constant_vptr");
+        check_result(result, "failed in push_data_vptr");
     }
 
     void CommandRecorder::set_pipeline(ComputePipeline const & pipeline)

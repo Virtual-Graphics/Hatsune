@@ -9,9 +9,7 @@
 
 namespace hatsune
 {
-    static inline constexpr usize CONSTANT_BUFFER_BINDINGS_COUNT = 8;
-
-    struct PushConstantInfo
+    struct PushDataInfo
     {
         void const * data = {};
         u64 size = {};
@@ -298,11 +296,11 @@ namespace hatsune
         ///         Between the begin and end renderpass commands, the renderpass persists and drawcalls can be recorded.
         [[nodiscard]] auto end_renderpass() && -> CommandRecorder;
 
-        void push_constant_vptr(PushConstantInfo const & info);
+        void push_data_vptr(PushDataInfo const & info);
         template <typename T>
-        void push_constant(T const & constant)
+        void push_data(T const & constant)
         {
-            push_constant_vptr({
+            push_data_vptr({
                 .data = static_cast<void const *>(&constant),
                 .size = static_cast<u32>(sizeof(T)),
             });
@@ -417,12 +415,12 @@ namespace hatsune
         /// ============= Compute Queue Legal Commands ============= ///
 
 
-        void push_constant_vptr(PushConstantInfo const & info);
+        void push_data_vptr(PushDataInfo const & info);
 
         template <typename T>
-        void push_constant(T const & constant)
+        void push_data(T const & constant)
         {
-            push_constant_vptr({
+            push_data_vptr({
                 .data = &constant,
                 .size = static_cast<u32>(sizeof(T))
             });

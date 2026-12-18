@@ -234,6 +234,14 @@ void remember_ids(daxa_CommandRecorder self, Args... args)
 
 /// --- Begin API Functions ---
 
+static void set_samples(daxa_CommandRecorder self, VkSampleCountFlagBits samples)
+{
+    auto const cmd = self->command_arena->vk_command_buffer;
+    constexpr VkSampleMask mask[] = {~0u, ~0u};
+    self->device->vkCmdSetRasterizationSamplesEXT(cmd, samples);
+    self->device->vkCmdSetSampleMaskEXT(cmd, samples, mask);
+}
+
 auto daxa_cmd_set_rasterization_samples(daxa_CommandRecorder self, VkSampleCountFlagBits samples) -> daxa_Result
 {
     DAXA_CHECK_UNCOMPLETED(self)
@@ -242,7 +250,8 @@ auto daxa_cmd_set_rasterization_samples(daxa_CommandRecorder self, VkSampleCount
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT);
     }
     daxa_cmd_flush_barriers(self);
-    self->device->vkCmdSetRasterizationSamplesEXT(self->command_arena->vk_command_buffer, samples);
+    self->samples = samples;
+    set_samples(self, samples);
     return DAXA_RESULT_SUCCESS;
 }
 
@@ -629,7 +638,7 @@ auto daxa_cmd_reset_event(daxa_CommandRecorder self, daxa_ResetEventInfo const *
     return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_push_constant(daxa_CommandRecorder self, daxa_PushConstantInfo const * info) -> daxa_Result
+auto daxa_cmd_push_data(daxa_CommandRecorder self, daxa_PushDataInfo const * info) -> daxa_Result
 {
     DAXA_CHECK_UNCOMPLETED(self)
     daxa_Result result = DAXA_RESULT_SUCCESS;
@@ -640,33 +649,31 @@ auto daxa_cmd_push_constant(daxa_CommandRecorder self, daxa_PushConstantInfo con
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_PIPELINE_SET, DAXA_RESULT_NO_PIPELINE_SET);
     }
-    VkPipelineLayout vk_pipeline_layout = {};
-    u32 current_pipeline_push_constant_size = {};
+    u32 current_pipeline_push_data_size = {};
     if (auto * pipeline = hatsune::get_if<daxa_ComputePipeline>(&self->current_pipeline))
     {
-        current_pipeline_push_constant_size = (**pipeline).info.push_constant_size;
-        vk_pipeline_layout = (**pipeline).vk_pipeline_layout;
+        current_pipeline_push_data_size = (**pipeline).info.push_data_size;
     }
     if (auto * pipeline = hatsune::get_if<daxa_RasterPipeline>(&self->current_pipeline))
     {
-        current_pipeline_push_constant_size = (**pipeline).info.push_constant_size;
-        vk_pipeline_layout = (**pipeline).vk_pipeline_layout;
+        current_pipeline_push_data_size = (**pipeline).info.push_data_size;
     }
     if (auto * pipeline = hatsune::get_if<daxa_RayTracingPipeline>(&self->current_pipeline))
     {
-        current_pipeline_push_constant_size = (**pipeline).info.push_constant_size;
-        vk_pipeline_layout = (**pipeline).vk_pipeline_layout;
+        current_pipeline_push_data_size = (**pipeline).info.push_data_size;
     }
-    if (current_pipeline_push_constant_size < info->size)
+    if (current_pipeline_push_data_size < info->size || current_pipeline_push_data_size > hatsune::MAX_PUSH_DATA_SIZE || current_pipeline_push_data_size % 4 != 0)
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_PUSH_CONSTANT_RANGE_EXCEEDED, DAXA_RESULT_PUSH_CONSTANT_RANGE_EXCEEDED);
+        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_PUSH_DATA_RANGE_EXCEEDED, DAXA_RESULT_PUSH_DATA_RANGE_EXCEEDED);
     }
-    // Always write the whole range, fill with 0xFF to the size of the push constant.
-    // This makes validation and renderdoc happy as well as help debug uninitialized push constant data
-    std::array<std::byte, DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE> const_data;
-    const_data.fill(std::byte{0xFF});
-    std::memcpy(const_data.data(), info->data, info->size);
-    vkCmdPushConstants(self->command_arena->vk_command_buffer, vk_pipeline_layout, VK_SHADER_STAGE_ALL, 0, current_pipeline_push_constant_size, const_data.data());
+    if (current_pipeline_push_data_size != 0)
+    {
+        std::array<std::byte, hatsune::MAX_PUSH_DATA_SIZE> data = {};
+        if (info->size != 0)
+            std::memcpy(data.data(), info->data, info->size);
+        VkPushDataInfoEXT const push{.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT, .data = {data.data(), current_pipeline_push_data_size}};
+        self->device->gpu_sro_table.push_data(self->command_arena->vk_command_buffer, &push);
+    }
     return DAXA_RESULT_SUCCESS;
 }
 
@@ -677,12 +684,6 @@ auto daxa_cmd_set_ray_tracing_pipeline(daxa_CommandRecorder self, daxa_RayTracin
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
-    bool const prev_pipeline_rt = self->current_pipeline.index() == decltype(self->current_pipeline)::index_of<daxa_RayTracingPipeline>;
-    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_rt && hatsune::get<daxa_RayTracingPipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
-    if (!same_type_same_layout_as_prev_pipe)
-    {
-        vkCmdBindDescriptorSets(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->vk_pipeline_layout, 0, 1, &self->device->gpu_sro_table.vk_descriptor_set, 0, nullptr);
-    }
     self->current_pipeline = pipeline;
     vkCmdBindPipeline(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->vk_pipeline);
     return DAXA_RESULT_SUCCESS;
@@ -695,14 +696,9 @@ auto daxa_cmd_set_compute_pipeline(daxa_CommandRecorder self, daxa_ComputePipeli
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
-    bool const prev_pipeline_compute = self->current_pipeline.index() == decltype(self->current_pipeline)::index_of<daxa_ComputePipeline>;
-    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_compute && hatsune::get<daxa_ComputePipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
-    if (!same_type_same_layout_as_prev_pipe)
-    {
-        vkCmdBindDescriptorSets(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->vk_pipeline_layout, 0, 1, &self->device->gpu_sro_table.vk_descriptor_set, 0, nullptr);
-    }
     self->current_pipeline = pipeline;
-    vkCmdBindPipeline(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->vk_pipeline);
+    constexpr VkShaderStageFlagBits stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    self->device->vkCmdBindShadersEXT(self->command_arena->vk_command_buffer, 1, &stage, pipeline->shader_objects.data());
     return DAXA_RESULT_SUCCESS;
 }
 
@@ -713,14 +709,77 @@ auto daxa_cmd_set_raster_pipeline(daxa_CommandRecorder self, daxa_RasterPipeline
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_MAIN);
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
-    bool const prev_pipeline_raster = self->current_pipeline.index() == decltype(self->current_pipeline)::index_of<daxa_RasterPipeline>;
-    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_raster && hatsune::get<daxa_RasterPipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
-    if (!same_type_same_layout_as_prev_pipe)
-    {
-        vkCmdBindDescriptorSets(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vk_pipeline_layout, 0, 1, &self->device->gpu_sro_table.vk_descriptor_set, 0, nullptr);
-    }
     self->current_pipeline = pipeline;
-    vkCmdBindPipeline(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vk_pipeline);
+    auto const cmd = self->command_arena->vk_command_buffer;
+    auto & d = *self->device;
+    auto const & state = pipeline->info;
+    auto const & raster = state.raster;
+    auto const features = d.properties.implicit_features;
+    u32 const count = (features & DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER) ? 6 : 4;
+    d.vkCmdBindShadersEXT(cmd, count, daxa_ImplRasterPipeline::stages.data(), pipeline->shader_objects.data());
+    if (state.vertex_shader_info.has_value())
+    {
+        d.vkCmdSetVertexInputEXT(cmd, 0, nullptr, 0, nullptr);
+        vkCmdSetPrimitiveTopology(cmd, static_cast<VkPrimitiveTopology>(raster.primitive_topology));
+        vkCmdSetPrimitiveRestartEnable(cmd, raster.primitive_restart_enable);
+    }
+    if (state.tesselation_control_shader_info.has_value())
+    {
+        auto const tess = state.tesselation.value_or(TesselationInfo{});
+        d.vkCmdSetPatchControlPointsEXT(cmd, tess.control_points);
+        d.vkCmdSetTessellationDomainOriginEXT(cmd, static_cast<VkTessellationDomainOrigin>(tess.origin));
+    }
+    vkCmdSetRasterizerDiscardEnable(cmd, raster.rasterizer_discard_enable);
+    vkCmdSetCullMode(cmd, raster.face_culling.data);
+    vkCmdSetFrontFace(cmd, static_cast<VkFrontFace>(raster.front_face_winding));
+    vkCmdSetDepthBiasEnable(cmd, raster.depth_bias_enable);
+    if (raster.depth_bias_enable)
+        vkCmdSetDepthBias(cmd, raster.depth_bias_constant_factor, raster.depth_bias_clamp, raster.depth_bias_slope_factor);
+    vkCmdSetLineWidth(cmd, raster.line_width);
+    d.vkCmdSetPolygonModeEXT(cmd, static_cast<VkPolygonMode>(raster.polygon_mode));
+    d.vkCmdSetDepthClampEnableEXT(cmd, raster.depth_clamp_enable);
+    if (features & DAXA_IMPLICIT_FEATURE_FLAG_CONSERVATIVE_RASTERIZATION)
+    {
+        auto const conservative = raster.conservative_raster_info.value_or(ConservativeRasterInfo{});
+        d.vkCmdSetConservativeRasterizationModeEXT(cmd, static_cast<VkConservativeRasterizationModeEXT>(conservative.mode));
+        d.vkCmdSetExtraPrimitiveOverestimationSizeEXT(cmd, conservative.size);
+    }
+    if (features & DAXA_IMPLICIT_FEATURE_FLAG_LINE_RASTERIZATION)
+    {
+        auto const line = raster.line_raster_info.value_or(LineRasterInfo{});
+        d.vkCmdSetLineRasterizationModeEXT(cmd, static_cast<VkLineRasterizationMode>(line.mode));
+        d.vkCmdSetLineStippleEnableEXT(cmd, line.stippled);
+        if (line.stippled)
+            vkCmdSetLineStipple(cmd, line.stipple_factor, line.stipple_pattern);
+    }
+    auto const samples = raster.static_state_sample_count.has_value() ? static_cast<VkSampleCountFlagBits>(raster.static_state_sample_count.value()) : self->samples;
+    set_samples(self, samples);
+    d.vkCmdSetAlphaToCoverageEnableEXT(cmd, VK_FALSE);
+    d.vkCmdSetAlphaToOneEnableEXT(cmd, VK_FALSE);
+    d.vkCmdSetLogicOpEnableEXT(cmd, VK_FALSE);
+    auto const depth = state.depth_test.value_or(DepthTestInfo{});
+    vkCmdSetDepthTestEnable(cmd, state.depth_test.has_value());
+    vkCmdSetDepthWriteEnable(cmd, depth.enable_depth_write);
+    vkCmdSetDepthCompareOp(cmd, static_cast<VkCompareOp>(depth.depth_test_compare_op));
+    vkCmdSetDepthBoundsTestEnable(cmd, VK_FALSE);
+    vkCmdSetStencilTestEnable(cmd, VK_FALSE);
+    constexpr float constants[] = {1, 1, 1, 1};
+    vkCmdSetBlendConstants(cmd, constants);
+    for (u32 i = 0; i < state.color_attachments.size(); ++i)
+    {
+        auto const & attachment = state.color_attachments[i];
+        VkBool32 const enable = attachment.blend.has_value();
+        auto const blend = attachment.blend.value_or(BlendInfo{});
+        VkColorBlendEquationEXT const equation{
+            static_cast<VkBlendFactor>(blend.src_color_blend_factor), static_cast<VkBlendFactor>(blend.dst_color_blend_factor),
+            static_cast<VkBlendOp>(blend.color_blend_op), static_cast<VkBlendFactor>(blend.src_alpha_blend_factor),
+            static_cast<VkBlendFactor>(blend.dst_alpha_blend_factor), static_cast<VkBlendOp>(blend.alpha_blend_op),
+        };
+        VkColorComponentFlags const mask = blend.color_write_mask.data;
+        d.vkCmdSetColorBlendEnableEXT(cmd, i, 1, &enable);
+        d.vkCmdSetColorBlendEquationEXT(cmd, i, 1, &equation);
+        d.vkCmdSetColorWriteMaskEXT(cmd, i, 1, &mask);
+    }
     return DAXA_RESULT_SUCCESS;
 }
 
@@ -928,7 +987,7 @@ auto daxa_cmd_begin_renderpass(daxa_CommandRecorder self, daxa_RenderPassBeginIn
         .pDepthAttachment = info->depth_attachment.has_value != 0 ? &depth_attachment_info : nullptr,
         .pStencilAttachment = info->stencil_attachment.has_value != 0 ? &stencil_attachment_info : nullptr,
     };
-    vkCmdSetScissor(self->command_arena->vk_command_buffer, 0, 1, reinterpret_cast<VkRect2D const *>(&info->render_area));
+    vkCmdSetScissorWithCount(self->command_arena->vk_command_buffer, 1, reinterpret_cast<VkRect2D const *>(&info->render_area));
     VkViewport const vk_viewport = {
         .x = static_cast<f32>(info->render_area.offset.x),
         .y = static_cast<f32>(info->render_area.offset.y),
@@ -937,12 +996,9 @@ auto daxa_cmd_begin_renderpass(daxa_CommandRecorder self, daxa_RenderPassBeginIn
         .minDepth = 0.0f,
         .maxDepth = 1.0f,
     };
-    vkCmdSetViewport(self->command_arena->vk_command_buffer, 0, 1, &vk_viewport);
+    vkCmdSetViewportWithCount(self->command_arena->vk_command_buffer, 1, &vk_viewport);
     vkCmdBeginRendering(self->command_arena->vk_command_buffer, &vk_rendering_info);
-    if (self->device->vkCmdSetRasterizationSamplesEXT != nullptr)
-    {
-        self->device->vkCmdSetRasterizationSamplesEXT(self->command_arena->vk_command_buffer, VK_SAMPLE_COUNT_1_BIT);
-    }
+    self->samples = VK_SAMPLE_COUNT_1_BIT;
     self->in_renderpass = true;
     return DAXA_RESULT_SUCCESS;
 }
@@ -957,13 +1013,13 @@ void daxa_cmd_end_renderpass(daxa_CommandRecorder self)
 void daxa_cmd_set_viewport(daxa_CommandRecorder self, VkViewport const * info)
 {
     daxa_cmd_flush_barriers(self);
-    vkCmdSetViewport(self->command_arena->vk_command_buffer, 0, 1, info);
+    vkCmdSetViewportWithCount(self->command_arena->vk_command_buffer, 1, info);
 }
 
 void daxa_cmd_set_scissor(daxa_CommandRecorder self, VkRect2D const * info)
 {
     daxa_cmd_flush_barriers(self);
-    vkCmdSetScissor(self->command_arena->vk_command_buffer, 0, 1, info);
+    vkCmdSetScissorWithCount(self->command_arena->vk_command_buffer, 1, info);
 }
 
 void daxa_cmd_set_depth_bias(daxa_CommandRecorder self, daxa_DepthBiasInfo const * info)
@@ -1139,6 +1195,8 @@ void daxa_cmd_end_label(daxa_CommandRecorder self)
 
 void daxa_cmd_reset_assumed_state(daxa_CommandRecorder self)
 {
+    if (self->info.queue_type != DAXA_QUEUE_TYPE_TRANSFER)
+        self->device->gpu_sro_table.bind(self->command_arena->vk_command_buffer);
     self->current_pipeline = daxa_ImplCommandRecorder::NoPipeline{};
 }
 
@@ -1230,6 +1288,9 @@ auto daxa_dvc_create_command_recorder(daxa_Device device, daxa_CommandRecorderIn
     };
     result = static_cast<daxa_Result>(vkBeginCommandBuffer(cmd_arena->vk_command_buffer, &vk_command_buffer_begin_info));
     _DAXA_RETURN_IF_ERROR(result, result);
+
+    if (info->queue_type != DAXA_QUEUE_TYPE_TRANSFER)
+        device->gpu_sro_table.bind(cmd_arena->vk_command_buffer);
 
     auto ret = daxa_ImplCommandRecorder{};
     ret.device = device;
