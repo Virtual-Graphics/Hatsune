@@ -638,85 +638,69 @@ auto daxa_cmd_reset_event(daxa_CommandRecorder self, daxa_ResetEventInfo const *
     return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_push_data(daxa_CommandRecorder self, daxa_PushDataInfo const * info) -> daxa_Result
+static auto record_push_data(daxa_CommandRecorder self, PushDataInfo const & info) -> daxa_Result
 {
     DAXA_CHECK_UNCOMPLETED(self)
     daxa_Result result = DAXA_RESULT_SUCCESS;
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
-    if (hatsune::holds_alternative<daxa_ImplCommandRecorder::NoPipeline>(self->current_pipeline))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_PIPELINE_SET, DAXA_RESULT_NO_PIPELINE_SET);
-    }
-    u32 current_pipeline_push_data_size = {};
-    if (auto * pipeline = hatsune::get_if<daxa_ComputePipeline>(&self->current_pipeline))
-    {
-        current_pipeline_push_data_size = (**pipeline).info.push_data_size;
-    }
-    if (auto * pipeline = hatsune::get_if<daxa_RasterPipeline>(&self->current_pipeline))
-    {
-        current_pipeline_push_data_size = (**pipeline).info.push_data_size;
-    }
-    if (auto * pipeline = hatsune::get_if<daxa_RayTracingPipeline>(&self->current_pipeline))
-    {
-        current_pipeline_push_data_size = (**pipeline).info.push_data_size;
-    }
-    if (current_pipeline_push_data_size < info->size || current_pipeline_push_data_size > hatsune::MAX_PUSH_DATA_SIZE || current_pipeline_push_data_size % 4 != 0)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_PUSH_DATA_RANGE_EXCEEDED, DAXA_RESULT_PUSH_DATA_RANGE_EXCEEDED);
-    }
+    if (self->current_pipeline.bind_point == VK_PIPELINE_BIND_POINT_MAX_ENUM)
+        return DAXA_RESULT_NO_PIPELINE_SET;
+    auto const current_pipeline_push_data_size = self->current_pipeline.push_data_size;
+    if (info.size > current_pipeline_push_data_size)
+        return DAXA_RESULT_PUSH_DATA_RANGE_EXCEEDED;
     if (current_pipeline_push_data_size != 0)
     {
         std::array<std::byte, hatsune::MAX_PUSH_DATA_SIZE> data = {};
-        if (info->size != 0)
-            std::memcpy(data.data(), info->data, info->size);
+        if (info.size != 0)
+            std::memcpy(data.data(), info.data, info.size);
         VkPushDataInfoEXT const push{.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT, .data = {data.data(), current_pipeline_push_data_size}};
         self->device->gpu_sro_table.push_data(self->command_arena->vk_command_buffer, &push);
     }
     return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_set_ray_tracing_pipeline(daxa_CommandRecorder self, daxa_RayTracingPipeline pipeline) -> daxa_Result
+static auto record_pipeline(daxa_CommandRecorder self, ImplRayTracingPipeline const * pipeline) -> daxa_Result
 {
     DAXA_CHECK_UNCOMPLETED(self)
     daxa_Result result = DAXA_RESULT_SUCCESS;
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
-    self->current_pipeline = pipeline;
+    self->current_pipeline = {VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->info.push_data_size, pipeline->sbt_id};
     vkCmdBindPipeline(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->vk_pipeline);
     return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_set_compute_pipeline(daxa_CommandRecorder self, daxa_ComputePipeline pipeline) -> daxa_Result
+static auto record_pipeline(daxa_CommandRecorder self, ImplComputePipeline const * pipeline) -> daxa_Result
 {
     DAXA_CHECK_UNCOMPLETED(self)
     daxa_Result result = DAXA_RESULT_SUCCESS;
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
-    self->current_pipeline = pipeline;
+    self->current_pipeline = {VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->info.push_data_size};
     constexpr VkShaderStageFlagBits stage = VK_SHADER_STAGE_COMPUTE_BIT;
     self->device->vkCmdBindShadersEXT(self->command_arena->vk_command_buffer, 1, &stage, pipeline->shader_objects.data());
     return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_set_raster_pipeline(daxa_CommandRecorder self, daxa_RasterPipeline pipeline) -> daxa_Result
+static auto record_pipeline(daxa_CommandRecorder self, ImplRasterPipeline const * pipeline) -> daxa_Result
 {
     DAXA_CHECK_UNCOMPLETED(self)
     daxa_Result result = DAXA_RESULT_SUCCESS;
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_MAIN);
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
-    self->current_pipeline = pipeline;
+    self->current_pipeline = {VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->info.push_data_size};
     auto const cmd = self->command_arena->vk_command_buffer;
     auto & d = *self->device;
     auto const & state = pipeline->info;
     auto const & raster = state.raster;
     auto const features = d.properties.implicit_features;
     u32 const count = (features & DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER) ? 6 : 4;
-    d.vkCmdBindShadersEXT(cmd, count, daxa_ImplRasterPipeline::stages.data(), pipeline->shader_objects.data());
+    d.vkCmdBindShadersEXT(cmd, count, ImplRasterPipeline::stages.data(), pipeline->shader_objects.data());
     if (state.vertex_shader_info.has_value())
     {
         d.vkCmdSetVertexInputEXT(cmd, 0, nullptr, 0, nullptr);
@@ -783,6 +767,31 @@ auto daxa_cmd_set_raster_pipeline(daxa_CommandRecorder self, daxa_RasterPipeline
     return DAXA_RESULT_SUCCESS;
 }
 
+void RenderCommandRecorder::push_data_vptr(PushDataInfo const & info)
+{
+    check_result(record_push_data(internal, info), "failed to push raster data");
+}
+
+void CommandRecorder::push_data_vptr(PushDataInfo const & info)
+{
+    check_result(record_push_data(internal, info), "failed to push data");
+}
+
+void RenderCommandRecorder::set_pipeline(RasterPipeline const & pipeline)
+{
+    check_result(record_pipeline(internal, pipeline.get()), "failed to bind raster pipeline");
+}
+
+void CommandRecorder::set_pipeline(ComputePipeline const & pipeline)
+{
+    check_result(record_pipeline(internal, pipeline.get()), "failed to bind compute pipeline");
+}
+
+void CommandRecorder::set_pipeline(RayTracingPipeline const & pipeline)
+{
+    check_result(record_pipeline(internal, pipeline.get()), "failed to bind ray tracing pipeline");
+}
+
 namespace hatsune::detail
 {
     template <typename Info>
@@ -791,11 +800,10 @@ namespace hatsune::detail
         DAXA_CHECK_UNCOMPLETED(self)
         auto const result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
         _DAXA_RETURN_IF_ERROR(result, result);
-        auto const * pipeline = get_if<daxa_RayTracingPipeline>(&self->current_pipeline);
-        if (!pipeline)
+        if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR)
             return DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET;
         auto const source_id = info.shader_binding_table.source_pipeline_id;
-        if (source_id != 0 && source_id != (*pipeline)->sbt_id)
+        if (source_id != 0 && source_id != self->current_pipeline.sbt_id)
             return DAXA_RESULT_SBT_PIPELINE_MISMATCH;
 
         auto const table = select_sbt_records(info.shader_binding_table, info.raygen_shader_binding_table_offset,
@@ -837,7 +845,7 @@ auto daxa_cmd_dispatch(daxa_CommandRecorder self, daxa_DispatchInfo const * info
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     // TODO: Check if those offsets are in range?
-    if (!hatsune::holds_alternative<daxa_ComputePipeline>(self->current_pipeline))
+    if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_COMPUTE)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, DAXA_RESULT_NO_COMPUTE_PIPELINE_SET);
     }
@@ -853,7 +861,7 @@ auto daxa_cmd_dispatch_indirect(daxa_CommandRecorder self, daxa_DispatchIndirect
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer)
-    if (!hatsune::holds_alternative<daxa_ComputePipeline>(self->current_pipeline))
+    if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_COMPUTE)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, DAXA_RESULT_NO_COMPUTE_PIPELINE_SET);
     }
@@ -1201,7 +1209,7 @@ void daxa_cmd_reset_assumed_state(daxa_CommandRecorder self)
 {
     if (self->info.queue_type != DAXA_QUEUE_TYPE_TRANSFER)
         self->device->gpu_sro_table.bind(self->command_arena->vk_command_buffer);
-    self->current_pipeline = daxa_ImplCommandRecorder::NoPipeline{};
+    self->current_pipeline = {};
 }
 
 void daxa_cmd_flush_barriers(daxa_CommandRecorder self)
@@ -1242,7 +1250,7 @@ auto daxa_cmd_complete_current_commands(
         .info = self->info,
         .command_arena = self->command_arena,
     };
-    self->current_pipeline = daxa_ImplCommandRecorder::NoPipeline{};
+    self->current_pipeline = {};
     self->command_arena = {};
 
     return DAXA_RESULT_SUCCESS;

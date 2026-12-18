@@ -165,10 +165,13 @@ struct daxa_ImplCommandRecorder final : ImplHandle
     std::array<VkImageMemoryBarrier2, COMMAND_RECORDER_BARRIER_MAX_BATCH_SIZE> image_barrier_batch = {};
     usize image_barrier_batch_count = {};
     usize memory_barrier_batch_count = {};
-    struct NoPipeline
+    // Recording only needs this snapshot, not a borrowed pointer to the pipeline wrapper.
+    struct BoundPipeline
     {
-    };
-    Variant<NoPipeline, daxa_ComputePipeline, daxa_RasterPipeline, daxa_RayTracingPipeline> current_pipeline = NoPipeline{};
+        VkPipelineBindPoint bind_point = VK_PIPELINE_BIND_POINT_MAX_ENUM;
+        u32 push_data_size = {};
+        u64 sbt_id = {};
+    } current_pipeline;
 
     ImplTransientCommandArena* command_arena = {};
 

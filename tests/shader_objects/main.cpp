@@ -66,6 +66,16 @@ auto main() -> int
     auto & raster = *raster_result.value();
     auto & compute = *compute_result.value();
 #endif
+    auto const metadata_only = [](hs::ShaderInfo const & shader)
+    {
+        return shader.byte_code == nullptr && shader.byte_code_size == 0 && !shader.entry_point.view().empty();
+    };
+    if (!metadata_only(raster.info().vertex_shader_info.value()) || !metadata_only(raster.info().fragment_shader_info.value()) ||
+        !metadata_only(compute.info().shader_info) || raster.info().push_data_size != sizeof(Params) || compute.info().push_data_size != sizeof(Params))
+    {
+        std::cerr << "Pipeline metadata invalid or still references borrowed SPIR-V\n";
+        return 1;
+    }
     auto const color = device.create_image({
         .size = {4, 4, 1},
         .usage = hs::ImageUsageFlagBits::COLOR_ATTACHMENT | hs::ImageUsageFlagBits::SHADER_SAMPLED,

@@ -14,6 +14,7 @@
 #include <memory>
 
 #include <format>
+#include <initializer_list>
 #if DAXA_VALIDATION
 #include <iostream>
 #include <cstdlib>
@@ -62,6 +63,9 @@
 using namespace hatsune;
 
 // --- Begin Helpers ---
+
+void check_result(daxa_Result result, char const * message,
+                  std::initializer_list<daxa_Result> allowed_codes = {DAXA_RESULT_SUCCESS});
 
 template <typename TO_T, typename FROM_T>
 auto rc_cast(FROM_T const * ptr)

@@ -4,7 +4,6 @@
 #include "types.h"
 #include "sync.h"
 #include "gpu_resources.h"
-#include "pipeline.h"
 #include "command_recorder.h"
 #include "swapchain.h"
 #include "sync.h"
@@ -664,14 +663,6 @@ daxa_dvc_blas_device_address(daxa_Device device, daxa_BlasId blas, daxa_DeviceAd
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_buffer_device_address_to_buffer(daxa_Device device, daxa_DeviceAddress address, daxa_BufferOffsetPair * out_buffer_offset_pair);
 
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_raster_pipeline(daxa_Device device, daxa_RasterPipelineInfo const * info, daxa_RasterPipeline * out_pipeline);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_compute_pipeline(daxa_Device device, daxa_ComputePipelineInfo const * info, daxa_ComputePipeline * out_pipeline);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_ray_tracing_pipeline(daxa_Device device, daxa_RayTracingPipelineInfo const * info, daxa_RayTracingPipeline * out_pipeline);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_ray_tracing_pipeline_library(daxa_Device device, daxa_RayTracingPipelineInfo const * info, daxa_RayTracingPipelineLibrary * out_pipeline);
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * info, daxa_Swapchain * out_swapchain);
 DAXA_NO_DISCARD daxa_Result

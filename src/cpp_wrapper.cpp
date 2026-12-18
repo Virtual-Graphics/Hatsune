@@ -25,7 +25,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(BlasAabbGeometryInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BlasBuildInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BlasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BlasTriangleGeometryInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(BlendInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BufferBlasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BufferClearInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BufferCopyInfo);
@@ -36,10 +35,7 @@ DAXA_ASSERT_INFO_SAME_SIZE(ChooseSwapchainSurfaceFormatInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(CommandLabelInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(CommandRecorderInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(CommandSubmitInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(ComputePipelineInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(ConservativeRasterInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DepthBiasInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(DepthTestInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DispatchIndirectInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DispatchInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DrawIndexedInfo);
@@ -62,24 +58,18 @@ DAXA_ASSERT_INFO_SAME_SIZE(ImageInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ImageToMemoryCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ImageViewInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(InstanceInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(LineRasterInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockBufferInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockImageInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryToImageCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(PresentInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(PushDataInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(RasterizerInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(RasterPipelineInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderAttachmentInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderPassBeginInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ResetEventInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ResetTimestampsInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(SamplerInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(SetIndexBufferInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(ShaderInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(SwapchainInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(TesselationInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TimelineQueryPoolInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TimelineSemaphoreInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasBuildInfo);
@@ -229,8 +219,7 @@ auto daxa_result_to_string(daxa_Result result) -> std::string_view
     }
 };
 
-template <usize N = 1>
-void check_result(daxa_Result result, [[maybe_unused]] char const * message, std::array<daxa_Result, N> allowed_codes = {DAXA_RESULT_SUCCESS})
+void check_result(daxa_Result result, [[maybe_unused]] char const * message, std::initializer_list<daxa_Result> allowed_codes)
 {
     bool result_allowed = false;
     for (auto allowed_code : allowed_codes)
@@ -617,13 +606,6 @@ namespace hatsune
         return ret;
     }
 
-    using daxa_RayTracingPipelineLibraryInfo = daxa_RayTracingPipelineInfo;
-    using RayTracingPipelineLibraryInfo = RayTracingPipelineInfo;
-
-    DAXA_DECL_DVC_CREATE_FN(RasterPipeline, raster_pipeline)
-    DAXA_DECL_DVC_CREATE_FN(ComputePipeline, compute_pipeline)
-    DAXA_DECL_DVC_CREATE_FN(RayTracingPipeline, ray_tracing_pipeline)
-    DAXA_DECL_DVC_CREATE_FN(RayTracingPipelineLibrary, ray_tracing_pipeline_library)
     DAXA_DECL_DVC_CREATE_FN(Swapchain, swapchain)
     DAXA_DECL_DVC_CREATE_FN(BinarySemaphore, binary_semaphore)
     DAXA_DECL_DVC_CREATE_FN(TimelineSemaphore, timeline_semaphore)
@@ -723,7 +705,7 @@ namespace hatsune
         };
         check_result(
             daxa_dvc_present_frame(r_cast<daxa_Device>(this->object), &c_present_info),
-            "failed to present frame", std::array{DAXA_RESULT_SUCCESS, DAXA_RESULT_SUBOPTIMAL_KHR, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
+            "failed to present frame", {DAXA_RESULT_SUCCESS, DAXA_RESULT_SUBOPTIMAL_KHR, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
     }
 
     void Device::collect_garbage()
@@ -949,7 +931,7 @@ namespace hatsune
         ret.resize(count * 2);
         check_result(
             daxa_timeline_query_pool_query_results(rc_cast<daxa_TimelineQueryPool>(this->object), start_index, count, ret.data()),
-            "failed to query results of timeline query pool", std::array{DAXA_RESULT_SUCCESS, DAXA_RESULT_NOT_READY});
+            "failed to query results of timeline query pool", {DAXA_RESULT_SUCCESS, DAXA_RESULT_NOT_READY});
         return ret;
     }
 
@@ -970,7 +952,7 @@ namespace hatsune
     {
         check_result(
             daxa_swp_resize(r_cast<daxa_Swapchain>(this->object)),
-            "failed to resize swapchain", std::array{DAXA_RESULT_SUCCESS, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
+            "failed to resize swapchain", {DAXA_RESULT_SUCCESS, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
     }
 
     void Swapchain::set_present_mode(PresentMode present_mode)
@@ -1095,11 +1077,6 @@ namespace hatsune
 
     /// --- Begin Pipelines
 
-    auto RayTracingPipeline::info() const -> RayTracingPipelineInfo const &
-    {
-        return object->info;
-    }
-
     auto RayTracingPipeline::create_default_sbt() const -> SbtPair
     {
         auto * device = object->device;
@@ -1139,75 +1116,6 @@ namespace hatsune
     auto RayTracingPipeline::is_sbt_current(RayTracingShaderBindingTable const & table) const -> bool
     {
         return object && table.source_pipeline_id == object->sbt_id;
-    }
-
-    void RayTracingPipeline::get_shader_group_handles(void * out_blob, uint32_t first_group, int32_t group_count) const
-    {
-        auto daxa_res = daxa_ray_tracing_pipeline_get_shader_group_handles(
-            rc_cast<daxa_RayTracingPipeline>(this->object), out_blob, first_group, group_count);
-        check_result(daxa_res, "failed in get_shader_group_handles");
-    }
-
-    auto RayTracingPipeline::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_ray_tracing_pipeline_inc_refcnt(rc_cast<daxa_RayTracingPipeline>(object));
-    }
-
-    auto RayTracingPipeline::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_ray_tracing_pipeline_dec_refcnt(rc_cast<daxa_RayTracingPipeline>(object));
-    }
-
-    auto RayTracingPipelineLibrary::info() const -> RayTracingPipelineInfo const &
-    {
-        return object->info;
-    }
-
-    void RayTracingPipelineLibrary::get_shader_group_handles(void * out_blob, uint32_t first_group, int32_t group_count) const
-    {
-        auto daxa_res = daxa_ray_tracing_pipeline_library_get_shader_group_handles(
-            rc_cast<daxa_RayTracingPipelineLibrary>(this->object), out_blob, first_group, group_count);
-        check_result(daxa_res, "failed in get_shader_group_handles");
-    }
-
-    auto RayTracingPipelineLibrary::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_ray_tracing_pipeline_library_inc_refcnt(rc_cast<daxa_RayTracingPipelineLibrary>(object));
-    }
-
-    auto RayTracingPipelineLibrary::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_ray_tracing_pipeline_library_dec_refcnt(rc_cast<daxa_RayTracingPipelineLibrary>(object));
-    }
-
-    auto ComputePipeline::info() const -> ComputePipelineInfo const &
-    {
-        return *r_cast<ComputePipelineInfo const *>(daxa_compute_pipeline_info(rc_cast<daxa_ComputePipeline>(this->object)));
-    }
-
-    auto ComputePipeline::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_compute_pipeline_inc_refcnt(rc_cast<daxa_ComputePipeline>(object));
-    }
-
-    auto ComputePipeline::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_compute_pipeline_dec_refcnt(rc_cast<daxa_ComputePipeline>(object));
-    }
-
-    auto RasterPipeline::info() const -> RasterPipelineInfo const &
-    {
-        return *r_cast<RasterPipelineInfo const *>(daxa_raster_pipeline_info(rc_cast<daxa_RasterPipeline>(this->object)));
-    }
-
-    auto RasterPipeline::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_raster_pipeline_inc_refcnt(rc_cast<daxa_RasterPipeline>(object));
-    }
-
-    auto RasterPipeline::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_raster_pipeline_dec_refcnt(rc_cast<daxa_RasterPipeline>(object));
     }
 
     /// --- End Pipelines
@@ -1314,22 +1222,6 @@ namespace hatsune
     DAXA_DECL_RENDER_COMMAND_LIST_WRAPPER_CHECK_RESULT(draw_mesh_tasks_indirect, DrawMeshTasksIndirectInfo)
     DAXA_DECL_RENDER_COMMAND_LIST_WRAPPER_CHECK_RESULT(draw_mesh_tasks_indirect_count, DrawMeshTasksIndirectCountInfo)
 
-    void RenderCommandRecorder::set_pipeline(RasterPipeline const & pipeline)
-    {
-        auto result = daxa_cmd_set_raster_pipeline(
-            this->internal,
-            *r_cast<daxa_RasterPipeline const *>(&pipeline));
-        check_result(result, "failed to set raster pipeline");
-    }
-
-    void RenderCommandRecorder::push_data_vptr(PushDataInfo const & info)
-    {
-        auto c_info = std::bit_cast<daxa_PushDataInfo>(info);
-        auto result = daxa_cmd_push_data(
-            this->internal, &c_info);
-        check_result(result, "failed in push_data_vptr");
-    }
-
     /// --- End RenderCommandBuffer
 
     /// --- Begin CommandRecorder ---
@@ -1391,22 +1283,6 @@ namespace hatsune
     DAXA_DECL_COMMAND_LIST_DESTROY_DEFERRED_FN(image_view, ImageView)
     DAXA_DECL_COMMAND_LIST_DESTROY_DEFERRED_FN(sampler, Sampler)
 
-    void CommandRecorder::push_data_vptr(PushDataInfo const & info)
-    {
-        auto const c_info = std::bit_cast<daxa_PushDataInfo>(info);
-        auto result = daxa_cmd_push_data(
-            this->internal, &c_info);
-        check_result(result, "failed in push_data_vptr");
-    }
-
-    void CommandRecorder::set_pipeline(ComputePipeline const & pipeline)
-    {
-        auto result = daxa_cmd_set_compute_pipeline(
-            this->internal,
-            *r_cast<daxa_ComputePipeline const *>(&pipeline));
-        check_result(result, "failed to set ray compute pipeline");
-    }
-
     void CommandRecorder::dispatch(DispatchInfo const & info)
     {
         auto result = daxa_cmd_dispatch(
@@ -1425,14 +1301,6 @@ namespace hatsune
     void CommandRecorder::trace_rays_indirect(TraceRaysIndirectInfo const & info)
     {
         check_result(detail::record_trace_rays(internal, info), "failed to trace rays indirectly");
-    }
-
-    void CommandRecorder::set_pipeline(RayTracingPipeline const & pipeline)
-    {
-        auto result = daxa_cmd_set_ray_tracing_pipeline(
-            this->internal,
-            *r_cast<daxa_RayTracingPipeline const *>(&pipeline));
-        check_result(result, "failed to set ray tracing pipeline");
     }
 
     auto CommandRecorder::begin_renderpass(RenderPassBeginInfo const & info) && -> RenderCommandRecorder

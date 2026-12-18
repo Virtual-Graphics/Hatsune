@@ -3,9 +3,15 @@
 #include <hatsune/gpu_resources.hpp>
 #include <hatsune/core.hpp>
 #include <hatsune/types.hpp>
+#include <span>
 
 namespace hatsune
 {
+    struct ImplComputePipeline;
+    struct ImplRasterPipeline;
+    struct ImplRayTracingPipeline;
+    struct ImplRayTracingPipelineLibrary;
+
     struct ShaderCreateFlagsProperties
     {
         using Data = u32;
@@ -57,14 +63,14 @@ namespace hatsune
 
     struct RayTracingPipelineInfo
     {
-        Span<ShaderInfo const> ray_gen_shaders = {};
-        Span<ShaderInfo const> intersection_shaders = {};
-        Span<ShaderInfo const> any_hit_shaders = {};
-        Span<ShaderInfo const> callable_shaders = {};
-        Span<ShaderInfo const> closest_hit_shaders = {};
-        Span<ShaderInfo const> miss_hit_shaders = {};
-        Span<RayTracingShaderGroupInfo const> shader_groups = {};
-        Span<struct RayTracingPipelineLibrary const> pipeline_libraries = {};
+        std::span<ShaderInfo const> ray_gen_shaders = {};
+        std::span<ShaderInfo const> intersection_shaders = {};
+        std::span<ShaderInfo const> any_hit_shaders = {};
+        std::span<ShaderInfo const> callable_shaders = {};
+        std::span<ShaderInfo const> closest_hit_shaders = {};
+        std::span<ShaderInfo const> miss_hit_shaders = {};
+        std::span<RayTracingShaderGroupInfo const> shader_groups = {};
+        std::span<struct RayTracingPipelineLibrary const> pipeline_libraries = {};
         u32 max_ray_recursion_depth = {};
         u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         SmallString name = {};
@@ -78,7 +84,7 @@ namespace hatsune
      * * may be passed to different threads
      * * may be used by multiple threads at the same time.
      */
-    struct DAXA_EXPORT_CXX RayTracingPipeline final : ManagedPtr<RayTracingPipeline, daxa_ImplRayTracingPipeline *>
+    struct DAXA_EXPORT_CXX RayTracingPipeline final : ManagedPtr<RayTracingPipeline, ImplRayTracingPipeline *>
     {
         RayTracingPipeline() = default;
 
@@ -96,13 +102,14 @@ namespace hatsune
         void get_shader_group_handles(void *out_blob, uint32_t first_group = 0, int32_t group_count = -1) const;
 
       protected:
+        friend struct Device;
         template <typename T, typename H_T>
         friend struct ManagedPtr;
         static auto inc_refcnt(ImplHandle const * object) -> u64;
         static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
-    struct DAXA_EXPORT_CXX RayTracingPipelineLibrary final : ManagedPtr<RayTracingPipelineLibrary, daxa_ImplRayTracingPipelineLibrary *>
+    struct DAXA_EXPORT_CXX RayTracingPipelineLibrary final : ManagedPtr<RayTracingPipelineLibrary, ImplRayTracingPipelineLibrary *>
     {
         RayTracingPipelineLibrary() = default;
 
@@ -115,6 +122,7 @@ namespace hatsune
         void get_shader_group_handles(void *out_blob, uint32_t first_group = 0, int32_t group_count = -1) const;
 
       protected:
+        friend struct Device;
         template <typename T, typename H_T>
         friend struct ManagedPtr;
         static auto inc_refcnt(ImplHandle const * object) -> u64;
@@ -136,16 +144,17 @@ namespace hatsune
      * * may be passed to different threads
      * * may be used by multiple threads at the same time.
      */
-    struct DAXA_EXPORT_CXX ComputePipeline final : ManagedPtr<ComputePipeline, daxa_ImplComputePipeline *>
+    struct DAXA_EXPORT_CXX ComputePipeline final : ManagedPtr<ComputePipeline, ImplComputePipeline *>
     {
         ComputePipeline() = default;
 
         /// THREADSAFETY:
         /// * reference MUST NOT be read after the object is destroyed.
-        /// @return reference to info of object.
+        /// The pipeline owns its metadata. Shader byte_code is not retained after creation.
         [[nodiscard]] auto info() const -> ComputePipelineInfo const &;
 
       protected:
+        friend struct Device;
         template <typename T, typename H_T>
         friend struct ManagedPtr;
         static auto inc_refcnt(ImplHandle const * object) -> u64;
@@ -239,16 +248,17 @@ namespace hatsune
      * * may be passed to different threads
      * * may be used by multiple threads at the same time.
      */
-    struct DAXA_EXPORT_CXX RasterPipeline final : ManagedPtr<RasterPipeline, daxa_ImplRasterPipeline *>
+    struct DAXA_EXPORT_CXX RasterPipeline final : ManagedPtr<RasterPipeline, ImplRasterPipeline *>
     {
         RasterPipeline() = default;
 
         /// THREADSAFETY:
         /// * reference MUST NOT be read after the object is destroyed.
-        /// @return reference to info of object.
+        /// The pipeline owns its metadata. Shader byte_code is not retained after creation.
         [[nodiscard]] auto info() const -> RasterPipelineInfo const &;
 
       protected:
+        friend struct Device;
         template <typename T, typename H_T>
         friend struct ManagedPtr;
         static auto inc_refcnt(ImplHandle const * object) -> u64;

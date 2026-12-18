@@ -4,51 +4,58 @@
 
 #include <hatsune/pipeline.hpp>
 
-using namespace hatsune;
-
-struct PipelineZombie
+namespace hatsune
 {
-    VkPipeline vk_pipeline = {};
-    std::array<VkShaderEXT, 6> shader_objects = {};
-};
 
-struct ImplPipeline : ImplHandle
-{
-    daxa_Device device = {};
-    VkPipeline vk_pipeline = {};
-    std::array<VkShaderEXT, 6> shader_objects = {};
-
-    template <typename Pipeline>
-    static void zero_ref_callback(ImplHandle const * handle);
-};
-
-struct daxa_ImplRasterPipeline final : ImplPipeline
-{
-    static constexpr std::array stages{
-        VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
-        VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, VK_SHADER_STAGE_FRAGMENT_BIT,
-        VK_SHADER_STAGE_TASK_BIT_EXT, VK_SHADER_STAGE_MESH_BIT_EXT,
+    struct PipelineZombie
+    {
+        VkPipeline vk_pipeline = {};
+        std::array<VkShaderEXT, 6> shader_objects = {};
     };
-    RasterPipelineInfo info = {};
-};
 
-struct daxa_ImplComputePipeline final : ImplPipeline
-{
-    ComputePipelineInfo info = {};
-};
+    struct ImplPipeline : ImplHandle
+    {
+        daxa_Device device = {};
+        VkPipeline vk_pipeline = {};
+        std::array<VkShaderEXT, 6> shader_objects = {};
 
-struct ImplRayTracingPipeline : ImplPipeline
-{
-    RayTracingPipelineInfo info = {};
-    std::vector<ShaderInfo> shaders;
-    std::vector<RayTracingShaderGroupInfo> shader_groups;
-    std::vector<RayTracingPipelineLibrary> libraries;
+        template <typename Pipeline>
+        static void zero_ref_callback(ImplHandle const * handle);
+    };
 
-    void retain_metadata();
-};
+    struct ImplRasterPipeline final : ImplPipeline
+    {
+        static constexpr std::array stages{
+            VK_SHADER_STAGE_VERTEX_BIT,
+            VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
+            VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT,
+            VK_SHADER_STAGE_FRAGMENT_BIT,
+            VK_SHADER_STAGE_TASK_BIT_EXT,
+            VK_SHADER_STAGE_MESH_BIT_EXT,
+        };
+        RasterPipelineInfo info = {};
+    };
 
-struct daxa_ImplRayTracingPipeline final : ImplRayTracingPipeline
-{
-    u64 sbt_id = {};
-};
-struct daxa_ImplRayTracingPipelineLibrary final : ImplRayTracingPipeline {};
+    struct ImplComputePipeline final : ImplPipeline
+    {
+        ComputePipelineInfo info = {};
+    };
+
+    struct ImplRayTracingBase : ImplPipeline
+    {
+        RayTracingPipelineInfo info = {};
+        std::vector<ShaderInfo> shaders;
+        std::vector<RayTracingShaderGroupInfo> shader_groups;
+        std::vector<RayTracingPipelineLibrary> libraries;
+
+        void retain_metadata();
+    };
+
+    struct ImplRayTracingPipeline final : ImplRayTracingBase
+    {
+        u64 sbt_id = {};
+    };
+    struct ImplRayTracingPipelineLibrary final : ImplRayTracingBase
+    {
+    };
+} // namespace hatsune
