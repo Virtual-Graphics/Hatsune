@@ -10,7 +10,7 @@ struct ImplPhysicalDevice
     VkPhysicalDevice vk_handle = {};
 };
 
-struct daxa_ImplInstance final : ImplHandle
+struct hatsune::ImplInstance final : ImplHandle
 {
     InstanceInfo info = {};
     VkInstance vk_instance = {};

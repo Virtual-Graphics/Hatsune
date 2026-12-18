@@ -1,4 +1,5 @@
 #include "../impl_core.hpp"
+#include "../impl_managed_ptr.hpp"
 
 #include <algorithm>
 #include <format>
@@ -10,7 +11,7 @@ namespace hatsune
 {
     static void validate_not_compiled([[maybe_unused]] ImplTaskGraph const & impl)
     {
-        DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "Completed task graphs cannot record new tasks");
+        HATSUNE_ASSERT(!impl.compiled, "Completed task graphs cannot record new tasks");
     }
 
     /// ===========================
@@ -134,7 +135,7 @@ namespace hatsune
         case TaskAccessType::READ_WRITE: ret += "READ_WRITE"; break;
         case TaskAccessType::WRITE_CONCURRENT: ret += "WRITE_CONCURRENT"; break;
         case TaskAccessType::READ_WRITE_CONCURRENT: ret += "READ_WRITE_CONCURRENT"; break;
-        default: DAXA_DBG_ASSERT_TRUE_M(false, "INVALID ACCESS TYPE"); return "";
+        default: HATSUNE_ASSERT(false, "INVALID ACCESS TYPE"); return "";
         }
 
         return ret;
@@ -185,7 +186,7 @@ namespace hatsune
             register_function = "register_image";
             break;
         default:
-            DAXA_DBG_ASSERT_TRUE_M(
+            HATSUNE_ASSERT(
                 false,
                 std::format("ERROR: Attachment (index: {}) of task \"{}\" in task graph \"{}\" has an undefined attachment type! "
                             "This is an impossible case and indicates uninitialized data or memory corruption.",
@@ -195,7 +196,7 @@ namespace hatsune
         std::string_view const type_name = to_string(attachment.type);
         std::string_view const attach_name = attachment.value.common.name;
 
-        DAXA_DBG_ASSERT_TRUE_M(
+        HATSUNE_ASSERT(
             !view.is_empty(),
             std::format("ERROR: The view of {} attachment \"{}\" (index: {}) of task \"{}\" in task graph \"{}\" is empty (default initialized)! "
                         "Every attachment view must either be a valid {} view or explicitly null (e.g. hatsune::NullTaskBuffer, hatsune::NullTaskImage).",
@@ -208,7 +209,7 @@ namespace hatsune
 
         if (view.is_external())
         {
-            DAXA_DBG_ASSERT_TRUE_M(
+            HATSUNE_ASSERT(
                 impl.external_idx_to_resource_table.contains(view.index),
                 std::format("ERROR: The view of {} attachment \"{}\" (index: {}) of task \"{}\" refers to an external {} (external index: {}) that is not registered in task graph \"{}\"! "
                             "Every external {} must be declared to each task graph that uses it by calling {} on that task graph before recording tasks that use it.",
@@ -218,13 +219,13 @@ namespace hatsune
         }
         else
         {
-            DAXA_DBG_ASSERT_TRUE_M(
+            HATSUNE_ASSERT(
                 view.task_graph_index == impl.unique_index,
                 std::format("ERROR: The view of {} attachment \"{}\" (index: {}) of task \"{}\" refers to a transient {} (transient index: {}) that belongs to a different task graph (graph index: {}) than task graph \"{}\" (graph index: {})! "
                             "Transient resources can only be used within the task graph they are created in.",
                             type_name, attach_name, attach_i, task_name, type_name, static_cast<u32>(view.index), static_cast<u32>(view.task_graph_index), impl.info.name, impl.unique_index));
 
-            DAXA_DBG_ASSERT_TRUE_M(
+            HATSUNE_ASSERT(
                 view.double_buffer_index == 0 || impl.resources[view.index].double_buffer_pair_resource.first != nullptr,
                 std::format("ERROR: The view of {} attachment \"{}\" (index: {}) of task \"{}\" in task graph \"{}\" selects the previous double buffer of transient {} \"{}\" (transient index: {}), but that resource is NOT double buffered! "
                             "Only call previous() on views of resources created with double buffering enabled.",
@@ -277,7 +278,7 @@ namespace hatsune
         case TaskAccessType::READ_WRITE_CONCURRENT: ret = AccessTypeFlagBits::READ_WRITE; break;
         case TaskAccessType::SAMPLE_WRITE: ret = AccessTypeFlagBits::READ_WRITE; break;
         case TaskAccessType::SAMPLE_WRITE_CONCURRENT: ret = AccessTypeFlagBits::READ_WRITE; break;
-        default: DAXA_DBG_ASSERT_TRUE_M(false, "INVALID ACCESS TYPE"); break;
+        default: HATSUNE_ASSERT(false, "INVALID ACCESS TYPE"); break;
         }
         return ret;
     }
@@ -406,7 +407,7 @@ namespace hatsune
                 return other.value.buffer.view == view || other.value.buffer.translated_view == view;
             }
             return false; });
-        DAXA_DBG_ASSERT_TRUE_M(iter != attachment_infos.end(), "Detected invalid task buffer view as index for attachment!");
+        HATSUNE_ASSERT(iter != attachment_infos.end(), "Detected invalid task buffer view as index for attachment!");
         if (iter == attachment_infos.end())
         {
             static TaskBufferAttachmentInfo const EMPTY_ATTACHMENT = {};
@@ -429,7 +430,7 @@ namespace hatsune
                 return other.value.blas.view == view || other.value.blas.translated_view == view;
             }
             return false; });
-        DAXA_DBG_ASSERT_TRUE_M(iter != attachment_infos.end(), "Detected invalid task blas view as index for attachment!");
+        HATSUNE_ASSERT(iter != attachment_infos.end(), "Detected invalid task blas view as index for attachment!");
         if (iter == attachment_infos.end())
         {
             static TaskBlasAttachmentInfo const EMPTY_ATTACHMENT = {};
@@ -452,7 +453,7 @@ namespace hatsune
                 return other.value.tlas.view == view || other.value.tlas.translated_view == view;
             }
             return false; });
-        DAXA_DBG_ASSERT_TRUE_M(iter != attachment_infos.end(), "Detected invalid task tlas view as index for attachment!");
+        HATSUNE_ASSERT(iter != attachment_infos.end(), "Detected invalid task tlas view as index for attachment!");
         if (iter == attachment_infos.end())
         {
             static TaskTlasAttachmentInfo const EMPTY_ATTACHMENT = {};
@@ -475,7 +476,7 @@ namespace hatsune
                 return other.value.image.view == view || other.value.image.translated_view == view;
             }
             return false; });
-        DAXA_DBG_ASSERT_TRUE_M(iter != attachment_infos.end(), "Detected invalid task image view as index for attachment!");
+        HATSUNE_ASSERT(iter != attachment_infos.end(), "Detected invalid task image view as index for attachment!");
         if (iter == attachment_infos.end())
         {
             static TaskImageAttachmentInfo const EMPTY_ATTACHMENT = {};
@@ -533,7 +534,7 @@ namespace hatsune
 
     void ImplExternalResource::zero_ref_callback(ImplHandle const * handle)
     {
-        auto * self = rc_cast<ImplExternalResource *>(handle);
+        auto * self = static_cast<ImplExternalResource const *>(handle);
         delete self;
     }
 
@@ -548,7 +549,7 @@ namespace hatsune
 
     auto ExternalTaskBuffer::view() const -> TaskBufferView
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return TaskBufferView{.task_graph_index = INVALID_TASK_GRAPH_INDEX, .index = impl.unique_index};
     }
 
@@ -559,7 +560,7 @@ namespace hatsune
 
     auto ExternalTaskBuffer::info() const -> ExternalTaskBufferInfo
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return ExternalTaskBufferInfo{
             .buffer = impl.id.buffer,
             .name = std::string(impl.name),
@@ -568,13 +569,13 @@ namespace hatsune
 
     auto ExternalTaskBuffer::id() const -> BufferId
     {
-        auto const & impl = *r_cast<ImplExternalResource const *>(this->object);
+        auto const & impl = *this->object;
         return impl.id.buffer;
     }
 
     void ExternalTaskBuffer::set_buffer(BufferId buffer)
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
 
         impl.id.buffer = buffer;
         impl.pre_graph_queue_bits = {};
@@ -582,23 +583,11 @@ namespace hatsune
 
     void ExternalTaskBuffer::swap_buffers(ExternalTaskBuffer & other)
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
-        auto & impl_other = *r_cast<ImplExternalResource *>(other.object);
+        auto & impl = *this->object;
+        auto & impl_other = *other.object;
 
         std::swap(impl.id.buffer, impl_other.id.buffer);
         std::swap(impl.pre_graph_queue_bits, impl_other.pre_graph_queue_bits);
-    }
-
-    auto ExternalTaskBuffer::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->inc_refcnt();
-    }
-
-    auto ExternalTaskBuffer::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->dec_refcnt(
-            ImplExternalResource::zero_ref_callback,
-            nullptr);
     }
 
     /// ===========================================
@@ -612,7 +601,7 @@ namespace hatsune
 
     auto ExternalTaskBlas::view() const -> TaskBlasView
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return TaskBlasView{.task_graph_index = INVALID_TASK_GRAPH_INDEX, .index = impl.unique_index};
     }
 
@@ -623,7 +612,7 @@ namespace hatsune
 
     auto ExternalTaskBlas::info() const -> ExternalTaskBlasInfo
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return ExternalTaskBlasInfo{
             .blas = impl.id.blas,
             .name = std::string(impl.name),
@@ -632,13 +621,13 @@ namespace hatsune
 
     auto ExternalTaskBlas::id() const -> BlasId
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return impl.id.blas;
     }
 
     void ExternalTaskBlas::set_blas(BlasId blas)
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
 
         impl.id.blas = blas;
         impl.pre_graph_queue_bits = {};
@@ -646,23 +635,11 @@ namespace hatsune
 
     void ExternalTaskBlas::swap_blas(ExternalTaskBlas & other)
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
-        auto & impl_other = *r_cast<ImplExternalResource *>(other.object);
+        auto & impl = *this->object;
+        auto & impl_other = *other.object;
 
         std::swap(impl.id.blas, impl_other.id.blas);
         std::swap(impl.pre_graph_queue_bits, impl_other.pre_graph_queue_bits);
-    }
-
-    auto ExternalTaskBlas::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->inc_refcnt();
-    }
-
-    auto ExternalTaskBlas::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->dec_refcnt(
-            ImplExternalResource::zero_ref_callback,
-            nullptr);
     }
 
     /// ===========================================
@@ -676,7 +653,7 @@ namespace hatsune
 
     auto ExternalTaskTlas::view() const -> TaskTlasView
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return TaskTlasView{.task_graph_index = INVALID_TASK_GRAPH_INDEX, .index = impl.unique_index};
     }
 
@@ -687,7 +664,7 @@ namespace hatsune
 
     auto ExternalTaskTlas::info() const -> ExternalTaskTlasInfo
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return ExternalTaskTlasInfo{
             .tlas = impl.id.tlas,
             .name = std::string(impl.name),
@@ -696,13 +673,13 @@ namespace hatsune
 
     auto ExternalTaskTlas::id() const -> TlasId
     {
-        auto const & impl = *r_cast<ImplExternalResource const *>(this->object);
+        auto const & impl = *this->object;
         return impl.id.tlas;
     }
 
     void ExternalTaskTlas::set_tlas(TlasId tlas)
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
 
         impl.id.tlas = tlas;
         impl.pre_graph_queue_bits = {};
@@ -710,23 +687,11 @@ namespace hatsune
 
     void ExternalTaskTlas::swap_tlas(ExternalTaskTlas & other)
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
-        auto & impl_other = *r_cast<ImplExternalResource *>(other.object);
+        auto & impl = *this->object;
+        auto & impl_other = *other.object;
 
         std::swap(impl.id.tlas, impl_other.id.tlas);
         std::swap(impl.pre_graph_queue_bits, impl_other.pre_graph_queue_bits);
-    }
-
-    auto ExternalTaskTlas::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->inc_refcnt();
-    }
-
-    auto ExternalTaskTlas::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->dec_refcnt(
-            ImplExternalResource::zero_ref_callback,
-            nullptr);
     }
 
     /// ============================================
@@ -745,13 +710,13 @@ namespace hatsune
 
     auto ExternalTaskImage::view() const -> TaskImageView
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return TaskImageView{.task_graph_index = INVALID_TASK_GRAPH_INDEX, .index = impl.unique_index};
     }
 
     auto ExternalTaskImage::info() const -> ExternalTaskImageInfo
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return ExternalTaskImageInfo{
             .image = impl.id.image,
             .is_general_layout = impl.pre_graph_is_general_layout,
@@ -762,13 +727,13 @@ namespace hatsune
 
     auto ExternalTaskImage::id() const -> ImageId
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
         return impl.id.image;
     }
 
     void ExternalTaskImage::set_image(ImageId image, bool is_general_layout)
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
+        auto & impl = *this->object;
 
         impl.id.image = image;
         impl.pre_graph_queue_bits = {};
@@ -778,26 +743,14 @@ namespace hatsune
 
     void ExternalTaskImage::swap_images(ExternalTaskImage & other)
     {
-        auto & impl = *r_cast<ImplExternalResource *>(this->object);
-        auto & impl_other = *r_cast<ImplExternalResource *>(other.object);
+        auto & impl = *this->object;
+        auto & impl_other = *other.object;
 
         std::swap(impl.id.image, impl_other.id.image);
         std::swap(impl.pre_graph_queue_bits, impl_other.pre_graph_queue_bits);
         std::swap(impl.pre_graph_is_general_layout, impl_other.pre_graph_is_general_layout);
         std::swap(impl.is_swapchain_image, impl_other.is_swapchain_image);
         std::swap(impl.was_presented, impl_other.was_presented);
-    }
-
-    auto ExternalTaskImage::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->inc_refcnt();
-    }
-
-    auto ExternalTaskImage::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->dec_refcnt(
-            ImplExternalResource::zero_ref_callback,
-            nullptr);
     }
 
     TaskGraph::TaskGraph(TaskGraphInfo const & info)
@@ -811,9 +764,9 @@ namespace hatsune
         u32 const global_unique_external_index = external->unique_index;
         auto name = impl.task_memory.allocate_copy_string(external->name);
 
-        DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "completed task graphs can not record new tasks");
-        DAXA_DBG_ASSERT_TRUE_M(!impl.name_to_resource_table.contains(name), "Detected duplicate external resource name. All external resources must have a unique name.");
-        DAXA_DBG_ASSERT_TRUE_M(!impl.external_idx_to_resource_table.contains(global_unique_external_index), "Detected duplicate registration of external resource. All external resources must only be added to a graph once.");
+        HATSUNE_ASSERT(!impl.compiled, "completed task graphs can not record new tasks");
+        HATSUNE_ASSERT(!impl.name_to_resource_table.contains(name), "Detected duplicate external resource name. All external resources must have a unique name.");
+        HATSUNE_ASSERT(!impl.external_idx_to_resource_table.contains(global_unique_external_index), "Detected duplicate registration of external resource. All external resources must only be added to a graph once.");
 
         external->inc_refcnt();
 
@@ -868,26 +821,26 @@ namespace hatsune
         u32 const global_unique_external_index = external->unique_index;
         auto name = impl.task_memory.allocate_copy_string(external->name);
 
-        DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "ERROR: Completed task graphs can not record new tasks!");
-        DAXA_DBG_ASSERT_TRUE_M(!impl.name_to_resource_table.contains(name),
+        HATSUNE_ASSERT(!impl.compiled, "ERROR: Completed task graphs can not record new tasks!");
+        HATSUNE_ASSERT(!impl.name_to_resource_table.contains(name),
                                std::format(
                                    "ERROR: Every task resource must have unique name per task graph! "
                                    "Duplicate external resource name \"{}\".",
                                    name)
                                    .c_str());
-        DAXA_DBG_ASSERT_TRUE_M(!impl.external_idx_to_resource_table.contains(global_unique_external_index),
+        HATSUNE_ASSERT(!impl.external_idx_to_resource_table.contains(global_unique_external_index),
                                std::format(
                                    "ERROR: Every external resource can only be registered once to a task graph! "
                                    "Duplicate external resource \"{}\".",
                                    name)
                                    .c_str());
-        DAXA_DBG_ASSERT_TRUE_M(!(impl.swapchain_image != nullptr && external->is_swapchain_image),
+        HATSUNE_ASSERT(!(impl.swapchain_image != nullptr && external->is_swapchain_image),
                                std::format(
                                    "ERROR: Every task graph can only register a single swapchain image! "
                                    "Attempted to add new swapchain image \"{}\" while there is already a swapchain image registered \"{}\" registered.",
                                    name, impl.swapchain_image->name)
                                    .c_str());
-        DAXA_DBG_ASSERT_TRUE_M(!(external->is_swapchain_image && !impl.info.swapchain.has_value()),
+        HATSUNE_ASSERT(!(external->is_swapchain_image && !impl.info.swapchain.has_value()),
                                std::format(
                                    "ERROR: When using a swapchain image in a graph, the graph must have the swapchain for that image! "
                                    "Attempted to add new swapchain image \"{}\" while there is no swapchain passed to the graph info.",
@@ -920,9 +873,9 @@ namespace hatsune
 
     auto create_buffer_helper(ImplTaskGraph & impl, TaskResourceKind kind, usize size, TaskResourceLifetimeType lifetime_type, std::string_view name)
     {
-        DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "completed task graphs can not record new tasks");
-        DAXA_DBG_ASSERT_TRUE_M(!impl.name_to_resource_table.contains(name), "task buffer names must be unique");
-        DAXA_DBG_ASSERT_TRUE_M(lifetime_type != TaskResourceLifetimeType::EXTERNAL, "Use register_buffer, register_blas or register_tlas for external resources");
+        HATSUNE_ASSERT(!impl.compiled, "completed task graphs can not record new tasks");
+        HATSUNE_ASSERT(!impl.name_to_resource_table.contains(name), "task buffer names must be unique");
+        HATSUNE_ASSERT(lifetime_type != TaskResourceLifetimeType::EXTERNAL, "Use register_buffer, register_blas or register_tlas for external resources");
 
         ImplTaskResource buffer = {};
         buffer.name = impl.task_memory.allocate_copy_string(name);
@@ -977,8 +930,8 @@ namespace hatsune
     auto TaskGraph::create_task_image(TaskImageInfo info) -> TaskImageView
     {
         auto & impl = *this->object;
-        DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "completed task graphs can not record new tasks");
-        DAXA_DBG_ASSERT_TRUE_M(!impl.name_to_resource_table.contains(info.name), "task image names must be unique");
+        HATSUNE_ASSERT(!impl.compiled, "completed task graphs can not record new tasks");
+        HATSUNE_ASSERT(!impl.name_to_resource_table.contains(info.name), "task image names must be unique");
 
         ImplTaskResource image = {};
         image.name = impl.task_memory.allocate_copy_string(info.name);
@@ -1030,9 +983,9 @@ namespace hatsune
 
     auto validate_resource_view_is_owned_by_graph(ImplTaskGraph & impl, auto transient)
     {
-        DAXA_DBG_ASSERT_TRUE_M(transient.task_graph_index == impl.unique_index, "ERROR: Given resource view was created by different TaskGraph!");
-        DAXA_DBG_ASSERT_TRUE_M(transient.index < impl.resources.size(), "ERROR: Given resource view is invalid!");
-        DAXA_DBG_ASSERT_TRUE_M(impl.resources[transient.index].external == nullptr, "TaskGraph can only return info for graph-owned resources");
+        HATSUNE_ASSERT(transient.task_graph_index == impl.unique_index, "ERROR: Given resource view was created by different TaskGraph!");
+        HATSUNE_ASSERT(transient.index < impl.resources.size(), "ERROR: Given resource view is invalid!");
+        HATSUNE_ASSERT(impl.resources[transient.index].external == nullptr, "TaskGraph can only return info for graph-owned resources");
     }
 
     static auto graph_buffer_info(ImplTaskGraph & impl, auto view) -> TaskBufferInfo
@@ -1089,7 +1042,7 @@ namespace hatsune
         add_task(TransferTask(name).writes(view).uses_queue(info.queue).executes([=](TaskInterface ti)
                                                                                          {
                 auto actual_size = ti.info(TaskBufferAttachmentIndex{0}).value().size;
-                DAXA_DBG_ASSERT_TRUE_M(cinfo.offset < actual_size, "clear buffer offset must be smaller then actual buffer size");
+                HATSUNE_ASSERT(cinfo.offset < actual_size, "clear buffer offset must be smaller then actual buffer size");
                 // size counts from offset, clamped to the end of the buffer.
                 auto size = std::min(actual_size - std::min(cinfo.offset, actual_size), cinfo.size);
                 ti.recorder.clear_buffer(BufferClearInfo{
@@ -1149,7 +1102,7 @@ namespace hatsune
                 .executes(
                     [=](TaskInterface ti)
                     {
-                        DAXA_DBG_ASSERT_TRUE_M(ti.info(src_i).value().size == ti.info(dst_i).value().size, "given src and dst must have the same size");
+                        HATSUNE_ASSERT(ti.info(src_i).value().size == ti.info(dst_i).value().size, "given src and dst must have the same size");
                         ti.recorder.copy_buffer_to_buffer(BufferCopyInfo{
                             .src_buffer = ti.get(src_i).id,
                             .dst_buffer = ti.get(dst_i).id,
@@ -1181,9 +1134,9 @@ namespace hatsune
                 .executes(
                     [=, copy_slice = src.slice](TaskInterface ti)
                     {
-                        DAXA_DBG_ASSERT_TRUE_M(ti.info(src_i).value().size == ti.info(dst_i).value().size, "given src and dst must have the same size");
-                        DAXA_DBG_ASSERT_TRUE_M(ti.info(src_i).value().array_layer_count == ti.info(dst_i).value().array_layer_count, "given src and dst must have the same array layer count");
-                        DAXA_DBG_ASSERT_TRUE_M(ti.info(src_i).value().mip_level_count == ti.info(dst_i).value().mip_level_count, "given src and dst must have the same mip level count");
+                        HATSUNE_ASSERT(ti.info(src_i).value().size == ti.info(dst_i).value().size, "given src and dst must have the same size");
+                        HATSUNE_ASSERT(ti.info(src_i).value().array_layer_count == ti.info(dst_i).value().array_layer_count, "given src and dst must have the same array layer count");
+                        HATSUNE_ASSERT(ti.info(src_i).value().mip_level_count == ti.info(dst_i).value().mip_level_count, "given src and dst must have the same mip level count");
                         for (u32 mip = copy_slice.base_mip_level; mip < (copy_slice.base_mip_level + copy_slice.level_count); ++mip)
                         {
                             ImageArraySlice const array_copy_slice = ImageArraySlice::slice(dst.slice, mip);
@@ -1205,7 +1158,7 @@ namespace hatsune
     {
         ImplTaskGraph & impl = *this->object;
 
-        DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: persistent buffers and images are automatically cleared before the first execution.");
+        HATSUNE_ASSERT(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: persistent buffers and images are automatically cleared before the first execution.");
 
         TaskAttachmentInfo attachment = TaskBufferAttachmentInfo{.name = "persistent buffer clear request", .view = task_buffer};
         validate_and_translate_view(impl, attachment, "request_persistent_buffer_clear", 0);
@@ -1215,7 +1168,7 @@ namespace hatsune
         if (resource.clear_request_index == ~0u)
         {
             u32 const clear_request_index = impl.resource_clear_request_count;
-            DAXA_DBG_ASSERT_TRUE_M(clear_request_index < impl.resource_clear_requests.size(), "IMPOSSIBLE CASE! THE CODE SHOULD BE SET UP IN A WAY THAT THE CLEAR REQUEST SPAN SIZE CAN NEVER BE EXCEEDED!");
+            HATSUNE_ASSERT(clear_request_index < impl.resource_clear_requests.size(), "IMPOSSIBLE CASE! THE CODE SHOULD BE SET UP IN A WAY THAT THE CLEAR REQUEST SPAN SIZE CAN NEVER BE EXCEEDED!");
 
             impl.resource_clear_requests[clear_request_index] = { &resource, resource_index };
             resource.clear_request_index = clear_request_index;
@@ -1228,7 +1181,7 @@ namespace hatsune
     {
         ImplTaskGraph & impl = *this->object;
 
-        DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: persistent buffers and images are automatically cleared before the first execution.");
+        HATSUNE_ASSERT(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: persistent buffers and images are automatically cleared before the first execution.");
 
         TaskAttachmentInfo attachment = TaskImageAttachmentInfo{.name = "persistent image clear request", .view = task_image};
         validate_and_translate_view(impl, attachment, "request_persistent_image_clear", 0);
@@ -1238,7 +1191,7 @@ namespace hatsune
         if (resource.clear_request_index == ~0u)
         {
             u32 const clear_request_index = impl.resource_clear_request_count;
-            DAXA_DBG_ASSERT_TRUE_M(clear_request_index < impl.resource_clear_requests.size(), "IMPOSSIBLE CASE! THE CODE SHOULD BE SET UP IN A WAY THAT THE CLEAR REQUEST SPAN SIZE CAN NEVER BE EXCEEDED!");
+            HATSUNE_ASSERT(clear_request_index < impl.resource_clear_requests.size(), "IMPOSSIBLE CASE! THE CODE SHOULD BE SET UP IN A WAY THAT THE CLEAR REQUEST SPAN SIZE CAN NEVER BE EXCEEDED!");
 
             impl.resource_clear_requests[clear_request_index] = { &resource, resource_index };
             resource.clear_request_index = clear_request_index;
@@ -1359,7 +1312,7 @@ namespace hatsune
             break;
         }
         PipelineStageFlags present_disallowed_stages = std::bit_cast<PipelineStageFlags>(stage) & ~allowed_pipeline_stages;
-        DAXA_DBG_ASSERT_TRUE_M(
+        HATSUNE_ASSERT(
             present_disallowed_stages == PipelineStageFlagBits::NONE,
             std::format(
                 "ERROR: The stage (\"{}\") of {} attachment \"{}\" (index: {}) of task \"{}\" is not allowed for the tasks type \"{}\"! "
@@ -1398,7 +1351,7 @@ namespace hatsune
             break;
         }
         present_disallowed_stages = std::bit_cast<PipelineStageFlags>(stage) & ~allowed_pipeline_stages;
-        DAXA_DBG_ASSERT_TRUE_M(
+        HATSUNE_ASSERT(
             present_disallowed_stages == PipelineStageFlagBits::NONE,
             std::format(
                 "ERROR: The stage (\"{}\") of {} attachment \"{}\" (index: {}) in task \"{}\" is not allowed in the tasks queue \"{}\"! "
@@ -1469,9 +1422,9 @@ namespace hatsune
     {
         ImplTaskGraph & impl = *this->object;
 
-        DAXA_DBG_ASSERT_TRUE_M(!impl.present.has_value(), "ERROR: A task graph can only record up to a single present!");
-        DAXA_DBG_ASSERT_TRUE_M(impl.info.swapchain.has_value(), "ERROR: Can only record a present to a task graph that has a swapchain given on creation!");
-        DAXA_DBG_ASSERT_TRUE_M(impl.submits.size() > 0, "ERROR: A task graph present can only be recorded AFTER one or more submits!");
+        HATSUNE_ASSERT(!impl.present.has_value(), "ERROR: A task graph can only record up to a single present!");
+        HATSUNE_ASSERT(impl.info.swapchain.has_value(), "ERROR: Can only record a present to a task graph that has a swapchain given on creation!");
+        HATSUNE_ASSERT(impl.submits.size() > 0, "ERROR: A task graph present can only be recorded AFTER one or more submits!");
 
         impl.present = TaskGraphPresent{
             .submit_index = static_cast<u32>(impl.submits.size()) - 1u,
@@ -1501,11 +1454,11 @@ namespace hatsune
         /// ==== EARLY INPUT VALIDATION ====
         /// ================================
 
-        DAXA_DBG_ASSERT_TRUE_M(impl.submits.size() > 0, "ERROR: All task graphs must have at least one submission!");
-        DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "ERROR: TaskGraph was already completed!");
+        HATSUNE_ASSERT(impl.submits.size() > 0, "ERROR: All task graphs must have at least one submission!");
+        HATSUNE_ASSERT(!impl.compiled, "ERROR: TaskGraph was already completed!");
         if (impl.present.has_value())
         {
-            DAXA_DBG_ASSERT_TRUE_M(impl.swapchain_image != nullptr, "ERROR: No swapchain image registered but a present was recorded!");
+            HATSUNE_ASSERT(impl.swapchain_image != nullptr, "ERROR: No swapchain image registered but a present was recorded!");
         }
 
         // Validate that all attachments of each task refer to unique resources.
@@ -1528,7 +1481,7 @@ namespace hatsune
                         {
                             [[maybe_unused]] bool const mips_in_bounds = attachment.value.image.translated_view.slice.base_mip_level + attachment.value.image.translated_view.slice.level_count <= resource.info.image.mip_level_count;
                             [[maybe_unused]] bool const layers_in_bounds = attachment.value.image.translated_view.slice.base_array_layer + attachment.value.image.translated_view.slice.layer_count <= resource.info.image.array_layer_count;
-                            DAXA_DBG_ASSERT_TRUE_M(
+                            HATSUNE_ASSERT(
                                 mips_in_bounds && layers_in_bounds,
                                 std::format(
                                     "ERROR: Attachment \"{}\" of task \"{}\" is assigned a image view for resource \"{}\" exceeding the images mips/layers!\n"
@@ -1554,7 +1507,7 @@ namespace hatsune
                         [[maybe_unused]] auto const * attachment_name = attachment.value.common.name;
                         [[maybe_unused]] auto const * other_attachment_name = other_attachment.value.common.name;
                         [[maybe_unused]] bool const either_resource_null = resource_index == ~0u || other_resource_index == ~0u;
-                        DAXA_DBG_ASSERT_TRUE_M(
+                        HATSUNE_ASSERT(
                             resource_index != other_resource_index || either_resource_null,
                             std::format(
                                 "ERROR: All attachments must have different task resources assigned to them! "
@@ -1684,8 +1637,8 @@ namespace hatsune
 
         if (impl.present.has_value())
         {
-            DAXA_DBG_ASSERT_TRUE_M(impl.swapchain_image->access_timeline.size() > 0, "ERROR: When presenting a swapchain image, it MUST be used in the graph aside from the present itself!");
-            DAXA_DBG_ASSERT_TRUE_M(impl.present->submit_index == impl.swapchain_image->access_timeline.back().tasks[0].task->submit_index, "ERROR: The present of a swapchain image MUST be directly after the last submit using the image!");
+            HATSUNE_ASSERT(impl.swapchain_image->access_timeline.size() > 0, "ERROR: When presenting a swapchain image, it MUST be used in the graph aside from the present itself!");
+            HATSUNE_ASSERT(impl.present->submit_index == impl.swapchain_image->access_timeline.back().tasks[0].task->submit_index, "ERROR: The present of a swapchain image MUST be directly after the last submit using the image!");
         }
 
         /// =====================================
@@ -1707,14 +1660,14 @@ namespace hatsune
 
                 [[maybe_unused]] bool const is_last_multi_queue = std::popcount(last_access_group.queue_bits) > 1;
                 [[maybe_unused]] bool const is_presented = impl.present.has_value();
-                DAXA_DBG_ASSERT_TRUE_M(!(is_last_multi_queue && is_presented), "ERROR: Swapchain image's last access must not be multi queue concurrent when its presented in the task graph!");
+                HATSUNE_ASSERT(!(is_last_multi_queue && is_presented), "ERROR: Swapchain image's last access must not be multi queue concurrent when its presented in the task graph!");
             }
 
             for (u32 ati = 0; ati < access_timeline.size(); ++ati)
             {
                 AccessGroup const & access_group = access_timeline[ati];
 
-                DAXA_DBG_ASSERT_TRUE_M(access_group.tasks.size() > 0, "Should be impossible, check logic in Build access timelines loop when adding groups");
+                HATSUNE_ASSERT(access_group.tasks.size() > 0, "Should be impossible, check logic in Build access timelines loop when adding groups");
                 if (current_submit_index != access_group.tasks[0].task->submit_index)
                 {
                     current_submit_index = access_group.tasks[0].task->submit_index;
@@ -1768,7 +1721,7 @@ namespace hatsune
                         merged_queue_task_string += std::format("\"{}\" was accessed by tasks: \n{}", to_string(queue_index_to_queue(q)), submit_per_queue_task_names[q]);
                     }
 
-                    DAXA_DBG_ASSERT_TRUE_M(
+                    HATSUNE_ASSERT(
                         false,
                         std::format("Illegal multi-queue resource access! Resource \"{}\" is accessed in multiple queues {} with multiple access types in submit {}. "
                                     "All access to a resource used on multiple queues (within one submit) must be identical and concurrent. "
@@ -1879,7 +1832,7 @@ namespace hatsune
                 tmp_minsh_task_batches.push_back(TmpBatch{.tasks = ArenaDynamicArray8k<std::pair<ImplTask *, u32>>(&tmp_memory), .queue_bits = {}});
             }
 
-            DAXA_DBG_ASSERT_TRUE_M(
+            HATSUNE_ASSERT(
                 tmp_minsh_task_batches.at(min_batch_index).tasks.size() == 0 ||
                     tmp_minsh_task_batches.at(min_batch_index).tasks[0].first->submit_index == task.submit_index,
                 "IMPOSSIBLE CASE! All tasks within a batch must have the same submit index");
@@ -1909,7 +1862,7 @@ namespace hatsune
 
             if (first_task.submit_index != current_submit_index)
             {
-                DAXA_DBG_ASSERT_TRUE_M(
+                HATSUNE_ASSERT(
                     (current_submit_index == ~0 && first_task.submit_index == 0) ||
                         first_task.submit_index == current_submit_index + 1,
                     "IMPOSSIBLE CASE! Batches must start at submit 0 and consecutive batches must differ by at most one submit index");
@@ -1929,7 +1882,7 @@ namespace hatsune
                 queue_iter &= ~queue_index_to_queue_bit(queue_index);
 
                 [[maybe_unused]] u32 const prev_queue_batch_cnt = submit.queue_batch_counts[queue_index];
-                DAXA_DBG_ASSERT_TRUE_M(
+                HATSUNE_ASSERT(
                     prev_queue_batch_cnt == submit_relative_batch_index,
                     "IMPOSSIBLE CASE! Batches must start at submit 0 and consecutive batches must differ by at most one submit index");
 
@@ -2035,7 +1988,7 @@ namespace hatsune
                                 u32 const task_index_dep = next_access_group.tasks[t_dep].task_index;
 
                                 u32 const current_batch_of_dep_task = tmp_transient_optimized_task_to_batch[task_index_dep];
-                                DAXA_DBG_ASSERT_TRUE_M(current_batch_of_dep_task != ~0u, "IMPOSSIBLE CASE");
+                                HATSUNE_ASSERT(current_batch_of_dep_task != ~0u, "IMPOSSIBLE CASE");
 
                                 closest_dependency_batch = std::min(closest_dependency_batch, current_batch_of_dep_task);
                             }
@@ -2101,7 +2054,7 @@ namespace hatsune
                     // We need to keep the critical path in each queue intact.
                     // If a queue has 5 batches in submit X, these 5 batches HAVE TO ALWAYS start at 0 and end at 4.
                     // Clamp all tasks batches to submit.first_batch + queue_submit.batch_cnt!
-                    DAXA_DBG_ASSERT_TRUE_M(choosen_batch <= latest_batch_in_queue_submit, "IMPOSSIBLE CASE! All tasks must be reordered within the bounds of each queue submit!");
+                    HATSUNE_ASSERT(choosen_batch <= latest_batch_in_queue_submit, "IMPOSSIBLE CASE! All tasks must be reordered within the bounds of each queue submit!");
 
                     tmp_transient_optimized_task_batches[choosen_batch].tasks.push_back({&task, task_index});
                     tmp_transient_optimized_task_batches[choosen_batch].queue_bits |= queue_index_to_queue_bit(queue_to_queue_index(task.queue));
@@ -2390,7 +2343,7 @@ namespace hatsune
                 {
                     [[maybe_unused]] NonExternalResourceAllocation & allocation_a = non_external_resource_allocations[a - 1];
                     [[maybe_unused]] NonExternalResourceAllocation & allocation_b = non_external_resource_allocations[a];
-                    DAXA_DBG_ASSERT_TRUE_M(allocation_a.offset <= allocation_b.offset, "IMPOSSIBLE CASE!");
+                    HATSUNE_ASSERT(allocation_a.offset <= allocation_b.offset, "IMPOSSIBLE CASE!");
                 }
             }
             else
@@ -2426,7 +2379,7 @@ namespace hatsune
                 bool const lifetime_exclusive = a_first_batch > b_last_batch || a_last_batch < b_first_batch;
                 bool const memory_exclusive = allocation_a.offset >= (allocation_b.offset + allocation_b.size) || (allocation_a.offset + allocation_a.size) <= allocation_b.offset;
                 [[maybe_unused]] bool const exclusive = lifetime_exclusive || memory_exclusive;
-                DAXA_DBG_ASSERT_TRUE_M(exclusive, "IMPOSSIBLE CASE!");
+                HATSUNE_ASSERT(exclusive, "IMPOSSIBLE CASE!");
             }
         }
 
@@ -2533,7 +2486,7 @@ namespace hatsune
                     bool const queue_used = (tmp_batch.queue_bits & queue_index_to_queue_bit(q)) != 0;
                     if (queue_used)
                     {
-                        DAXA_DBG_ASSERT_TRUE_M(
+                        HATSUNE_ASSERT(
                             queue_batch_counts[q] == batch_i,
                             "IMPOSSIBLE CASE! "
                             "A CORE ASSUMPTION OF THE TASKGRAPH IS THAT ALL TASKS AND BATCHES ARE COMPACT AND NEVER LEAVE HOLES WITHIN A SUBMIT! "
@@ -2661,12 +2614,12 @@ namespace hatsune
             }
 
             auto & first_access_group = resource.access_timeline[0];
-            DAXA_DBG_ASSERT_TRUE_M(std::popcount(first_access_group.queue_bits) == 1, "IMPOSSIBLE CASE! First resource access can never be concurrent on two queues");
+            HATSUNE_ASSERT(std::popcount(first_access_group.queue_bits) == 1, "IMPOSSIBLE CASE! First resource access can never be concurrent on two queues");
             auto const submit_index = first_access_group.tasks[0].task->submit_index;
             auto const queue_index = queue_bits_to_first_queue_index(first_access_group.queue_bits);
             auto const stages = to_pipeline_stage_flags(first_access_group.stages);
             auto const access_type_flags = to_access_type(first_access_group.type);
-            DAXA_DBG_ASSERT_TRUE_M(impl.submits[submit_index].final_schedule_first_batch <= first_access_group.final_schedule_first_batch, "IMPOSSIBLE CASE! COULD INDICATE ERROR IN SUBMIT CONSTRUCTION PHASE!");
+            HATSUNE_ASSERT(impl.submits[submit_index].final_schedule_first_batch <= first_access_group.final_schedule_first_batch, "IMPOSSIBLE CASE! COULD INDICATE ERROR IN SUBMIT CONSTRUCTION PHASE!");
             auto const submit_local_batch_index = first_access_group.final_schedule_first_batch - impl.submits[submit_index].final_schedule_first_batch;
 
             Access aliased_src_access = AccessConsts::NONE;
@@ -2736,14 +2689,14 @@ namespace hatsune
                     continue;
                 }
 
-                DAXA_DBG_ASSERT_TRUE_M(std::popcount(first_ag.queue_bits) == 1, "IMPOSSIBLE CASE! Can not insert barriers for resources used on multiple queues within the same submit!");
-                DAXA_DBG_ASSERT_TRUE_M(std::popcount(second_ag.queue_bits) == 1, "IMPOSSIBLE CASE! Can not insert barriers for resources used on multiple queues within the same submit!");
-                DAXA_DBG_ASSERT_TRUE_M(first_ag.queue_bits == second_ag.queue_bits, "IMPOSSIBLE CASE! Can not insert barriers for resources used on multiple queues within the same submit!");
+                HATSUNE_ASSERT(std::popcount(first_ag.queue_bits) == 1, "IMPOSSIBLE CASE! Can not insert barriers for resources used on multiple queues within the same submit!");
+                HATSUNE_ASSERT(std::popcount(second_ag.queue_bits) == 1, "IMPOSSIBLE CASE! Can not insert barriers for resources used on multiple queues within the same submit!");
+                HATSUNE_ASSERT(first_ag.queue_bits == second_ag.queue_bits, "IMPOSSIBLE CASE! Can not insert barriers for resources used on multiple queues within the same submit!");
 
                 u32 const submit_index = second_ag.tasks[0].task->submit_index;
                 u32 const queue_index = queue_bits_to_first_queue_index(second_ag.queue_bits);
 
-                DAXA_DBG_ASSERT_TRUE_M(impl.submits[submit_index].final_schedule_first_batch <= second_ag.final_schedule_first_batch, "IMPOSSIBLE CASE! COULD INDICATE ERROR IN SUBMIT CONSTRUCTION PHASE!");
+                HATSUNE_ASSERT(impl.submits[submit_index].final_schedule_first_batch <= second_ag.final_schedule_first_batch, "IMPOSSIBLE CASE! COULD INDICATE ERROR IN SUBMIT CONSTRUCTION PHASE!");
                 auto const second_ag_submit_local_batch_index = second_ag.final_schedule_first_batch - impl.submits[submit_index].final_schedule_first_batch;
 
                 // Add support for split barriers in the future.
@@ -2907,7 +2860,7 @@ namespace hatsune
     auto TaskGraph::execute([[maybe_unused]] ExecutionInfo const & info) -> TaskGraphExecution
     {
         auto & impl = *this->object;
-        DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: TaskGraph must be completed before execution!");
+        HATSUNE_ASSERT(impl.compiled, "ERROR: TaskGraph must be completed before execution!");
 
         std::array<u8, 1u << 16u> tmp_stack_mem;
         MemoryArena tmp_memory = MemoryArena{"TaskGraph::execute tmp memory", tmp_stack_mem};
@@ -2939,7 +2892,7 @@ namespace hatsune
         if (impl.swapchain_image)
         {
             [[maybe_unused]] bool const swapchain_image_unused = impl.swapchain_image->access_timeline.size() == 0 && !impl.present.has_value();
-            DAXA_DBG_ASSERT_TRUE_M(!impl.swapchain_image->external->was_presented || swapchain_image_unused, "ERROR: The swapchain image was already presented to and can not be used in actions of this graph!");
+            HATSUNE_ASSERT(!impl.swapchain_image->external->was_presented || swapchain_image_unused, "ERROR: The swapchain image was already presented to and can not be used in actions of this graph!");
         }
 
         // Validate and patch external resources
@@ -2947,7 +2900,7 @@ namespace hatsune
         {
             auto [resource, resource_i] = impl.external_resources[er];
 
-            DAXA_DBG_ASSERT_TRUE_M(resource->external != nullptr, "IMPOSSIBLE CASE, POSSIBLY CAUSED BY DATA CORRUPTION!");
+            HATSUNE_ASSERT(resource->external != nullptr, "IMPOSSIBLE CASE, POSSIBLY CAUSED BY DATA CORRUPTION!");
 
             // Skip unused resources
             if (resource->access_timeline.size() == 0)
@@ -2961,7 +2914,7 @@ namespace hatsune
             bool did_id_change = false;
             auto validate_id = [&]([[maybe_unused]] auto id)
             {
-                DAXA_DBG_ASSERT_TRUE_M(
+                HATSUNE_ASSERT(
                     impl.info.device.is_id_valid(id),
                     std::format(
                         "ERROR: All external task resources must have a valid id assigned to them when executing a TaskGraph! "
@@ -3024,7 +2977,7 @@ namespace hatsune
                     bool const transform_to_general = !external->pre_graph_is_general_layout;
                     bool const first_access_multi_queue_concurrent = std::popcount(resource->access_timeline[0].queue_bits) > 1;
                     [[maybe_unused]] bool const illegal_first_access = first_access_multi_queue_concurrent && transform_to_general;
-                    DAXA_DBG_ASSERT_TRUE_M(
+                    HATSUNE_ASSERT(
                         !illegal_first_access,
                         std::format(
                             "ERROR: External images that have a concurrent multi-queue first access MUST be initialized to layout general! "
@@ -3059,7 +3012,7 @@ namespace hatsune
         {
             auto [resource, resource_index] = impl.primary_double_buffer_resources[dbr_i];
 
-            DAXA_DBG_ASSERT_TRUE_M(resource->double_buffer_index == 0, "IMPOSSIBLE CASE! ONLY PRIMARY DOUBLE BUFFER RESOURCES SHOULD BE IN THE primary_double_buffer_resources SPAN!");
+            HATSUNE_ASSERT(resource->double_buffer_index == 0, "IMPOSSIBLE CASE! ONLY PRIMARY DOUBLE BUFFER RESOURCES SHOULD BE IN THE primary_double_buffer_resources SPAN!");
 
             // Swap current and previous double buffer.
             ImplTaskResource* back_buffer_resource = resource->double_buffer_pair_resource.first;
@@ -3098,7 +3051,7 @@ namespace hatsune
         for (u32 clear_i = 0u; clear_i < impl.resource_clear_request_count; ++clear_i)
         {
             auto [resource, resource_index] = impl.resource_clear_requests[clear_i];
-            DAXA_DBG_ASSERT_TRUE_M(resource->lifetime_type != TaskResourceLifetimeType::TRANSIENT, "IMPOSSIBLE CASE! IT SHOULD BE IMPOSSIBLE TO APPLY A CLEAR TO A NON-PERSISTENT TASK RESOURCE!");
+            HATSUNE_ASSERT(resource->lifetime_type != TaskResourceLifetimeType::TRANSIENT, "IMPOSSIBLE CASE! IT SHOULD BE IMPOSSIBLE TO APPLY A CLEAR TO A NON-PERSISTENT TASK RESOURCE!");
 
 
             u32 first_access_queue_index = {};
@@ -3108,7 +3061,7 @@ namespace hatsune
             if (resource_used)
             {
                 AccessGroup const & first_access = resource->access_timeline[0];
-                DAXA_DBG_ASSERT_TRUE_M(std::popcount(first_access.queue_bits) == 1, "IMPOSSIBLE CASE! ALL IMAGES FIRST ACCESS MUST BE ON A SINGLE QUEUE! THIS SHOULD BE VALIDATED IN COMPILATION!");
+                HATSUNE_ASSERT(std::popcount(first_access.queue_bits) == 1, "IMPOSSIBLE CASE! ALL IMAGES FIRST ACCESS MUST BE ON A SINGLE QUEUE! THIS SHOULD BE VALIDATED IN COMPILATION!");
 
                 first_access_queue_index = queue_bits_to_first_queue_index(first_access.queue_bits);
                 first_access_submit_index = first_access.tasks[0].task->submit_index;
@@ -3203,7 +3156,7 @@ namespace hatsune
 
             auto push_back_static = [](auto & array, auto & array_size, auto && value)
             {
-                DAXA_DBG_ASSERT_TRUE_M(array_size < array.size(), "EXCEEDED INTERNAL LIMIT FOR SYNC PRIMITIVES! BUMP LIMIT!");
+                HATSUNE_ASSERT(array_size < array.size(), "EXCEEDED INTERNAL LIMIT FOR SYNC PRIMITIVES! BUMP LIMIT!");
                 array[array_size++] = std::move(value);
             };
 
@@ -3278,7 +3231,7 @@ namespace hatsune
                     }
                     else
                     {
-                        DAXA_DBG_ASSERT_TRUE_M(false, "IMPOSSIBLE CASE! ONLY IMAGES AND BUFFERS CAN HAVE CLEAR REQUESTS!");
+                        HATSUNE_ASSERT(false, "IMPOSSIBLE CASE! ONLY IMAGES AND BUFFERS CAN HAVE CLEAR REQUESTS!");
                     }
 
                     // Merge first accesses
@@ -3337,7 +3290,7 @@ namespace hatsune
                         u32 const task_i = batch.tasks[batch_task_i].second;
                         ImplTask & task = impl.tasks[task_i];
 
-                        DAXA_DBG_ASSERT_TRUE_M(&task == batch.tasks[batch_task_i].first, "IMPOSSIBLE CASE! THIS INDICATES UNINITIALIZED MEMORY OR DATA CORRUPTION!");
+                        HATSUNE_ASSERT(&task == batch.tasks[batch_task_i].first, "IMPOSSIBLE CASE! THIS INDICATES UNINITIALIZED MEMORY OR DATA CORRUPTION!");
 
                         auto interface = TaskInterface{
                             .device = impl.info.device,
@@ -3382,8 +3335,8 @@ namespace hatsune
                     Queue const first_swapchain_use_queue = impl.swapchain_image->access_timeline[0].tasks[0].task->queue;
                     u32 const first_swapchain_use_submit = impl.swapchain_image->access_timeline[0].tasks[0].task->submit_index;
 
-                    DAXA_DBG_ASSERT_TRUE_M(std::popcount(impl.swapchain_image->access_timeline[0].queue_bits) == 1, "IMPOSSIBLE CASE! WE SHOULD ASSSERT IN COMPLETION IN MULTI QUEUE VALIDATION THAT THE FIRST USE IS NOT QUEUE CONCURRENT!");
-                    DAXA_DBG_ASSERT_TRUE_M(impl.info.swapchain.has_value(), "IMPOSSIBLE CASE! IF WE USE A SWAPCHAIN IMAGE WE MUST HAVE THE SWAPCHAIN IN THE GRAPH INFO!");
+                    HATSUNE_ASSERT(std::popcount(impl.swapchain_image->access_timeline[0].queue_bits) == 1, "IMPOSSIBLE CASE! WE SHOULD ASSSERT IN COMPLETION IN MULTI QUEUE VALIDATION THAT THE FIRST USE IS NOT QUEUE CONCURRENT!");
+                    HATSUNE_ASSERT(impl.info.swapchain.has_value(), "IMPOSSIBLE CASE! IF WE USE A SWAPCHAIN IMAGE WE MUST HAVE THE SWAPCHAIN IN THE GRAPH INFO!");
 
                     bool const wait_on_swapchain_acquire = first_swapchain_use_queue == queue && first_swapchain_use_submit == submit_index;
                     if (wait_on_swapchain_acquire)
@@ -3395,8 +3348,8 @@ namespace hatsune
                 // Swapchain present and frame sync:
                 if (impl.present.has_value())
                 {
-                    DAXA_DBG_ASSERT_TRUE_M(swapchain_image_used_in_graph, "IMPOSSIBLE CASE! WHEN PRESENTING THE SWAPCHAIN IMAGE MUST BE USED IN THE GRAPH!");
-                    DAXA_DBG_ASSERT_TRUE_M(impl.swapchain_image->access_timeline.back().tasks[0].task->submit_index == impl.present->submit_index, "IMPOSSIBLE CASE! PRESENT SUBMIT MUST BE THE SAME AS THE LAST ACCESS TO THE SWAPCHAIN IMAGE!");
+                    HATSUNE_ASSERT(swapchain_image_used_in_graph, "IMPOSSIBLE CASE! WHEN PRESENTING THE SWAPCHAIN IMAGE MUST BE USED IN THE GRAPH!");
+                    HATSUNE_ASSERT(impl.swapchain_image->access_timeline.back().tasks[0].task->submit_index == impl.present->submit_index, "IMPOSSIBLE CASE! PRESENT SUBMIT MUST BE THE SAME AS THE LAST ACCESS TO THE SWAPCHAIN IMAGE!");
 
                     AccessGroup const & last_access = impl.swapchain_image->access_timeline.back();
                     Queue const last_swapchain_use_queue = last_access.tasks[0].task->queue;
@@ -3557,21 +3510,12 @@ namespace hatsune
         }
     }
 
-    auto TaskGraph::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->inc_refcnt();
-    }
-
-    auto TaskGraph::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->dec_refcnt(
-            ImplTaskGraph::zero_ref_callback,
-            nullptr);
-    }
-
     void ImplTaskGraph::zero_ref_callback(ImplHandle const * handle)
     {
-        auto const * self = r_cast<ImplTaskGraph const *>(handle);
+        auto const * self = static_cast<ImplTaskGraph const *>(handle);
         delete self;
     }
 } // namespace hatsune
+
+template struct hatsune::ManagedPtr<hatsune::ImplTaskGraph>;
+template struct hatsune::ManagedPtr<hatsune::ImplExternalResource>;

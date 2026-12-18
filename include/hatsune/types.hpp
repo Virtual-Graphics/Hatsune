@@ -8,6 +8,7 @@
 #include <concepts>
 #include <span>
 #include <limits>
+#include <utility>
 
 #include <hatsune/core.hpp>
 
@@ -34,61 +35,49 @@ namespace hatsune
         using DeviceAddress = u64;
     } // namespace types
 
-    struct ImplHandle;
-
-    template <typename CRTP_CHILD_T, typename HANDLE_T = ImplHandle *>
+    // Reference operations are instantiated by the owning module, where Impl is complete.
+    template <typename Impl>
     struct ManagedPtr
     {
         ManagedPtr() = default;
-
+        ManagedPtr(ManagedPtr const & other) : object{other.object}
+        {
+            if (object)
+                retain(object);
+        }
+        ManagedPtr(ManagedPtr && other) noexcept : object{std::exchange(other.object, nullptr)} {}
         ~ManagedPtr()
         {
-            cleanup();
+            if (object)
+                release(object);
         }
 
-        ManagedPtr(ManagedPtr const & other) { *this = other; }
-
-        ManagedPtr(ManagedPtr && other) noexcept { *this = std::move(other); }
-
-        auto operator=(ManagedPtr const & other) -> ManagedPtr &
+        auto operator=(ManagedPtr other) noexcept -> ManagedPtr &
         {
-            cleanup();
-            this->object = other.object;
-            if (this->object != nullptr)
-            {
-                CRTP_CHILD_T::inc_refcnt(reinterpret_cast<ImplHandle *>(object));
-            }
+            std::swap(object, other.object);
             return *this;
         }
 
-        auto operator=(ManagedPtr && other) noexcept -> ManagedPtr &
-        {
-            cleanup();
-            std::swap(this->object, other.object);
-            return *this;
-        }
-
-        auto is_valid() const -> bool
-        {
-            return this->object != nullptr;
-        }
-
-        auto get() -> HANDLE_T { return object; }
-
-        auto get() const -> HANDLE_T { return object; }
+        [[nodiscard]] auto is_valid() const -> bool { return object != nullptr; }
+        [[nodiscard]] auto get() const -> Impl * { return object; }
 
       protected:
-        HANDLE_T object = {};
+        Impl * object = nullptr;
 
-        void cleanup()
-        {
-            if (this->object != nullptr)
-            {
-                CRTP_CHILD_T::dec_refcnt(reinterpret_cast<ImplHandle *>(object));
-                this->object = {};
-            }
-        }
+      private:
+        static void retain(Impl * handle);
+        static void release(Impl * handle);
     };
+
+    extern template struct ManagedPtr<ImplInstance>;
+    extern template struct ManagedPtr<ImplDevice>;
+    extern template struct ManagedPtr<ImplExecutableCommandList>;
+    extern template struct ManagedPtr<ImplSwapchain>;
+    extern template struct ManagedPtr<ImplMemoryBlock>;
+    extern template struct ManagedPtr<ImplTimelineQueryPool>;
+    extern template struct ManagedPtr<ImplBinarySemaphore>;
+    extern template struct ManagedPtr<ImplTimelineSemaphore>;
+    extern template struct ManagedPtr<ImplEvent>;
 
     struct NoneT
     {
@@ -131,13 +120,13 @@ namespace hatsune
 
         [[nodiscard]] auto value() -> T &
         {
-            DAXA_DBG_ASSERT_TRUE_M(has_value(), "ATTEMPTED TO READ VALUE OF NULL OPTIONAL");
+            HATSUNE_ASSERT(has_value(), "ATTEMPTED TO READ VALUE OF NULL OPTIONAL");
             return this->m_value;
         }
 
         [[nodiscard]] auto value() const -> T const &
         {
-            DAXA_DBG_ASSERT_TRUE_M(has_value(), "ATTEMPTED TO READ VALUE OF NULL OPTIONAL");
+            HATSUNE_ASSERT(has_value(), "ATTEMPTED TO READ VALUE OF NULL OPTIONAL");
             return this->m_value;
         }
 
@@ -159,7 +148,7 @@ namespace hatsune
         FixedList() = default;
         FixedList(T const * in_data, usize in_size)
         {
-            DAXA_DBG_ASSERT_TRUE_M(static_cast<FixedListSizeT>(in_size) < CAPACITY, "EXCEEDED CAPACITY");
+            HATSUNE_ASSERT(static_cast<FixedListSizeT>(in_size) < CAPACITY, "EXCEEDED CAPACITY");
             for (FixedListSizeT i = 0; i < static_cast<FixedListSizeT>(in_size); ++i)
             {
                 m_data[i] = in_data[i];
@@ -193,12 +182,12 @@ namespace hatsune
         }
         [[nodiscard]] auto at(FixedListSizeT i) -> T &
         {
-            DAXA_DBG_ASSERT_TRUE_M(i < m_size, "INDEX OUT OF RANGE");
+            HATSUNE_ASSERT(i < m_size, "INDEX OUT OF RANGE");
             return this->m_data[i];
         }
         [[nodiscard]] auto at(FixedListSizeT i) const -> T const &
         {
-            DAXA_DBG_ASSERT_TRUE_M(i < m_size, "INDEX OUT OF RANGE");
+            HATSUNE_ASSERT(i < m_size, "INDEX OUT OF RANGE");
             return this->m_data[i];
         }
         [[nodiscard]] auto operator[](FixedListSizeT i) -> T &
@@ -231,17 +220,17 @@ namespace hatsune
         }
         void push_back(T v)
         {
-            DAXA_DBG_ASSERT_TRUE_M(m_size < CAPACITY, "EXCEEDED CAPACITY");
+            HATSUNE_ASSERT(m_size < CAPACITY, "EXCEEDED CAPACITY");
             this->m_data[this->m_size++] = v;
         }
         void pop_back()
         {
-            DAXA_DBG_ASSERT_TRUE_M(m_size > 0, "ALREADY EMPTY");
+            HATSUNE_ASSERT(m_size > 0, "ALREADY EMPTY");
             this->m_data[this->m_size--].~T();
         }
         [[nodiscard]] auto back() -> T &
         {
-            DAXA_DBG_ASSERT_TRUE_M(m_size > 0, "EMPTY");
+            HATSUNE_ASSERT(m_size > 0, "EMPTY");
             return this->m_data[this->m_size - 1];
         }
         [[nodiscard]] auto span() -> std::span<T>
@@ -279,12 +268,12 @@ namespace hatsune
         }
         [[nodiscard]] auto at(usize i) -> T &
         {
-            DAXA_DBG_ASSERT_TRUE_M(i < m_size, "INDEX OUT OF RANGE");
+            HATSUNE_ASSERT(i < m_size, "INDEX OUT OF RANGE");
             return this->m_data[i];
         }
         [[nodiscard]] auto at(usize i) const -> T const &
         {
-            DAXA_DBG_ASSERT_TRUE_M(i < m_size, "INDEX OUT OF RANGE");
+            HATSUNE_ASSERT(i < m_size, "INDEX OUT OF RANGE");
             return this->m_data[i];
         }
         [[nodiscard]] auto operator[](usize i) -> T &
@@ -321,7 +310,7 @@ namespace hatsune
         }
         [[nodiscard]] auto back() -> T &
         {
-            DAXA_DBG_ASSERT_TRUE_M(m_size > 0, "EMPTY");
+            HATSUNE_ASSERT(m_size > 0, "EMPTY");
             return this->m_data[this->m_size - 1];
         }
         [[nodiscard]] auto span() const -> std::span<T const>
@@ -330,7 +319,7 @@ namespace hatsune
         }
     };
 
-    struct SmallString final : public FixedList<char, DAXA_SMALL_STRING_CAPACITY>
+    struct SmallString final : public FixedList<char, hatsune::SMALL_STRING_CAPACITY>
     {
         using FixedList::FixedList;
         constexpr SmallString(char const * c_str)
@@ -903,7 +892,7 @@ namespace hatsune
     template <std::size_t Idx, class... Ts>
     constexpr auto &get(Variant<Ts...> &v) {
         static_assert(Idx < sizeof...(Ts), "Index exceeds the Variant size. ");
-        DAXA_DBG_ASSERT_TRUE_M(v.index() == Idx, "Bad Variant access in get");
+        HATSUNE_ASSERT(v.index() == Idx, "Bad Variant access in get");
         return (v.template unsafe_get<Idx>());
     }
     template <std::size_t Idx, class... Ts> constexpr const auto &get(const Variant<Ts...> &v) { return hatsune::get<Idx>(const_cast<Variant<Ts...> &>(v)); }
@@ -1218,14 +1207,14 @@ namespace hatsune
         FormatFlags flags = {};
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(Format format) -> std::string_view;
+    [[nodiscard]] auto to_string(Format format) -> std::string_view;
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto format_info(Format format) -> FormatInfo;
-    [[nodiscard]] DAXA_EXPORT_CXX auto is_format_depth(Format format) -> bool;
-    [[nodiscard]] DAXA_EXPORT_CXX auto is_format_stencil(Format format) -> bool;
-    [[nodiscard]] DAXA_EXPORT_CXX auto is_format_depth_stencil(Format format) -> bool;
-    [[nodiscard]] DAXA_EXPORT_CXX auto is_format_float(Format format) -> bool;
-    [[nodiscard]] DAXA_EXPORT_CXX auto is_format_int(Format format) -> bool;
+    [[nodiscard]] auto format_info(Format format) -> FormatInfo;
+    [[nodiscard]] auto is_format_depth(Format format) -> bool;
+    [[nodiscard]] auto is_format_stencil(Format format) -> bool;
+    [[nodiscard]] auto is_format_depth_stencil(Format format) -> bool;
+    [[nodiscard]] auto is_format_float(Format format) -> bool;
+    [[nodiscard]] auto is_format_int(Format format) -> bool;
 
     template <typename Properties>
     struct Flags final
@@ -1330,7 +1319,7 @@ namespace hatsune
         static inline constexpr ImageUsageFlags HOST_TRANSFER = {0x00400000};
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(ImageUsageFlags const &) -> std::string;
+    [[nodiscard]] auto to_string(ImageUsageFlags const &) -> std::string;
 
     struct MemoryFlagsProperties
     {
@@ -1344,7 +1333,7 @@ namespace hatsune
         static inline constexpr MemoryFlags HOST_ACCESS_RANDOM = {0x00000800};
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(MemoryFlags flags) -> std::string_view;
+    [[nodiscard]] auto to_string(MemoryFlags flags) -> std::string_view;
 
     enum struct ColorSpace
     {
@@ -1367,7 +1356,7 @@ namespace hatsune
         MAX_ENUM = 0x7fffffff,
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(ColorSpace color_space) -> std::string_view;
+    [[nodiscard]] auto to_string(ColorSpace color_space) -> std::string_view;
 
     enum struct ImageLayout
     {
@@ -1377,9 +1366,9 @@ namespace hatsune
         MAX_ENUM = 0x7fffffff,
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(ImageLayout layout) -> std::string_view;
+    [[nodiscard]] auto to_string(ImageLayout layout) -> std::string_view;
 
-    struct DAXA_EXPORT_CXX ImageMipArraySlice
+    struct ImageMipArraySlice
     {
         u32 base_mip_level = 0;
         u32 level_count = 1;
@@ -1394,9 +1383,9 @@ namespace hatsune
         [[nodiscard]] auto subtract(ImageMipArraySlice const & slice) const -> std::tuple<std::array<ImageMipArraySlice, 4>, usize>;
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(ImageMipArraySlice image_mip_array_slice) -> std::string;
+    [[nodiscard]] auto to_string(ImageMipArraySlice image_mip_array_slice) -> std::string;
 
-    struct DAXA_EXPORT_CXX ImageArraySlice
+    struct ImageArraySlice
     {
         u32 mip_level = 0;
         u32 base_array_layer = 0;
@@ -1409,9 +1398,9 @@ namespace hatsune
         [[nodiscard]] auto contained_in(ImageMipArraySlice const & slice) const -> bool;
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(ImageArraySlice image_array_slice) -> std::string;
+    [[nodiscard]] auto to_string(ImageArraySlice image_array_slice) -> std::string;
 
-    struct DAXA_EXPORT_CXX ImageSlice
+    struct ImageSlice
     {
         u32 mip_level = 0;
         u32 array_layer = 0;
@@ -1424,7 +1413,7 @@ namespace hatsune
         [[nodiscard]] auto contained_in(ImageArraySlice const & slice) const -> bool;
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(ImageSlice image_slice) -> std::string;
+    [[nodiscard]] auto to_string(ImageSlice image_slice) -> std::string;
 
     enum struct Filter
     {
@@ -1491,7 +1480,7 @@ namespace hatsune
         static inline constexpr AccessTypeFlags READ_WRITE = READ | WRITE;
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(AccessTypeFlags flags) -> std::string;
+    [[nodiscard]] auto to_string(AccessTypeFlags flags) -> std::string;
 
     struct PipelineStageFlagsProperties
     {
@@ -1530,7 +1519,7 @@ namespace hatsune
         static inline constexpr PipelineStageFlags RAY_TRACING_SHADER = {0x00200000ull};
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(PipelineStageFlags flags) -> std::string;
+    [[nodiscard]] auto to_string(PipelineStageFlags flags) -> std::string;
 
     struct Access
     {
@@ -1540,10 +1529,10 @@ namespace hatsune
         friend auto operator<=>(Access const &, Access const &) = default;
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto operator|(Access const & a, Access const & b) -> Access;
-    [[nodiscard]] DAXA_EXPORT_CXX auto operator&(Access const & a, Access const & b) -> Access;
+    [[nodiscard]] auto operator|(Access const & a, Access const & b) -> Access;
+    [[nodiscard]] auto operator&(Access const & a, Access const & b) -> Access;
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(Access access) -> std::string;
+    [[nodiscard]] auto to_string(Access access) -> std::string;
 
     namespace AccessConsts
     {
@@ -1837,20 +1826,15 @@ namespace hatsune
         MemoryFlags flags = {};
     };
 
-    struct DAXA_EXPORT_CXX MemoryBlock : ManagedPtr<MemoryBlock, daxa_ImplMemoryBlock *>
+    struct MemoryBlock : ManagedPtr<ImplMemoryBlock>
     {
+        friend struct Device;
         MemoryBlock() = default;
 
         /// THREADSAFETY:
         /// * reference MUST NOT be read after the object is destroyed.
         /// @return reference to info of object.
         [[nodiscard]] auto info() -> MemoryBlockInfo const &;
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct TimelineQueryPoolInfo
@@ -1859,8 +1843,9 @@ namespace hatsune
         SmallString name = {};
     };
 
-    struct DAXA_EXPORT_CXX TimelineQueryPool : ManagedPtr<TimelineQueryPool, daxa_ImplTimelineQueryPool *>
+    struct TimelineQueryPool : ManagedPtr<ImplTimelineQueryPool>
     {
+        friend struct Device;
         TimelineQueryPool() = default;
 
         /// THREADSAFETY:
@@ -1869,12 +1854,6 @@ namespace hatsune
         [[nodiscard]] auto info() const -> TimelineQueryPoolInfo const &;
 
         [[nodiscard]] auto get_query_results(u32 start_index, u32 count) -> std::vector<u64>;
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     enum struct IndexType
@@ -1909,7 +1888,7 @@ namespace hatsune
         MAX_ENUM = 0x7fffffff,
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(QueueType type) -> std::string_view;
+    [[nodiscard]] auto to_string(QueueType type) -> std::string_view;
 
     template <typename T>
     auto constexpr align_up(T value, T align) -> T

@@ -1,0 +1,4 @@
+add_executable(hatsune_test_managed_handles main.cpp)
+target_link_libraries(hatsune_test_managed_handles PRIVATE hatsune::core)
+add_test(NAME managed_handles COMMAND hatsune_test_managed_handles)
+hatsune_gpu_tests(managed_handles)

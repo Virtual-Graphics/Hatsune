@@ -373,19 +373,19 @@ namespace hatsune
         QueueType type = {};
         u32 index = {};
 
-        [[nodiscard]] DAXA_EXPORT_CXX auto operator==(Queue const & other) const noexcept -> bool
+        [[nodiscard]] auto operator==(Queue const & other) const noexcept -> bool
         {
             return this->type == other.type && this->index == other.index;
         }
 
-        [[nodiscard]] DAXA_EXPORT_CXX auto operator!=(Queue const & other) const noexcept -> bool
+        [[nodiscard]] auto operator!=(Queue const & other) const noexcept -> bool
         {
             return !(*this == other);
         }
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(QueueType queue_type) -> std::string_view;
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(Queue queue) -> std::string_view;
+    [[nodiscard]] auto to_string(QueueType queue_type) -> std::string_view;
+    [[nodiscard]] auto to_string(Queue queue) -> std::string_view;
 
     static constexpr inline Queue QUEUE_NONE = Queue{QueueType::MAX_ENUM, 0};
     static constexpr inline Queue QUEUE_MAIN = Queue{QueueType::MAIN, 0};
@@ -563,7 +563,7 @@ namespace hatsune
      * * can be passed between different threads
      * * may be accessed by multiple threads at the same time
      */
-    struct DAXA_EXPORT_CXX Device final : ManagedPtr<Device, daxa_ImplDevice *>
+    struct Device final : ManagedPtr<ImplDevice>
     {
         Device() = default;
 
@@ -769,9 +769,5 @@ namespace hatsune
 
       protected:
         friend struct Instance;
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 } // namespace hatsune

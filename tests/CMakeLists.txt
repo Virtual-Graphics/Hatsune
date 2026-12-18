@@ -6,6 +6,7 @@ endfunction()
 
 add_subdirectory(sbt_layout)
 add_subdirectory(device_properties)
+add_subdirectory(managed_handles)
 if(TARGET hatsune::task_graph)
     add_subdirectory(task_graph_submission)
     add_subdirectory(task_graph_replay)

@@ -11,6 +11,10 @@ namespace hatsune
     struct ImplRasterPipeline;
     struct ImplRayTracingPipeline;
     struct ImplRayTracingPipelineLibrary;
+    extern template struct ManagedPtr<ImplComputePipeline>;
+    extern template struct ManagedPtr<ImplRasterPipeline>;
+    extern template struct ManagedPtr<ImplRayTracingPipeline>;
+    extern template struct ManagedPtr<ImplRayTracingPipelineLibrary>;
 
     struct ShaderCreateFlagsProperties
     {
@@ -84,7 +88,7 @@ namespace hatsune
      * * may be passed to different threads
      * * may be used by multiple threads at the same time.
      */
-    struct DAXA_EXPORT_CXX RayTracingPipeline final : ManagedPtr<RayTracingPipeline, ImplRayTracingPipeline *>
+    struct RayTracingPipeline final : ManagedPtr<ImplRayTracingPipeline>
     {
         RayTracingPipeline() = default;
 
@@ -103,13 +107,9 @@ namespace hatsune
 
       protected:
         friend struct Device;
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
-    struct DAXA_EXPORT_CXX RayTracingPipelineLibrary final : ManagedPtr<RayTracingPipelineLibrary, ImplRayTracingPipelineLibrary *>
+    struct RayTracingPipelineLibrary final : ManagedPtr<ImplRayTracingPipelineLibrary>
     {
         RayTracingPipelineLibrary() = default;
 
@@ -123,10 +123,6 @@ namespace hatsune
 
       protected:
         friend struct Device;
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct ComputePipelineInfo
@@ -144,7 +140,7 @@ namespace hatsune
      * * may be passed to different threads
      * * may be used by multiple threads at the same time.
      */
-    struct DAXA_EXPORT_CXX ComputePipeline final : ManagedPtr<ComputePipeline, ImplComputePipeline *>
+    struct ComputePipeline final : ManagedPtr<ImplComputePipeline>
     {
         ComputePipeline() = default;
 
@@ -155,10 +151,6 @@ namespace hatsune
 
       protected:
         friend struct Device;
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct DepthTestInfo
@@ -248,7 +240,7 @@ namespace hatsune
      * * may be passed to different threads
      * * may be used by multiple threads at the same time.
      */
-    struct DAXA_EXPORT_CXX RasterPipeline final : ManagedPtr<RasterPipeline, ImplRasterPipeline *>
+    struct RasterPipeline final : ManagedPtr<ImplRasterPipeline>
     {
         RasterPipeline() = default;
 
@@ -259,9 +251,5 @@ namespace hatsune
 
       protected:
         friend struct Device;
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 } // namespace hatsune

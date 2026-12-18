@@ -183,7 +183,7 @@ void remember_ids(daxa_CommandRecorder self, T id)
 template <typename... Args>
 auto check_ids([[maybe_unused]] daxa_CommandRecorder self, [[maybe_unused]] Args... args) -> daxa_Result
 {
-#if DAXA_VALIDATION
+#if HATSUNE_VALIDATION
     if (!(only_check_buffer(self, args) && ...))
     {
         return DAXA_RESULT_INVALID_BUFFER_ID;
@@ -1245,7 +1245,7 @@ auto daxa_cmd_complete_current_commands(
     _DAXA_RETURN_IF_ERROR(result, result);
 
     self->device->inc_child_refcnt();
-    *out_executable_cmds = new daxa_ImplExecutableCommandList{
+    *out_executable_cmds = new ImplExecutableCommandList{
         .device = self->device,
         .info = self->info,
         .command_arena = self->command_arena,
@@ -1276,7 +1276,7 @@ void daxa_destroy_command_recorder(daxa_CommandRecorder self)
     // CAUSED UB: EASILY CAUSED RECURSIVE SHARED LOCKING WHEN CALLING COLLECT GARBAGE OR SUBMIT WHILE THE THREAD OWNS AN ALIVE CMD RECORDER. THIS IS ILLEGAL IN C++!
     // self->device->gpu_sro_table.lifetime_lock.unlock_shared();
     self->dec_refcnt(
-        daxa_ImplCommandRecorder::zero_ref_callback,
+        ImplCommandRecorder::zero_ref_callback,
         self->device->instance);
 }
 
@@ -1304,7 +1304,7 @@ auto daxa_dvc_create_command_recorder(daxa_Device device, daxa_CommandRecorderIn
     if (info->queue_type != DAXA_QUEUE_TYPE_TRANSFER)
         device->gpu_sro_table.bind(cmd_arena->vk_command_buffer);
 
-    auto ret = daxa_ImplCommandRecorder{};
+    auto ret = ImplCommandRecorder{};
     ret.device = device;
     ret.info = *info;
     ret.command_arena = cmd_arena;
@@ -1325,30 +1325,18 @@ auto daxa_dvc_create_command_recorder(daxa_Device device, daxa_CommandRecorderIn
     // ret.device->gpu_sro_table.lifetime_lock.lock_shared();
     ret.ref_count = 1;
     device->inc_child_refcnt();
-    *out_cmd_list = new daxa_ImplCommandRecorder{};
+    *out_cmd_list = new ImplCommandRecorder{};
     **out_cmd_list = std::move(ret);
     return DAXA_RESULT_SUCCESS;
-}
-
-auto daxa_executable_commands_inc_refcnt(daxa_ExecutableCommandList self) -> u64
-{
-    return self->inc_refcnt();
-}
-
-auto daxa_executable_commands_dec_refcnt(daxa_ExecutableCommandList self) -> u64
-{
-    return self->dec_refcnt(
-        daxa_ImplExecutableCommandList::zero_ref_callback,
-        self->device->instance);
 }
 
 /// --- End API Functions ---
 
 /// --- Begin Internals ---
 
-void daxa_ImplCommandRecorder::zero_ref_callback(ImplHandle const * handle)
+void ImplCommandRecorder::zero_ref_callback(ImplHandle const * handle)
 {
-    auto * self = rc_cast<daxa_CommandRecorder>(handle);
+    auto * self = static_cast<ImplCommandRecorder const *>(handle);
     u64 const submit_timeline = self->device->global_submit_timeline.load(std::memory_order::relaxed);
     if (self->command_arena)
     {
@@ -1358,14 +1346,14 @@ void daxa_ImplCommandRecorder::zero_ref_callback(ImplHandle const * handle)
             self->command_arena);
     }
     self->device->dec_child_refcnt(
-        &daxa_ImplDevice::zero_ref_callback,
+        &ImplDevice::zero_ref_callback,
         self->device->instance);
     delete self;
 }
 
-void daxa_ImplExecutableCommandList::zero_ref_callback(ImplHandle const * handle)
+void ImplExecutableCommandList::zero_ref_callback(ImplHandle const * handle)
 {
-    auto * self = rc_cast<daxa_ExecutableCommandList>(handle);
+    auto * self = static_cast<ImplExecutableCommandList const *>(handle);
     u64 const submit_timeline = self->device->global_submit_timeline.load(std::memory_order::relaxed);
     {
         std::unique_lock const lock{self->device->zombies_mtx};
@@ -1374,7 +1362,7 @@ void daxa_ImplExecutableCommandList::zero_ref_callback(ImplHandle const * handle
             self->command_arena);
     }
     self->device->dec_child_refcnt(
-        &daxa_ImplDevice::zero_ref_callback,
+        &ImplDevice::zero_ref_callback,
         self->device->instance);
     delete self;
 }

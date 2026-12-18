@@ -25,7 +25,7 @@ namespace hatsune
         EXTERNAL,
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(TaskResourceLifetimeType lifetime_type) -> std::string_view;
+    [[nodiscard]] auto to_string(TaskResourceLifetimeType lifetime_type) -> std::string_view;
 
     struct TaskBufferInfo
     {
@@ -274,60 +274,55 @@ namespace hatsune
     };
 
     struct ImplTaskGraph;
+    extern template struct ManagedPtr<ImplTaskGraph>;
 
-    struct TaskGraph : ManagedPtr<TaskGraph, ImplTaskGraph *>
+    struct TaskGraph : ManagedPtr<ImplTaskGraph>
     {
         TaskGraph() = default;
 
-        DAXA_EXPORT_CXX TaskGraph(TaskGraphInfo const & info);
-        DAXA_EXPORT_CXX ~TaskGraph();
+        TaskGraph(TaskGraphInfo const & info);
+        ~TaskGraph();
 
-        DAXA_EXPORT_CXX auto register_buffer(ExternalTaskBuffer const & buffer) -> TaskBufferView;
-        DAXA_EXPORT_CXX auto register_blas(ExternalTaskBlas const & blas) -> TaskBlasView;
-        DAXA_EXPORT_CXX auto register_tlas(ExternalTaskTlas const & tlas) -> TaskTlasView;
-        DAXA_EXPORT_CXX auto register_image(ExternalTaskImage const & image) -> TaskImageView;
+        auto register_buffer(ExternalTaskBuffer const & buffer) -> TaskBufferView;
+        auto register_blas(ExternalTaskBlas const & blas) -> TaskBlasView;
+        auto register_tlas(ExternalTaskTlas const & tlas) -> TaskTlasView;
+        auto register_image(ExternalTaskImage const & image) -> TaskImageView;
 
-        DAXA_EXPORT_CXX auto create_task_buffer(TaskBufferInfo info) -> TaskBufferView;
+        auto create_task_buffer(TaskBufferInfo info) -> TaskBufferView;
         /// Also declare a BLAS read in every task that traverses a TLAS referencing it.
         /// The graph cannot infer that lifetime from the GPU address stored in the instance.
-        DAXA_EXPORT_CXX auto create_task_blas(TaskBlasInfo info) -> TaskBlasView;
-        DAXA_EXPORT_CXX auto create_task_tlas(TaskTlasInfo info) -> TaskTlasView;
-        DAXA_EXPORT_CXX auto create_task_image(TaskImageInfo info) -> TaskImageView;
+        auto create_task_blas(TaskBlasInfo info) -> TaskBlasView;
+        auto create_task_tlas(TaskTlasInfo info) -> TaskTlasView;
+        auto create_task_image(TaskImageInfo info) -> TaskImageView;
 
-        DAXA_EXPORT_CXX auto task_buffer_info(TaskBufferView const & task_buffer) -> TaskBufferInfo;
-        DAXA_EXPORT_CXX auto task_blas_info(TaskBlasView const & task_blas) -> TaskBlasInfo;
-        DAXA_EXPORT_CXX auto task_tlas_info(TaskTlasView const & task_tlas) -> TaskTlasInfo;
-        DAXA_EXPORT_CXX auto task_image_info(TaskImageView const & task_image) -> TaskImageInfo;
+        auto task_buffer_info(TaskBufferView const & task_buffer) -> TaskBufferInfo;
+        auto task_blas_info(TaskBlasView const & task_blas) -> TaskBlasInfo;
+        auto task_tlas_info(TaskTlasView const & task_tlas) -> TaskTlasInfo;
+        auto task_image_info(TaskImageView const & task_image) -> TaskImageInfo;
 
-        DAXA_EXPORT_CXX void clear_buffer(TaskBufferClearInfo const & info);
-        DAXA_EXPORT_CXX void clear_image(TaskImageClearInfo const & info);
+        void clear_buffer(TaskBufferClearInfo const & info);
+        void clear_image(TaskImageClearInfo const & info);
 
-        DAXA_EXPORT_CXX void copy_buffer_to_buffer(TaskBufferCopyInfo const & info);
-        DAXA_EXPORT_CXX void copy_image_to_image(TaskImageCopyInfo const & info);
+        void copy_buffer_to_buffer(TaskBufferCopyInfo const & info);
+        void copy_image_to_image(TaskImageCopyInfo const & info);
 
         void add_task(Task task);
 
-        DAXA_EXPORT_CXX void submit(TaskSubmitInfo const & info);
-        DAXA_EXPORT_CXX void present(TaskPresentInfo const & info);
+        void submit(TaskSubmitInfo const & info);
+        void present(TaskPresentInfo const & info);
 
         // TODO: make move only. Return ExecutableTaskGraph.
-        DAXA_EXPORT_CXX void complete(TaskCompleteInfo const & info);
+        void complete(TaskCompleteInfo const & info);
 
         /// Submits asynchronously. Wait on the returned execution before reading results on the CPU.
-        DAXA_EXPORT_CXX auto execute(ExecutionInfo const & info) -> TaskGraphExecution;
+        auto execute(ExecutionInfo const & info) -> TaskGraphExecution;
 
         // Alternative to clear_buffer and clear_image, these functions are only for persistent resources and they can only be called AFTER recording.
         // Persistent buffers and images are zeroed before first use. BLAS/TLAS must be built explicitly.
-        DAXA_EXPORT_CXX void request_persistent_buffer_clear(TaskBufferView const & task_buffer);
-        DAXA_EXPORT_CXX void request_persistent_image_clear(TaskImageView const & task_image);
+        void request_persistent_buffer_clear(TaskBufferView const & task_buffer);
+        void request_persistent_image_clear(TaskImageView const & task_image);
 
-        DAXA_EXPORT_CXX auto get_resource_memory_block_size() -> usize;
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        DAXA_EXPORT_CXX static auto inc_refcnt(ImplHandle const * object) -> u64;
-        DAXA_EXPORT_CXX static auto dec_refcnt(ImplHandle const * object) -> u64;
+        auto get_resource_memory_block_size() -> usize;
     };
 
 } // namespace hatsune

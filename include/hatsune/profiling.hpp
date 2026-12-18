@@ -37,7 +37,7 @@ namespace hatsune
     };
 } // namespace hatsune
 
-#define _DAXA_PROFILE_CAT2(a, b) a##b
-#define _DAXA_PROFILE_CAT(a, b) _DAXA_PROFILE_CAT2(a, b)
-#define DAXA_PROFILE_SCOPE(name) \
-    ::hatsune::ProfileScope const _DAXA_PROFILE_CAT(_daxa_profile_scope_, __LINE__) { name }
+#define HATSUNE_DETAIL_PROFILE_CAT2(a, b) a##b
+#define HATSUNE_DETAIL_PROFILE_CAT(a, b) HATSUNE_DETAIL_PROFILE_CAT2(a, b)
+#define HATSUNE_PROFILE_SCOPE(name) \
+    ::hatsune::ProfileScope const HATSUNE_DETAIL_PROFILE_CAT(hatsune_profile_scope_, __LINE__) { name }

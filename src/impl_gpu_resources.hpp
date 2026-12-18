@@ -119,9 +119,6 @@ namespace hatsune
      * * never dereference a deleted resource
      * * never delete a resource twice
      * That means the function dereference_id can be used without synchronization, even calling get_new_slot or return_old_slot in parallel is safe.
-     *
-     * To check if these assumptions are met at runtime, the debug define DAXA_GPU_ID_VALIDATION can be enabled.
-     * The define enables runtime checking to detect use after free and double free at the cost of performance.
      */
     template <typename ResourceT = ImplBufferSlot>
     struct GpuResourcePool
@@ -132,10 +129,10 @@ namespace hatsune
         static constexpr inline usize PAGE_MASK = PAGE_SIZE - 1u;
         static constexpr inline usize PAGE_COUNT = MAX_RESOURCE_COUNT / PAGE_SIZE;
         using VersionAndRefcntT = std::atomic_uint64_t;
-        static constexpr inline u64 VERSION_COUNT_MASK = (1ull << DAXA_ID_VERSION_BITS) - 1;
-        static constexpr inline u64 REF_COUNT_BITS = (64u - DAXA_ID_VERSION_BITS);
+        static constexpr inline u64 VERSION_COUNT_MASK = (1ull << ID_VERSION_BITS) - 1;
+        static constexpr inline u64 REF_COUNT_BITS = (64u - ID_VERSION_BITS);
         static constexpr inline u64 REF_COUNT_MASK = (1ull << REF_COUNT_BITS) - 1;
-        static constexpr inline u64 REF_COUNT_OFFSET = DAXA_ID_VERSION_BITS;
+        static constexpr inline u64 REF_COUNT_OFFSET = ID_VERSION_BITS;
         // TODO: split up slots into hot and cold data.
         using PageT = std::array<ResourceT, PAGE_SIZE>;
 
@@ -151,7 +148,7 @@ namespace hatsune
 
         static auto pack_version_refcnt(u64 version, u64 refcnt) -> u64
         {
-            DAXA_DBG_ASSERT_TRUE_M(refcnt < (1u << REF_COUNT_BITS) - 1, "Exceeded max possible gpu resource object reference count!");
+            HATSUNE_ASSERT(refcnt < (1u << REF_COUNT_BITS) - 1, "Exceeded max possible gpu resource object reference count!");
             return (version & VERSION_COUNT_MASK) | ((refcnt & REF_COUNT_MASK) << REF_COUNT_OFFSET);
         }
 
@@ -190,7 +187,7 @@ namespace hatsune
             // Clear slot MUST HAPPEN before pushing into free list.
             this->paged_data.at(page)->at(offset) = {};
             this->hot_data.at(id.index).first = {};
-            if (version != DAXA_ID_VERSION_MASK /* this is the maximum value a version is allowed to reach */)
+            if (version != VERSION_COUNT_MASK /* this is the maximum value a version is allowed to reach */)
             {
                 std::unique_lock l{mut};
                 this->free_index_stack.push_back(id.index);
@@ -227,7 +224,7 @@ namespace hatsune
                     this->free_index_stack.pop_back();
 
                     [[maybe_unused]] u64 version_refcnt = this->hot_data.at(index).second.load(std::memory_order_relaxed);
-                    DAXA_DBG_ASSERT_TRUE_M(get_refcnt(version_refcnt) == 0, "All reused resources must be zombies! Possibly called zombify instead of destroy within device!");
+                    HATSUNE_ASSERT(get_refcnt(version_refcnt) == 0, "All reused resources must be zombies! Possibly called zombify instead of destroy within device!");
                 }
             }
 
@@ -257,7 +254,7 @@ namespace hatsune
             u64 version_refcnt = this->hot_data.at(index).second.load();
             u64 version = get_version(version_refcnt);
             u64 refcnt = get_refcnt(version_refcnt);
-            DAXA_DBG_ASSERT_TRUE_M(refcnt == 0, "New slots must have a previous ref count of zero! Somehow an alive resource made it into the freelist!");
+            HATSUNE_ASSERT(refcnt == 0, "New slots must have a previous ref count of zero! Somehow an alive resource made it into the freelist!");
 
             version += 1;
             refcnt += 1;
@@ -329,7 +326,7 @@ namespace hatsune
                     return false;
                 }
                 u64 new_refcnt = refcnt + 1;
-                DAXA_DBG_ASSERT_TRUE_M(new_refcnt < ((1u << REF_COUNT_BITS) - 1), "Exceeded maximum gpu resource object reference count!");
+                HATSUNE_ASSERT(new_refcnt < ((1u << REF_COUNT_BITS) - 1), "Exceeded maximum gpu resource object reference count!");
                 new_version_refcnt = pack_version_refcnt(version_refcnt, new_refcnt);
             }
             while (!this->hot_data.at(id.index).second.compare_exchange_strong(

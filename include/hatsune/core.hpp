@@ -1,67 +1,50 @@
 #pragma once
 
 #include <cstdint>
-
-#define DAXA_EXPORT_CXX
-namespace hatsune { inline constexpr std::uint32_t MAX_PUSH_DATA_SIZE = 256; }
-inline constexpr int DAXA_SMALL_STRING_CAPACITY = 63;
-
-// Opaque backend storage, never exposed as a C API.
-struct daxa_ImplDevice;
-struct daxa_ImplCommandRecorder;
-struct daxa_ImplExecutableCommandList;
-struct daxa_ImplInstance;
-struct daxa_ImplSwapchain;
-struct daxa_ImplBinarySemaphore;
-struct daxa_ImplTimelineSemaphore;
-struct daxa_ImplEvent;
-struct daxa_ImplTimelineQueryPool;
-struct daxa_ImplMemoryBlock;
-
 #include <optional>
 #include <string>
+#include <type_traits>
 
-#if !defined(DAXA_VALIDATION)
+namespace hatsune
+{
+    inline constexpr std::uint32_t MAX_PUSH_DATA_SIZE = 256;
+    inline constexpr int SMALL_STRING_CAPACITY = 63;
+
+    struct ImplDevice;
+    struct ImplCommandRecorder;
+    struct ImplExecutableCommandList;
+    struct ImplInstance;
+    struct ImplSwapchain;
+    struct ImplBinarySemaphore;
+    struct ImplTimelineSemaphore;
+    struct ImplEvent;
+    struct ImplTimelineQueryPool;
+    struct ImplMemoryBlock;
+}
+
+#if !defined(HATSUNE_VALIDATION)
 #if defined(NDEBUG) && !defined(RELWITHDEBINFO)
-#define DAXA_VALIDATION 0
+#define HATSUNE_VALIDATION 0
 #else
-#define DAXA_VALIDATION 1
+#define HATSUNE_VALIDATION 1
 #endif
 #endif
 
-#if DAXA_VALIDATION
+#if HATSUNE_VALIDATION
+#include <cstdlib>
 #include <iostream>
-#include <stdexcept>
 
-#define DAXA_GPU_ID_VALIDATION 1
-
-#define DAXA_DBG_ASSERT_FAIL_STRING "[[HATSUNE ASSERT FAILURE]]"
-
-#define DAXA_DBG_ASSERT_TRUE_M(x, m)                                              \
-    do                                                                            \
-    {                                                                             \
-        if (std::is_constant_evaluated())                                         \
-        {                                                                         \
-            /* how do we check this??? static_assert(x); */                       \
-        }                                                                         \
-        else if (!(x))                                                            \
-        {                                                                         \
-            std::cerr << DAXA_DBG_ASSERT_FAIL_STRING << ": " << (m) << std::endl; \
-            std::abort();                                                         \
-        }                                                                         \
+#define HATSUNE_ASSERT(x, message)                                                     \
+    do                                                                                 \
+    {                                                                                  \
+        if (!std::is_constant_evaluated() && !(x))                                     \
+        {                                                                              \
+            std::cerr << "[[HATSUNE ASSERT FAILURE]]: " << (message) << std::endl;     \
+            std::abort();                                                              \
+        }                                                                              \
     } while (false)
 #else
-
-#define DAXA_DBG_ASSERT_TRUE_M(x, m)
-
-#endif
-
-#if !defined(DAXA_GPU_ID_VALIDATION)
-#define DAXA_GPU_ID_VALIDATION 0
-#endif
-
-#if !defined(DAXA_REMOVE_DEPRECATED)
-#define DAXA_REMOVE_DEPRECATED 1
+#define HATSUNE_ASSERT(x, message) ((void)0)
 #endif
 
 namespace hatsune
@@ -114,7 +97,7 @@ namespace hatsune
 
         auto value() -> T &
         {
-            DAXA_DBG_ASSERT_TRUE_M(v.has_value(), (m != "" ? m : "tried getting value of empty Result"));
+            HATSUNE_ASSERT(v.has_value(), (m != "" ? m : "tried getting value of empty Result"));
             return v.value();
         }
 

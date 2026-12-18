@@ -14,7 +14,7 @@ namespace hatsune
     };
 } // namespace hatsune
 
-struct daxa_ImplTimelineQueryPool final : ImplHandle
+struct hatsune::ImplTimelineQueryPool final : ImplHandle
 {
     daxa_Device device = {};
     TimelineQueryPoolInfo info = {};

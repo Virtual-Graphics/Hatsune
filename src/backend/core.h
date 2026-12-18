@@ -7,19 +7,16 @@
 #define DAXA_ZERO_INIT {}
 #define DAXA_NO_DISCARD [[nodiscard]]
 
-static constexpr auto DAXA_ID_VERSION_BITS = hatsune::ID_VERSION_BITS;
-static constexpr auto DAXA_ID_VERSION_MASK = (1ull << DAXA_ID_VERSION_BITS) - 1;
-
-typedef struct daxa_ImplDevice * daxa_Device;
-typedef struct daxa_ImplCommandRecorder * daxa_CommandRecorder;
-typedef struct daxa_ImplExecutableCommandList * daxa_ExecutableCommandList;
-typedef struct daxa_ImplInstance * daxa_Instance;
-typedef struct daxa_ImplSwapchain * daxa_Swapchain;
-typedef struct daxa_ImplBinarySemaphore * daxa_BinarySemaphore;
-typedef struct daxa_ImplTimelineSemaphore * daxa_TimelineSemaphore;
-typedef struct daxa_ImplEvent * daxa_Event;
-typedef struct daxa_ImplTimelineQueryPool * daxa_TimelineQueryPool;
-typedef struct daxa_ImplMemoryBlock * daxa_MemoryBlock;
+using daxa_Device = hatsune::ImplDevice *;
+using daxa_CommandRecorder = hatsune::ImplCommandRecorder *;
+using daxa_ExecutableCommandList = hatsune::ImplExecutableCommandList *;
+using daxa_Instance = hatsune::ImplInstance *;
+using daxa_Swapchain = hatsune::ImplSwapchain *;
+using daxa_BinarySemaphore = hatsune::ImplBinarySemaphore *;
+using daxa_TimelineSemaphore = hatsune::ImplTimelineSemaphore *;
+using daxa_Event = hatsune::ImplEvent *;
+using daxa_TimelineQueryPool = hatsune::ImplTimelineQueryPool *;
+using daxa_MemoryBlock = hatsune::ImplMemoryBlock *;
 
 typedef uint64_t daxa_Flags;
 
@@ -45,7 +42,6 @@ typedef int64_t daxa_i64;
 typedef uint64_t daxa_u64;
 typedef float daxa_f32;
 typedef double daxa_f64;
-
 
 _DAXA_DECL_VEC2_TYPE(daxa_f32)
 daxa_f32vec2;

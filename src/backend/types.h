@@ -187,7 +187,7 @@ typedef enum
         _DAXA_VARIANT_INDEX_TYPE index; \
     }
 
-typedef daxa_FixedList(char, DAXA_SMALL_STRING_CAPACITY) daxa_SmallString;
+typedef daxa_FixedList(char, hatsune::SMALL_STRING_CAPACITY) daxa_SmallString;
 
 static daxa_SmallString const DAXA_DEFAULT_SMALL_STRING = {
     .data = DAXA_ZERO_INIT,
@@ -229,11 +229,6 @@ typedef struct
 daxa_MemoryBlockInfo const *
 daxa_memory_block_info(daxa_MemoryBlock memory_block);
 
-uint64_t
-daxa_memory_block_inc_refcnt(daxa_MemoryBlock memory_block);
-uint64_t
-daxa_memory_block_dec_refcnt(daxa_MemoryBlock memory_block);
-
 typedef struct
 {
     uint32_t query_count;
@@ -245,11 +240,6 @@ daxa_timeline_query_pool_info(daxa_TimelineQueryPool timeline_query_pool);
 
 DAXA_NO_DISCARD daxa_Result
 daxa_timeline_query_pool_query_results(daxa_TimelineQueryPool timeline_query_pool, uint32_t start, uint32_t count, uint64_t * out_results);
-
-uint64_t
-daxa_timeline_query_pool_inc_refcnt(daxa_TimelineQueryPool timeline_query_pool);
-uint64_t
-daxa_timeline_query_pool_dec_refcnt(daxa_TimelineQueryPool timeline_query_pool);
 
 typedef enum
 {

@@ -1,7 +1,9 @@
 #include "impl_core.hpp"
+#include "impl_managed_ptr.hpp"
 
 #include "impl_instance.hpp"
 #include "impl_device.hpp"
+#include "impl_swapchain.hpp"
 
 // --- Begin Helpers ---
 
@@ -321,7 +323,7 @@ auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_
         }
     }
 #elif defined(__linux__) // #if defined(_WIN32)
-#if DAXA_BUILT_WITH_X11
+#if HATSUNE_BUILT_WITH_X11
     if (NativeWindowInfoXlib* xlib_info = hatsune::get_if<NativeWindowInfoXlib>(&native_window_info_cpp))
     {
         VkXlibSurfaceCreateInfoKHR surface_ci{
@@ -338,8 +340,8 @@ auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_
             return result;
         }
     }
-#endif // #if DAXA_BUILT_WITH_X11
-#if DAXA_BUILT_WITH_WAYLAND
+#endif // #if HATSUNE_BUILT_WITH_X11
+#if HATSUNE_BUILT_WITH_WAYLAND
     if (NativeWindowInfoWayland* wayland_info = hatsune::get_if<NativeWindowInfoWayland>(&native_window_info_cpp))
     {
         VkWaylandSurfaceCreateInfoKHR surface_ci{
@@ -361,7 +363,7 @@ auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_
         _DAXA_RETURN_IF_ERROR(result, result);
         return result;
     }
-#endif // #if DAXA_BUILT_WITH_WAYLAND
+#endif // #if HATSUNE_BUILT_WITH_WAYLAND
 #endif // #elif defined(__linux__) // #if defined(_WIN32)
     return DAXA_RESULT_ERROR_UNKNOWN;
 }
@@ -512,7 +514,7 @@ auto ImplHandle::inc_refcnt() const -> u64
     return std::atomic_ref{this->ref_count}.fetch_add(1, std::memory_order::relaxed);
 }
 
-auto ImplHandle::dec_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_ImplInstance const * instance) const -> u64
+auto ImplHandle::dec_refcnt(void (*zero_ref_callback)(ImplHandle const *), ImplInstance const * instance) const -> u64
 {
     bool const validate_children = instance != nullptr && (instance->info.flags & InstanceFlagBits::PARENT_MUST_OUTLIVE_CHILD) != InstanceFlagBits::NONE;
     // Must be read before the decrement, after it the object may already be destroyed by another thread.
@@ -529,7 +531,7 @@ auto ImplHandle::dec_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_
         // snapshot under concurrent child changes, which is fine for validation.
         // Fires when the last user handle is gone but children still keep the object alive.
         [[maybe_unused]] bool const last_user_handle_dropped = prev - 1 <= child_refs;
-        DAXA_DBG_ASSERT_TRUE_M(!last_user_handle_dropped, "not all children have been destroyed prior to destroying object");
+        HATSUNE_ASSERT(!last_user_handle_dropped, "not all children have been destroyed prior to destroying object");
     }
     return prev;
 }
@@ -565,11 +567,11 @@ auto ImplHandle::get_child_refcnt() const -> u64
 
 // --- End ImplHandle ---
 
-// --- Begin daxa_ImplMemoryBlock ---
+// --- Begin ImplMemoryBlock ---
 
 auto daxa_dvc_create_memory(daxa_Device self, daxa_MemoryBlockInfo const * info, daxa_MemoryBlock * out_memory_block) -> daxa_Result
 {
-    daxa_ImplMemoryBlock ret = {};
+    ImplMemoryBlock ret = {};
     ret.device = self;
     ret.info = *info;
 
@@ -612,7 +614,7 @@ auto daxa_dvc_create_memory(daxa_Device self, daxa_MemoryBlockInfo const * info,
 
     ret.ref_count = 1;
     self->inc_child_refcnt();
-    *out_memory_block = new daxa_ImplMemoryBlock{};
+    *out_memory_block = new ImplMemoryBlock{};
     // TODO(general): memory block is missing a name.
     **out_memory_block = ret;
     return DAXA_RESULT_SUCCESS;
@@ -623,24 +625,12 @@ auto daxa_memory_block_info(daxa_MemoryBlock self) -> daxa_MemoryBlockInfo const
     return r_cast<daxa_MemoryBlockInfo const *>(&self->info);
 }
 
-auto daxa_memory_block_inc_refcnt(daxa_MemoryBlock self) -> u64
-{
-    return self->inc_refcnt();
-}
-
-auto daxa_memory_block_dec_refcnt(daxa_MemoryBlock self) -> u64
-{
-    return self->dec_refcnt(
-        &daxa_ImplMemoryBlock::zero_ref_callback,
-        self->device->instance);
-}
-
 // This is weird.
 // When a mem block is zonbiefied, its cpu memory allocation is already gone.
 // This can cause issues when we want to later use it in destruction of memory block suballocated resources.
-void daxa_ImplMemoryBlock::zero_ref_callback(ImplHandle const * handle)
+void ImplMemoryBlock::zero_ref_callback(ImplHandle const * handle)
 {
-    auto const * self = r_cast<daxa_ImplMemoryBlock const*>(handle);
+    auto const * self = static_cast<ImplMemoryBlock const *>(handle);
     {
         // The lock must be released before dropping the device reference:
         // destroying the device collects garbage, which locks zombies_mtx again.
@@ -653,9 +643,19 @@ void daxa_ImplMemoryBlock::zero_ref_callback(ImplHandle const * handle)
             });
     }
     self->device->dec_child_refcnt(
-        daxa_ImplDevice::zero_ref_callback,
+        ImplDevice::zero_ref_callback,
         self->device->instance);
     delete self;
 }
 
-// --- End daxa_ImplMemoryBlock ---
+// --- End ImplMemoryBlock ---
+
+template struct hatsune::ManagedPtr<hatsune::ImplInstance>;
+template struct hatsune::ManagedPtr<hatsune::ImplDevice>;
+template struct hatsune::ManagedPtr<hatsune::ImplExecutableCommandList>;
+template struct hatsune::ManagedPtr<hatsune::ImplSwapchain>;
+template struct hatsune::ManagedPtr<hatsune::ImplMemoryBlock>;
+template struct hatsune::ManagedPtr<hatsune::ImplTimelineQueryPool>;
+template struct hatsune::ManagedPtr<hatsune::ImplBinarySemaphore>;
+template struct hatsune::ManagedPtr<hatsune::ImplTimelineSemaphore>;
+template struct hatsune::ManagedPtr<hatsune::ImplEvent>;

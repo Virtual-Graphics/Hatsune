@@ -20,11 +20,12 @@ namespace hatsune
         std::array<VkShaderEXT, 6> shader_objects = {};
 
         template <typename Pipeline>
-        static void zero_ref_callback(ImplHandle const * handle);
+        static void destroy(ImplHandle const * handle);
     };
 
     struct ImplRasterPipeline final : ImplPipeline
     {
+        static constexpr auto zero_ref_callback = &destroy<ImplRasterPipeline>;
         static constexpr std::array stages{
             VK_SHADER_STAGE_VERTEX_BIT,
             VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
@@ -38,6 +39,7 @@ namespace hatsune
 
     struct ImplComputePipeline final : ImplPipeline
     {
+        static constexpr auto zero_ref_callback = &destroy<ImplComputePipeline>;
         ComputePipelineInfo info = {};
     };
 
@@ -53,9 +55,11 @@ namespace hatsune
 
     struct ImplRayTracingPipeline final : ImplRayTracingBase
     {
+        static constexpr auto zero_ref_callback = &destroy<ImplRayTracingPipeline>;
         u64 sbt_id = {};
     };
     struct ImplRayTracingPipelineLibrary final : ImplRayTracingBase
     {
+        static constexpr auto zero_ref_callback = &destroy<ImplRayTracingPipelineLibrary>;
     };
 } // namespace hatsune

@@ -26,7 +26,7 @@ namespace hatsune
         SmallString app_name = "hatsune app";
     };
 
-    struct DAXA_EXPORT_CXX Instance final : ManagedPtr<Instance, daxa_ImplInstance *>
+    struct Instance final : ManagedPtr<ImplInstance>
     {
         Instance() = default;
 
@@ -48,11 +48,7 @@ namespace hatsune
 
       protected:
         friend auto create_instance(InstanceInfo const & info) -> Instance;
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto create_instance(InstanceInfo const & info) -> Instance;
+    [[nodiscard]] auto create_instance(InstanceInfo const & info) -> Instance;
 } // namespace hatsune

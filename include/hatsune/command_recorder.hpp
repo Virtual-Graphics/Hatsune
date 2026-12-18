@@ -267,21 +267,17 @@ namespace hatsune
         hatsune::Span<BlasBuildInfo const> blas_build_infos = {};
     };
 
-    struct DAXA_EXPORT_CXX ExecutableCommandList : ManagedPtr<ExecutableCommandList, daxa_ImplExecutableCommandList *>
+    struct ExecutableCommandList : ManagedPtr<ImplExecutableCommandList>
     {
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
+        friend struct CommandRecorder;
     };
 
     struct CommandRecorder;
 
-    struct DAXA_EXPORT_CXX RenderCommandRecorder
+    struct RenderCommandRecorder
     {
       private:
-        daxa_ImplCommandRecorder * internal = {};
+        ImplCommandRecorder * internal = {};
         friend struct CommandRecorder;
 
       public:
@@ -336,12 +332,12 @@ namespace hatsune
      * * can be passed between different threads
      * * may only be accessed by one thread at a time
      */
-    struct DAXA_EXPORT_CXX CommandRecorder
+    struct CommandRecorder
     {
       protected:
-        daxa_ImplCommandRecorder * internal = {};
+        ImplCommandRecorder * internal = {};
         friend struct RenderCommandRecorder;
-
+        friend struct Device;
 
         /// ============= Transfer Queue Legal Commands ============= ///
 
@@ -402,7 +398,7 @@ namespace hatsune
         void begin_label(CommandLabelInfo const & info);
         void end_label();
 
-        [[nodiscard]] auto get() const -> daxa_ImplCommandRecorder * { return internal; }
+        [[nodiscard]] auto get() const -> ImplCommandRecorder * { return internal; }
 
         [[nodiscard]] auto complete_current_commands() -> ExecutableCommandList;
 

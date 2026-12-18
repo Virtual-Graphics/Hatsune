@@ -34,7 +34,7 @@
 ///
 
 /// TODO: investigate if wsi is improved enough to use zombies for swapchain.
-struct daxa_ImplSwapchain final : ImplHandle
+struct hatsune::ImplSwapchain final : ImplHandle
 {
     daxa_Device device = {};
     SwapchainInfo info = {};

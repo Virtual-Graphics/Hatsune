@@ -20,10 +20,10 @@ namespace hatsune
     /// @brief Ring buffer based transfer memory allocator for easy and efficient cpu gpu communication.
     struct RingBuffer
     {
-        DAXA_EXPORT_CXX RingBuffer(RingBufferInfo a_info);
-        DAXA_EXPORT_CXX RingBuffer(RingBuffer && other);
-        DAXA_EXPORT_CXX RingBuffer & operator=(RingBuffer && other);
-        DAXA_EXPORT_CXX ~RingBuffer();
+        RingBuffer(RingBufferInfo a_info);
+        RingBuffer(RingBuffer && other);
+        RingBuffer & operator=(RingBuffer && other);
+        ~RingBuffer();
 
         struct Allocation
         {
@@ -34,7 +34,7 @@ namespace hatsune
             u64 submit_index = {};
         };
         /// @return returns an Allocation if successful, otherwise returns std::nullopt.
-        DAXA_EXPORT_CXX auto allocate(u32 size, u32 alignment_requirement = 16 /* 16 is a save default for most gpu data*/) -> std::optional<Allocation>;
+        auto allocate(u32 size, u32 alignment_requirement = 16 /* 16 is a save default for most gpu data*/) -> std::optional<Allocation>;
         /// @brief  Allocates a section of a buffer with the size of T, writes the given T to the allocation.
         /// @return returns an Allocation if successful, otherwise returns std::nullopt.
         template<typename T>
@@ -49,21 +49,21 @@ namespace hatsune
             return std::nullopt;
         }
 
-        DAXA_EXPORT_CXX auto buffer() const -> hatsune::BufferId;
+        auto buffer() const -> hatsune::BufferId;
         /// THREADSAFETY:
         /// * reference MUST NOT be read after the object is destroyed.
         /// @return reference to info of object.
-        DAXA_EXPORT_CXX auto info() const -> RingBufferInfo const &;
+        auto info() const -> RingBufferInfo const &;
 
         /// @brief Marks ALL allocations made prior to calling this function as reclaimable.
         ///        Memory will be reclaimed ONLY AFTER all currently pending submits have completed execution on the GPU.
         ///        Easiest way to use this is to call it at the end of a frame, so that all allocations made during the frame can be reclaimed.
-        DAXA_EXPORT_CXX void reuse_memory_after_pending_submits();
+        void reuse_memory_after_pending_submits();
 
       private:
-        DAXA_EXPORT_CXX auto allocate_internal(u32 size, u32 alignment_requirement, bool try_again_on_fail) -> std::optional<Allocation>;
+        auto allocate_internal(u32 size, u32 alignment_requirement, bool try_again_on_fail) -> std::optional<Allocation>;
         // Reclaim expired memory allocations.
-        DAXA_EXPORT_CXX void reclaim_memory();
+        void reclaim_memory();
         struct TrackedAllocation
         {
             usize submit_index = {};

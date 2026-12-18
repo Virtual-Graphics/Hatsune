@@ -227,7 +227,7 @@ void check_result(daxa_Result result, [[maybe_unused]] char const * message, std
     }
     if (!result_allowed)
     {
-#if DAXA_VALIDATION
+#if HATSUNE_VALIDATION
         std::cout << std::format(
                          "[[HATSUNE ASSERT FAILURE]]: error code: {}, {}.\n\n",
                          daxa_result_to_string(result),
@@ -262,16 +262,16 @@ namespace hatsune
     {
         MemoryBlock ret = {};
         check_result(daxa_dvc_create_memory(
-                         r_cast<daxa_Device>(this->object),
+                         object,
                          r_cast<daxa_MemoryBlockInfo const *>(&info),
-                         r_cast<daxa_MemoryBlock *>(&ret)),
+                         &ret.object),
                      "failed to create memory block");
         return ret;
     }
 
     void Device::device_memory_report(DeviceMemoryReport & out_report) const
     {
-        daxa_Result result = daxa_dvc_device_memory_report(r_cast<daxa_Device>(this->object), r_cast<daxa_DeviceMemoryReport *>(&out_report));
+        daxa_Result result = daxa_dvc_device_memory_report(object, r_cast<daxa_DeviceMemoryReport *>(&out_report));
         check_result(result, "failed to create device memory report");
     }
 
@@ -307,7 +307,7 @@ namespace hatsune
     {
         return std::bit_cast<MemoryRequirements>(
             daxa_dvc_buffer_memory_requirements(
-                rc_cast<daxa_Device>(this->object),
+                object,
                 r_cast<daxa_BufferInfo const *>(&info)));
     }
 
@@ -315,7 +315,7 @@ namespace hatsune
     {
         return std::bit_cast<MemoryRequirements>(
             daxa_dvc_image_memory_requirements(
-                rc_cast<daxa_Device>(this->object),
+                object,
                 r_cast<daxa_ImageInfo const *>(&info)));
     }
 
@@ -324,7 +324,7 @@ namespace hatsune
     {
         AccelerationStructureBuildSizesInfo ret = {};
         check_result(daxa_dvc_get_tlas_build_sizes(
-                         rc_cast<daxa_Device>(this->object),
+                         object,
                          r_cast<daxa_TlasBuildInfo const *>(&info),
                          r_cast<daxa_AccelerationStructureBuildSizesInfo *>(&ret)),
                      "failed to get tlas build sizes");
@@ -336,7 +336,7 @@ namespace hatsune
     {
         AccelerationStructureBuildSizesInfo ret = {};
         check_result(daxa_dvc_get_blas_build_sizes(
-                         rc_cast<daxa_Device>(this->object),
+                         object,
                          r_cast<daxa_BlasBuildInfo const *>(&info),
                          r_cast<daxa_AccelerationStructureBuildSizesInfo *>(&ret)),
                      "failed to get blas build sizes");
@@ -349,7 +349,7 @@ namespace hatsune
         Name##Id id = {};                                             \
         check_result(                                                 \
             daxa_dvc_create_##name(                                   \
-                r_cast<daxa_Device>(this->object),                    \
+                object,                                               \
                 r_cast<daxa_##Name##Info const *>(&info),             \
                 r_cast<daxa_##Name##Id *>(&id)),                      \
             "failed to create " #name);                               \
@@ -358,29 +358,29 @@ namespace hatsune
     auto Device::inc_refcnt_##name(Name##Id id)->bool                 \
     {                                                                 \
         auto result = daxa_dvc_inc_refcnt_##name(                     \
-            r_cast<daxa_Device>(this->object),                        \
-            id);                        \
+            object,                                                   \
+            id);                                                      \
         return result == DAXA_RESULT_SUCCESS;                         \
     }                                                                 \
     void Device::destroy_##name(Name##Id id)                          \
     {                                                                 \
         auto result = daxa_dvc_destroy_##name(                        \
-            r_cast<daxa_Device>(this->object),                        \
-            id);                        \
+            object,                                                   \
+            id);                                                      \
         check_result(result, "invalid resource id");                  \
     }                                                                 \
     auto Device::is_##name##_id_valid(Name##Id id) const->bool        \
     {                                                                 \
         return daxa_dvc_is_##name##_valid(                            \
-            rc_cast<daxa_Device>(this->object),                       \
-            id);                        \
+            object,                                                   \
+            id);                                                      \
     }                                                                 \
     auto Device::name##_info(Name##Id id) const->Optional<Name##Info> \
     {                                                                 \
         Name##Info info = {};                                         \
         auto result = daxa_dvc_info_##name(                           \
-            rc_cast<daxa_Device>(this->object),                       \
-            id,                         \
+            object,                                                   \
+            id,                                                       \
             r_cast<daxa_##Name##Info *>(&info));                      \
         if (result == DAXA_RESULT_SUCCESS)                            \
         {                                                             \
@@ -394,7 +394,7 @@ namespace hatsune
         BufferId id = {};
         check_result(
             daxa_dvc_create_buffer_from_memory_block(
-                r_cast<daxa_Device>(this->object),
+                object,
                 r_cast<daxa_MemoryBlockBufferInfo const *>(&info),
                 r_cast<daxa_BufferId *>(&id)),
             "failed to create buffer from memory block");
@@ -420,7 +420,7 @@ namespace hatsune
         ImageId id = {};
         check_result(
             daxa_dvc_create_image_from_block(
-                r_cast<daxa_Device>(this->object),
+                object,
                 r_cast<daxa_MemoryBlockImageInfo const *>(&info),
                 r_cast<daxa_ImageId *>(&id)),
             "failed to create image from memory block");
@@ -431,7 +431,7 @@ namespace hatsune
         TlasId id = {};
         check_result(
             daxa_dvc_create_tlas_from_buffer(
-                r_cast<daxa_Device>(this->object),
+                object,
                 r_cast<daxa_BufferTlasInfo const *>(&info),
                 r_cast<daxa_TlasId *>(&id)),
             "failed to create tlas from buffer");
@@ -442,7 +442,7 @@ namespace hatsune
         BlasId id = {};
         check_result(
             daxa_dvc_create_blas_from_buffer(
-                r_cast<daxa_Device>(this->object),
+                object,
                 r_cast<daxa_BufferBlasInfo const *>(&info),
                 r_cast<daxa_BlasId *>(&id)),
             "failed to create blas from buffer");
@@ -459,7 +459,7 @@ namespace hatsune
     {
         DeviceAddress ret = 0;
         auto result = daxa_dvc_buffer_device_address(
-            rc_cast<daxa_Device>(this->object),
+            object,
             id,
             r_cast<daxa_DeviceAddress *>(&ret));
         if (result == DAXA_RESULT_SUCCESS)
@@ -473,7 +473,7 @@ namespace hatsune
     {
         DeviceAddress ret = 0;
         auto result = daxa_dvc_tlas_device_address(
-            rc_cast<daxa_Device>(this->object),
+            object,
             id,
             r_cast<daxa_DeviceAddress *>(&ret));
         if (result == DAXA_RESULT_SUCCESS)
@@ -487,7 +487,7 @@ namespace hatsune
     {
         DeviceAddress ret = 0;
         auto result = daxa_dvc_blas_device_address(
-            rc_cast<daxa_Device>(this->object),
+            object,
             id,
             r_cast<daxa_DeviceAddress *>(&ret));
         if (result == DAXA_RESULT_SUCCESS)
@@ -501,7 +501,7 @@ namespace hatsune
     {
         std::byte * ret = nullptr;
         auto result = daxa_dvc_buffer_host_address(
-            rc_cast<daxa_Device>(this->object),
+            object,
             id,
             r_cast<void **>(&ret));
         if (result == DAXA_RESULT_SUCCESS)
@@ -514,7 +514,7 @@ namespace hatsune
     auto Device::buffer_device_address_to_buffer(DeviceAddress address) -> Optional<BufferOffsetPair>
     {
         daxa_BufferOffsetPair id_offset_pair = {};
-        auto result = daxa_dvc_buffer_device_address_to_buffer(r_cast<daxa_Device>(this->object), std::bit_cast<daxa_DeviceAddress>(address), &id_offset_pair);
+        auto result = daxa_dvc_buffer_device_address_to_buffer(object, std::bit_cast<daxa_DeviceAddress>(address), &id_offset_pair);
         if (result == DAXA_RESULT_SUCCESS)
         {
             return std::bit_cast<BufferOffsetPair>(id_offset_pair);
@@ -524,19 +524,19 @@ namespace hatsune
 
     void Device::copy_memory_to_image(MemoryToImageCopyInfo const & info)
     {
-        auto result = daxa_dvc_copy_memory_to_image(r_cast<daxa_Device>(this->object), r_cast<daxa_MemoryToImageCopyInfo const *>(&info));
+        auto result = daxa_dvc_copy_memory_to_image(object, r_cast<daxa_MemoryToImageCopyInfo const *>(&info));
         check_result(result, "failed copy memory to image");
     }
 
     void Device::copy_image_to_memory(ImageToMemoryCopyInfo const & info)
     {
-        auto result = daxa_dvc_copy_image_to_memory(r_cast<daxa_Device>(this->object), r_cast<daxa_ImageToMemoryCopyInfo const *>(&info));
+        auto result = daxa_dvc_copy_image_to_memory(object, r_cast<daxa_ImageToMemoryCopyInfo const *>(&info));
         check_result(result, "failed copy image to memory");
     }
 
     void Device::image_layout_operation(HostImageLayoutOperationInfo const & info)
     {
-        auto result = daxa_dvc_image_layout_operation(r_cast<daxa_Device>(this->object), r_cast<daxa_HostImageLayoutOperationInfo const *>(&info));
+        auto result = daxa_dvc_image_layout_operation(object, r_cast<daxa_HostImageLayoutOperationInfo const *>(&info));
         check_result(result, "failed host image layout operation");
     }
 
@@ -545,9 +545,9 @@ namespace hatsune
     {                                                              \
         Name ret = {};                                             \
         check_result(daxa_dvc_create_##name(                       \
-                         r_cast<daxa_Device>(this->object),        \
+                         object,                                   \
                          r_cast<daxa_##Name##Info const *>(&info), \
-                         r_cast<daxa_##Name *>(&ret)),             \
+                         &ret.object),                             \
                      "failed to create " #name);                   \
         return ret;                                                \
     }
@@ -556,9 +556,9 @@ namespace hatsune
     {
         CommandRecorder ret = {};
         check_result(daxa_dvc_create_command_recorder(
-                         r_cast<daxa_Device>(this->object),
+                         object,
                          r_cast<daxa_CommandRecorderInfo const *>(&info),
-                         r_cast<daxa_CommandRecorder *>(&ret)),
+                         &ret.internal),
                      "failed to create command recorder");
         return ret;
     }
@@ -576,20 +576,20 @@ namespace hatsune
 
     void Device::wait_idle()
     {
-        auto result = daxa_dvc_wait_idle(r_cast<daxa_Device>(this->object));
+        auto result = daxa_dvc_wait_idle(object);
         check_result(result, "failed to wait idle device");
     }
 
     void Device::queue_wait_idle(Queue queue)
     {
-        auto result = daxa_dvc_queue_wait_idle(r_cast<daxa_Device>(this->object), std::bit_cast<daxa_Queue>(queue));
+        auto result = daxa_dvc_queue_wait_idle(object, std::bit_cast<daxa_Queue>(queue));
         check_result(result, "failed to queue wait idle device");
     }
 
     auto Device::queue_count(QueueType queue_type) -> u32
     {
         u32 out_value = {};
-        auto result = daxa_dvc_queue_count(r_cast<daxa_Device>(this->object), static_cast<daxa_QueueType>(queue_type), &out_value);
+        auto result = daxa_dvc_queue_count(object, static_cast<daxa_QueueType>(queue_type), &out_value);
         check_result(result, "failed to get queue count");
         return out_value;
     }
@@ -613,7 +613,7 @@ namespace hatsune
         };
         u64 submit_index = {};
         check_result(
-            daxa_dvc_submit_commands(r_cast<daxa_Device>(this->object), &c_submit_info, &submit_index),
+            daxa_dvc_submit_commands(object, &c_submit_info, &submit_index),
             "failed to submit commands");
         return submit_index;
     }
@@ -622,7 +622,7 @@ namespace hatsune
     {
         daxa_Result result = DAXA_RESULT_SUCCESS;
         u64 out_value = {};
-        result = daxa_dvc_latest_submit_index(r_cast<daxa_Device>(this->object), &out_value);
+        result = daxa_dvc_latest_submit_index(object, &out_value);
         check_result(result, "failed to get latest submit index");
         return out_value;
     }
@@ -631,7 +631,7 @@ namespace hatsune
     {
         daxa_Result result = DAXA_RESULT_SUCCESS;
         u64 out_value = {};
-        result = daxa_dvc_oldest_pending_submit_index(r_cast<daxa_Device>(this->object), &out_value);
+        result = daxa_dvc_oldest_pending_submit_index(object, &out_value);
         check_result(result, "failed to get oldest pending submit index");
         return out_value;
     }
@@ -640,7 +640,7 @@ namespace hatsune
     {
         daxa_Result result = DAXA_RESULT_SUCCESS;
         u64 out_value = {};
-        result = daxa_dvc_latest_queue_submit_index(r_cast<daxa_Device>(this->object), std::bit_cast<daxa_Queue>(queue), &out_value);
+        result = daxa_dvc_latest_queue_submit_index(object, std::bit_cast<daxa_Queue>(queue), &out_value);
         check_result(result, "failed to get latest queue submit index");
         return out_value;
     }
@@ -648,7 +648,7 @@ namespace hatsune
     void Device::wait_on_submit(WaitOnSubmitInfo const & info) const
     {
         daxa_Result result = DAXA_RESULT_SUCCESS;
-        result = daxa_dvc_wait_on_submit(r_cast<daxa_Device>(this->object), r_cast<daxa_WaitOnSubmitInfo const *>(&info));
+        result = daxa_dvc_wait_on_submit(object, r_cast<daxa_WaitOnSubmitInfo const *>(&info));
         check_result(result, "failed to get latest queue submit index");
     }
 
@@ -661,21 +661,21 @@ namespace hatsune
             .queue = std::bit_cast<daxa_Queue>(info.queue),
         };
         check_result(
-            daxa_dvc_present_frame(r_cast<daxa_Device>(this->object), &c_present_info),
+            daxa_dvc_present_frame(object, &c_present_info),
             "failed to present frame", {DAXA_RESULT_SUCCESS, DAXA_RESULT_SUBOPTIMAL_KHR, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
     }
 
     void Device::collect_garbage()
     {
         check_result(
-            daxa_dvc_collect_garbage(r_cast<daxa_Device>(this->object)),
+            daxa_dvc_collect_garbage(object),
             "failed to collect garbage");
     }
 
     auto Device::get_calibrated_timestamps() const -> CalibratedTimestamps
     {
         CalibratedTimestamps ret = {};
-        auto result = daxa_dvc_get_calibrated_timestamps(rc_cast<daxa_Device>(this->object), &ret.device_timestamp, &ret.host_timestamp, &ret.max_deviation);
+        auto result = daxa_dvc_get_calibrated_timestamps(object, &ret.device_timestamp, &ret.host_timestamp, &ret.max_deviation);
         check_result(result, "failed to get calibrated timestamps");
         return ret;
     }
@@ -691,7 +691,7 @@ namespace hatsune
         u32 present_mode_count = 0;
         check_result(
             daxa_dvc_report_supported_present_modes(
-                rc_cast<daxa_Device>(object),
+                object,
                 c_native_window_info,
                 &present_mode_count,
                 nullptr),
@@ -701,7 +701,7 @@ namespace hatsune
         ret.resize(present_mode_count);
         check_result(
             daxa_dvc_report_supported_present_modes(
-                rc_cast<daxa_Device>(object),
+                object,
                 c_native_window_info,
                 &present_mode_count,
                 r_cast<VkPresentModeKHR *>(ret.data())),
@@ -716,7 +716,7 @@ namespace hatsune
         u32 surface_format_count = 0;
         check_result(
             daxa_dvc_report_supported_image_formats(
-                rc_cast<daxa_Device>(object),
+                object,
                 c_native_window_info,
                 &surface_format_count,
                 nullptr),
@@ -726,7 +726,7 @@ namespace hatsune
         c_surface_formats.resize(surface_format_count);
         check_result(
             daxa_dvc_report_supported_image_formats(
-                rc_cast<daxa_Device>(object),
+                object,
                 c_native_window_info,
                 &surface_format_count,
                 c_surface_formats.data()),
@@ -747,7 +747,7 @@ namespace hatsune
         VkSurfaceFormatKHR out_format = {};
         check_result(
             daxa_dvc_choose_swapchain_surface_format(
-                rc_cast<daxa_Device>(object),
+                object,
                 reinterpret_cast<daxa_ChooseSwapchainSurfaceFormatInfo const*>(&info),
                 &out_format),
             "failed to choose swapchain surface format");
@@ -758,33 +758,13 @@ namespace hatsune
         };
     }
 
-    auto Device::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->inc_refcnt();
-    }
-
-    auto Device::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->dec_refcnt(&daxa_ImplDevice::zero_ref_callback, static_cast<daxa_ImplDevice const *>(object)->instance);
-    }
-
     /// --- End Device ---
 
     /// --- Begin BinarySemaphore ---
 
     auto BinarySemaphore::info() const -> BinarySemaphoreInfo const &
     {
-        return *r_cast<BinarySemaphoreInfo const *>(daxa_binary_semaphore_info(rc_cast<daxa_BinarySemaphore>(this->object)));
-    }
-
-    auto BinarySemaphore::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_binary_semaphore_inc_refcnt(rc_cast<daxa_BinarySemaphore>(object));
-    }
-
-    auto BinarySemaphore::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_binary_semaphore_dec_refcnt(rc_cast<daxa_BinarySemaphore>(object));
+        return *r_cast<BinarySemaphoreInfo const *>(daxa_binary_semaphore_info(object));
     }
 
     /// --- End BinarySemaphore ---
@@ -793,14 +773,14 @@ namespace hatsune
 
     auto TimelineSemaphore::info() const -> TimelineSemaphoreInfo const &
     {
-        return *r_cast<TimelineSemaphoreInfo const *>(daxa_timeline_semaphore_info(rc_cast<daxa_TimelineSemaphore>(this->object)));
+        return *r_cast<TimelineSemaphoreInfo const *>(daxa_timeline_semaphore_info(object));
     }
 
     auto TimelineSemaphore::value() const -> u64
     {
         u64 ret = {};
         check_result(
-            daxa_timeline_semaphore_get_value(rc_cast<daxa_TimelineSemaphore>(this->object), &ret),
+            daxa_timeline_semaphore_get_value(object, &ret),
             "failed to get timeline value");
         return ret;
     }
@@ -808,31 +788,21 @@ namespace hatsune
     void TimelineSemaphore::set_value(u64 value)
     {
         check_result(
-            daxa_timeline_semaphore_set_value(r_cast<daxa_TimelineSemaphore>(this->object), value),
+            daxa_timeline_semaphore_set_value(object, value),
             "failed to set timeline value");
     }
 
     auto TimelineSemaphore::wait_for_value(u64 value, u64 timeout_nanos) -> bool
     {
-        auto result = daxa_timeline_semaphore_wait_for_value(r_cast<daxa_TimelineSemaphore>(this->object), value, timeout_nanos);
-        DAXA_DBG_ASSERT_TRUE_M(result == DAXA_RESULT_SUCCESS || result == DAXA_RESULT_TIMEOUT, "failed to wait on timeline semaphore");
+        auto result = daxa_timeline_semaphore_wait_for_value(object, value, timeout_nanos);
+        HATSUNE_ASSERT(result == DAXA_RESULT_SUCCESS || result == DAXA_RESULT_TIMEOUT, "failed to wait on timeline semaphore");
         return result == DAXA_RESULT_SUCCESS;
     }
 
     void TimelineSemaphore::signal_value(u64 value)
     {
-        [[maybe_unused]] auto result = daxa_timeline_semaphore_signal_value(r_cast<daxa_TimelineSemaphore>(this->object), value);
-        DAXA_DBG_ASSERT_TRUE_M(result == DAXA_RESULT_SUCCESS, "failed to signal timeline semaphore");
-    }
-
-    auto TimelineSemaphore::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_timeline_semaphore_inc_refcnt(rc_cast<daxa_TimelineSemaphore>(object));
-    }
-
-    auto TimelineSemaphore::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_timeline_semaphore_dec_refcnt(rc_cast<daxa_TimelineSemaphore>(object));
+        [[maybe_unused]] auto result = daxa_timeline_semaphore_signal_value(object, value);
+        HATSUNE_ASSERT(result == DAXA_RESULT_SUCCESS, "failed to signal timeline semaphore");
     }
 
     /// --- End TimelineSemaphore ---
@@ -841,17 +811,7 @@ namespace hatsune
 
     auto Event::info() const -> EventInfo const &
     {
-        return *reinterpret_cast<EventInfo const *>(daxa_event_info(rc_cast<daxa_Event>(this->object)));
-    }
-
-    auto Event::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_event_inc_refcnt(rc_cast<daxa_Event>(object));
-    }
-
-    auto Event::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_event_dec_refcnt(rc_cast<daxa_Event>(object));
+        return *reinterpret_cast<EventInfo const *>(daxa_event_info(object));
     }
 
     /// --- End Event
@@ -860,17 +820,7 @@ namespace hatsune
 
     auto MemoryBlock::info() -> MemoryBlockInfo const &
     {
-        return *r_cast<MemoryBlockInfo const *>(daxa_memory_block_info(r_cast<daxa_MemoryBlock>(this->object)));
-    }
-
-    auto MemoryBlock::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_memory_block_inc_refcnt(rc_cast<daxa_MemoryBlock>(object));
-    }
-
-    auto MemoryBlock::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_memory_block_dec_refcnt(rc_cast<daxa_MemoryBlock>(object));
+        return *r_cast<MemoryBlockInfo const *>(daxa_memory_block_info(object));
     }
 
     /// --- End MemoryBlock
@@ -879,7 +829,7 @@ namespace hatsune
 
     auto TimelineQueryPool::info() const -> TimelineQueryPoolInfo const &
     {
-        return *r_cast<TimelineQueryPoolInfo const *>(daxa_timeline_query_pool_info(rc_cast<daxa_TimelineQueryPool>(this->object)));
+        return *r_cast<TimelineQueryPoolInfo const *>(daxa_timeline_query_pool_info(object));
     }
 
     auto TimelineQueryPool::get_query_results(u32 start_index, u32 count) -> std::vector<u64>
@@ -887,18 +837,9 @@ namespace hatsune
         std::vector<u64> ret = {};
         ret.resize(count * 2);
         check_result(
-            daxa_timeline_query_pool_query_results(rc_cast<daxa_TimelineQueryPool>(this->object), start_index, count, ret.data()),
+            daxa_timeline_query_pool_query_results(object, start_index, count, ret.data()),
             "failed to query results of timeline query pool", {DAXA_RESULT_SUCCESS, DAXA_RESULT_NOT_READY});
         return ret;
-    }
-
-    auto TimelineQueryPool::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_timeline_query_pool_inc_refcnt(rc_cast<daxa_TimelineQueryPool>(object));
-    }
-    auto TimelineQueryPool::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_timeline_query_pool_dec_refcnt(rc_cast<daxa_TimelineQueryPool>(object));
     }
 
     /// --- End TimelineQueryPool ---
@@ -908,27 +849,27 @@ namespace hatsune
     void Swapchain::resize()
     {
         check_result(
-            daxa_swp_resize(r_cast<daxa_Swapchain>(this->object)),
+            daxa_swp_resize(object),
             "failed to resize swapchain", {DAXA_RESULT_SUCCESS, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
     }
 
     void Swapchain::set_present_mode(PresentMode present_mode)
     {
         check_result(
-            daxa_swp_set_present_mode(r_cast<daxa_Swapchain>(this->object), std::bit_cast<VkPresentModeKHR>(present_mode)),
+            daxa_swp_set_present_mode(object, std::bit_cast<VkPresentModeKHR>(present_mode)),
             "failed to set swapchain present mode");
     }
 
     void Swapchain::wait_for_next_frame()
     {
-        auto result = daxa_swp_wait_for_next_frame(r_cast<daxa_Swapchain>(this->object));
+        auto result = daxa_swp_wait_for_next_frame(object);
         check_result(result, "failed to wait for next frame");
     }
 
     auto Swapchain::acquire_next_image() -> ImageId
     {
         ImageId ret = {};
-        auto result = daxa_swp_acquire_next_image(r_cast<daxa_Swapchain>(this->object), r_cast<daxa_ImageId *>(&ret));
+        auto result = daxa_swp_acquire_next_image(object, r_cast<daxa_ImageId *>(&ret));
         if (result == DAXA_RESULT_ERROR_OUT_OF_DATE_KHR ||
             result == DAXA_RESULT_ERROR_SURFACE_LOST_KHR ||
             result == DAXA_RESULT_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT)
@@ -949,39 +890,39 @@ namespace hatsune
 
     auto Swapchain::current_acquire_semaphore() const -> BinarySemaphore const &
     {
-        return *rc_cast<BinarySemaphore *>(daxa_swp_current_acquire_semaphore(rc_cast<daxa_Swapchain>(this->object)));
+        return *rc_cast<BinarySemaphore *>(daxa_swp_current_acquire_semaphore(object));
     }
 
     auto Swapchain::current_present_semaphore() const -> BinarySemaphore const &
     {
-        return *rc_cast<BinarySemaphore *>(daxa_swp_current_present_semaphore(rc_cast<daxa_Swapchain>(this->object)));
+        return *rc_cast<BinarySemaphore *>(daxa_swp_current_present_semaphore(object));
     }
 
     auto Swapchain::current_cpu_timeline_value() const -> u64
     {
-        return daxa_swp_current_cpu_timeline_value(rc_cast<daxa_Swapchain>(this->object));
+        return daxa_swp_current_cpu_timeline_value(object);
     }
 
     auto Swapchain::gpu_timeline_semaphore() const -> TimelineSemaphore const &
     {
-        return *rc_cast<TimelineSemaphore *>(daxa_swp_gpu_timeline_semaphore(rc_cast<daxa_Swapchain>(this->object)));
+        return *rc_cast<TimelineSemaphore *>(daxa_swp_gpu_timeline_semaphore(object));
     }
 
     auto Swapchain::current_timeline_pair() const -> std::pair<TimelineSemaphore, u64>
     {
-        auto gpu_value = *r_cast<TimelineSemaphore const *>(daxa_swp_gpu_timeline_semaphore(rc_cast<daxa_Swapchain>(this->object)));
-        auto cpu_value = daxa_swp_current_cpu_timeline_value(rc_cast<daxa_Swapchain>(this->object));
+        auto gpu_value = *r_cast<TimelineSemaphore const *>(daxa_swp_gpu_timeline_semaphore(object));
+        auto cpu_value = daxa_swp_current_cpu_timeline_value(object);
         return std::pair{gpu_value, cpu_value};
     }
 
     auto Swapchain::current_present_id() const -> u64
     {
-        return daxa_swp_current_present_id(rc_cast<daxa_Swapchain>(this->object));
+        return daxa_swp_current_present_id(object);
     }
 
     auto Swapchain::wait_for_present(u64 present_id, u64 timeout_nanoseconds) const -> bool
     {
-        auto result = daxa_swp_wait_for_present(rc_cast<daxa_Swapchain>(this->object), present_id, timeout_nanoseconds);
+        auto result = daxa_swp_wait_for_present(object, present_id, timeout_nanoseconds);
         if (result == DAXA_RESULT_SUCCESS)
         {
             return true;
@@ -1002,32 +943,22 @@ namespace hatsune
 
     auto Swapchain::info() const -> SwapchainInfo const &
     {
-        return *r_cast<SwapchainInfo const *>(daxa_swp_info(rc_cast<daxa_Swapchain>(this->object)));
+        return *r_cast<SwapchainInfo const *>(daxa_swp_info(object));
     }
 
     auto Swapchain::get_surface_extent() const -> Extent2D
     {
-        return std::bit_cast<Extent2D>(daxa_swp_get_surface_extent(rc_cast<daxa_Swapchain>(this->object)));
+        return std::bit_cast<Extent2D>(daxa_swp_get_surface_extent(object));
     }
 
     auto Swapchain::get_format() const -> Format
     {
-        return std::bit_cast<Format>(daxa_swp_get_format(rc_cast<daxa_Swapchain>(this->object)));
+        return std::bit_cast<Format>(daxa_swp_get_format(object));
     }
 
     auto Swapchain::get_color_space() const -> ColorSpace
     {
-        return std::bit_cast<ColorSpace>(daxa_swp_get_color_space(rc_cast<daxa_Swapchain>(this->object)));
-    }
-
-    auto Swapchain::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_swp_inc_refcnt(rc_cast<daxa_Swapchain>(object));
-    }
-
-    auto Swapchain::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_swp_dec_refcnt(rc_cast<daxa_Swapchain>(object));
+        return std::bit_cast<ColorSpace>(daxa_swp_get_color_space(object));
     }
 
     /// --- End Swapchain ---
@@ -1076,20 +1007,6 @@ namespace hatsune
     }
 
     /// --- End Pipelines
-
-    /// --- Begin ExecutableCommandList
-
-    auto ExecutableCommandList::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_executable_commands_inc_refcnt(rc_cast<daxa_ExecutableCommandList>(object));
-    }
-
-    auto ExecutableCommandList::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_executable_commands_dec_refcnt(rc_cast<daxa_ExecutableCommandList>(object));
-    }
-
-    /// --- End Executable Commands
 
     /// --- Begin RenderCommandBuffer
 
@@ -1283,14 +1200,14 @@ namespace hatsune
     auto CommandRecorder::complete_current_commands() -> ExecutableCommandList
     {
         ExecutableCommandList ret = {};
-        auto result = daxa_cmd_complete_current_commands(this->internal, r_cast<daxa_ExecutableCommandList *>(&ret));
+        auto result = daxa_cmd_complete_current_commands(this->internal, &ret.object);
         check_result(result, "failed to complete current commands");
         return ret;
     }
 
     auto CommandRecorder::info() const -> CommandRecorderInfo const &
     {
-        return *r_cast<CommandRecorderInfo const *>(daxa_cmd_info(*rc_cast<daxa_CommandRecorder *>(this)));
+        return *r_cast<CommandRecorderInfo const *>(daxa_cmd_info(internal));
     }
 
     CommandRecorder::~CommandRecorder()
@@ -2293,7 +2210,7 @@ namespace hatsune
 
     auto ImageArraySlice::slice(ImageMipArraySlice const & mip_array_slice, u32 mip_level) -> ImageArraySlice
     {
-        DAXA_DBG_ASSERT_TRUE_M(mip_level >= mip_array_slice.base_mip_level && mip_level < (mip_array_slice.base_mip_level + mip_array_slice.level_count), "slices mip level must be contained in initial slice");
+        HATSUNE_ASSERT(mip_level >= mip_array_slice.base_mip_level && mip_level < (mip_array_slice.base_mip_level + mip_array_slice.level_count), "slices mip level must be contained in initial slice");
 
         return ImageArraySlice{
             .mip_level = mip_level,
@@ -2312,7 +2229,7 @@ namespace hatsune
 
     auto slice(ImageArraySlice const & mip_array_slice, u32 array_layer) -> ImageSlice
     {
-        DAXA_DBG_ASSERT_TRUE_M(array_layer >= mip_array_slice.base_array_layer && array_layer < (mip_array_slice.base_array_layer + mip_array_slice.layer_count), "slices array layer must be contained in initial slice");
+        HATSUNE_ASSERT(array_layer >= mip_array_slice.base_array_layer && array_layer < (mip_array_slice.base_array_layer + mip_array_slice.layer_count), "slices array layer must be contained in initial slice");
 
         return ImageSlice{
             .mip_level = mip_array_slice.mip_level,

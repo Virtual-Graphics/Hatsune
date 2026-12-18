@@ -8,8 +8,6 @@
 
 using namespace hatsune;
 
-struct ImplDevice;
-
 static inline constexpr usize DAXA_MAX_COMMAND_POOLS = 128u;
 
 static inline constexpr u8 DEFERRED_DESTRUCTION_BUFFER_INDEX = 0u;
@@ -155,7 +153,7 @@ struct ExecutableCommandListData
 {
 };
 
-struct daxa_ImplCommandRecorder final : ImplHandle
+struct hatsune::ImplCommandRecorder final : ImplHandle
 {
     daxa_Device device = {};
     bool in_renderpass = {};
@@ -178,7 +176,7 @@ struct daxa_ImplCommandRecorder final : ImplHandle
     static void zero_ref_callback(ImplHandle const * handle);
 };
 
-struct daxa_ImplExecutableCommandList final : ImplHandle
+struct hatsune::ImplExecutableCommandList final : ImplHandle
 {
     daxa_Device device = {};
     daxa_CommandRecorderInfo info = {};

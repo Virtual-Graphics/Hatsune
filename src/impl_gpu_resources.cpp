@@ -94,11 +94,11 @@ namespace hatsune
         };
         resource_end = sampler_end = 0;
         auto const buffer_mask = VK_SPIRV_RESOURCE_TYPE_READ_ONLY_STORAGE_BUFFER_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT;
-        map(DAXA_STORAGE_BUFFER_BINDING, resource_end, info.max_allowed_buffers, props.bufferDescriptorSize, props.bufferDescriptorAlignment, buffer_mask);
-        map(DAXA_STORAGE_IMAGE_BINDING, resource_end, info.max_allowed_images, props.imageDescriptorSize, props.imageDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_READ_WRITE_IMAGE_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_ONLY_IMAGE_BIT_EXT);
-        map(DAXA_SAMPLED_IMAGE_BINDING, resource_end, info.max_allowed_images, props.imageDescriptorSize, props.imageDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT);
-        map(DAXA_SAMPLER_BINDING, sampler_end, info.max_allowed_samplers, props.samplerDescriptorSize, props.samplerDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT);
-        map(DAXA_BUFFER_DEVICE_ADDRESS_BUFFER_BINDING, resource_end, 1, props.bufferDescriptorSize, props.bufferDescriptorAlignment, buffer_mask);
+        map(HATSUNE_STORAGE_BUFFER_BINDING, resource_end, info.max_allowed_buffers, props.bufferDescriptorSize, props.bufferDescriptorAlignment, buffer_mask);
+        map(HATSUNE_STORAGE_IMAGE_BINDING, resource_end, info.max_allowed_images, props.imageDescriptorSize, props.imageDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_READ_WRITE_IMAGE_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_ONLY_IMAGE_BIT_EXT);
+        map(HATSUNE_SAMPLED_IMAGE_BINDING, resource_end, info.max_allowed_images, props.imageDescriptorSize, props.imageDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT);
+        map(HATSUNE_SAMPLER_BINDING, sampler_end, info.max_allowed_samplers, props.samplerDescriptorSize, props.samplerDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT);
+        map(HATSUNE_BUFFER_DEVICE_ADDRESS_BUFFER_BINDING, resource_end, 1, props.bufferDescriptorSize, props.bufferDescriptorAlignment, buffer_mask);
         if (has_as)
         {
             auto const descriptor_size = r_cast<PFN_vkGetPhysicalDeviceDescriptorSizeEXT>(
@@ -106,7 +106,7 @@ namespace hatsune
             if (!descriptor_size)
                 return DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
             auto const size = descriptor_size(physical_device, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
-            map(DAXA_ACCELERATION_STRUCTURE_BINDING, resource_end, info.max_allowed_acceleration_structures, size,
+            map(HATSUNE_ACCELERATION_STRUCTURE_BINDING, resource_end, info.max_allowed_acceleration_structures, size,
                 props.bufferDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT);
         }
         resource_end = align_up(resource_end, std::max(props.bufferDescriptorAlignment, props.imageDescriptorAlignment));
@@ -188,7 +188,7 @@ namespace hatsune
         }
         VkBufferDeviceAddressInfo const address_info{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = owner->buffer_device_address_buffer};
         VkDeviceAddressRangeEXT const range{vkGetBufferDeviceAddress(device, &address_info), info.max_allowed_buffers * sizeof(u64)};
-        return write(DAXA_BUFFER_DEVICE_ADDRESS_BUFFER_BINDING, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, {.pAddressRange = &range});
+        return write(HATSUNE_BUFFER_DEVICE_ADDRESS_BUFFER_BINDING, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, {.pAddressRange = &range});
     }
 
     void GPUShaderResourceTable::bind(VkCommandBuffer commands) const
@@ -209,13 +209,13 @@ namespace hatsune
     auto GPUShaderResourceTable::write_buffer(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result
     {
         VkDeviceAddressRangeEXT const range{address, size};
-        return write(DAXA_STORAGE_BUFFER_BINDING, index, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, {.pAddressRange = &range});
+        return write(HATSUNE_STORAGE_BUFFER_BINDING, index, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, {.pAddressRange = &range});
     }
 
     auto GPUShaderResourceTable::write_tlas(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result
     {
         VkDeviceAddressRangeEXT const range{address, size};
-        return write(DAXA_ACCELERATION_STRUCTURE_BINDING, index, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, {.pAddressRange = &range});
+        return write(HATSUNE_ACCELERATION_STRUCTURE_BINDING, index, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, {.pAddressRange = &range});
     }
 
     auto GPUShaderResourceTable::write_image(u32 index, VkImageViewCreateInfo const & view, ImageUsageFlags usage) const -> daxa_Result
@@ -223,17 +223,17 @@ namespace hatsune
         VkImageDescriptorInfoEXT const image{.sType = VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT, .pView = &view, .layout = VK_IMAGE_LAYOUT_GENERAL};
         if ((usage & ImageUsageFlagBits::SHADER_STORAGE) != ImageUsageFlagBits::NONE)
         {
-            auto result = write(DAXA_STORAGE_IMAGE_BINDING, index, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, {.pImage = &image});
+            auto result = write(HATSUNE_STORAGE_IMAGE_BINDING, index, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, {.pImage = &image});
             _DAXA_RETURN_IF_ERROR(result, result);
         }
         if ((usage & ImageUsageFlagBits::SHADER_SAMPLED) != ImageUsageFlagBits::NONE)
-            return write(DAXA_SAMPLED_IMAGE_BINDING, index, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, {.pImage = &image});
+            return write(HATSUNE_SAMPLED_IMAGE_BINDING, index, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, {.pImage = &image});
         return DAXA_RESULT_SUCCESS;
     }
 
     auto GPUShaderResourceTable::write_sampler(u32 index, VkSamplerCreateInfo const & sampler) const -> daxa_Result
     {
-        auto const stride = mappings[DAXA_SAMPLER_BINDING].sourceData.constantOffset.heapArrayStride;
+        auto const stride = mappings[HATSUNE_SAMPLER_BINDING].sourceData.constantOffset.heapArrayStride;
         VkHostAddressRangeEXT const dst{samplers.mapped + static_cast<u64>(index) * stride, stride};
         return static_cast<daxa_Result>(write_samplers(device, 1, &sampler, &dst));
     }
@@ -265,11 +265,11 @@ namespace hatsune
             }
             return ret;
         };
-        DAXA_DBG_ASSERT_TRUE_M(buffer_slots.free_index_stack.size() == buffer_slots.next_index, print_remaining("Detected leaked buffers; not all buffers have been destroyed before destroying the device;", buffer_slots));
-        DAXA_DBG_ASSERT_TRUE_M(image_slots.free_index_stack.size() == image_slots.next_index, print_remaining("Detected leaked images; not all images have been destroyed before destroying the device;", image_slots));
-        DAXA_DBG_ASSERT_TRUE_M(sampler_slots.free_index_stack.size() == sampler_slots.next_index, print_remaining("Detected leaked samplers; not all samplers have been destroyed before destroying the device;", sampler_slots));
-        DAXA_DBG_ASSERT_TRUE_M(tlas_slots.free_index_stack.size() == tlas_slots.next_index, print_remaining("Leaked TLAS", tlas_slots));
-        DAXA_DBG_ASSERT_TRUE_M(blas_slots.free_index_stack.size() == blas_slots.next_index, print_remaining("Leaked BLAS", blas_slots));
+        HATSUNE_ASSERT(buffer_slots.free_index_stack.size() == buffer_slots.next_index, print_remaining("Detected leaked buffers; not all buffers have been destroyed before destroying the device;", buffer_slots));
+        HATSUNE_ASSERT(image_slots.free_index_stack.size() == image_slots.next_index, print_remaining("Detected leaked images; not all images have been destroyed before destroying the device;", image_slots));
+        HATSUNE_ASSERT(sampler_slots.free_index_stack.size() == sampler_slots.next_index, print_remaining("Detected leaked samplers; not all samplers have been destroyed before destroying the device;", sampler_slots));
+        HATSUNE_ASSERT(tlas_slots.free_index_stack.size() == tlas_slots.next_index, print_remaining("Leaked TLAS", tlas_slots));
+        HATSUNE_ASSERT(blas_slots.free_index_stack.size() == blas_slots.next_index, print_remaining("Leaked BLAS", blas_slots));
         vmaDestroyBuffer(allocator, samplers.buffer, samplers.allocation);
         vmaDestroyBuffer(allocator, resources.buffer, resources.allocation);
     }

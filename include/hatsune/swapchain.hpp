@@ -58,8 +58,9 @@ namespace hatsune
      * * can be passed between different threads
      * * may be accessed by only one thread at the same time
      */
-    struct DAXA_EXPORT_CXX Swapchain final : ManagedPtr<Swapchain, daxa_ImplSwapchain *>
+    struct Swapchain final : ManagedPtr<ImplSwapchain>
     {
+        friend struct Device;
         Swapchain() = default;
 
         /// @brief Limits Frames In Flight. Blocks until GPU catches up to the max nr of frames in flight.
@@ -127,11 +128,5 @@ namespace hatsune
         [[nodiscard]] auto get_surface_extent() const -> Extent2D;
         [[nodiscard]] auto get_format() const -> Format;
         [[nodiscard]] auto get_color_space() const -> ColorSpace;
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 } // namespace hatsune

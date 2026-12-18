@@ -18,7 +18,7 @@ auto daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * in
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE);
     }
 
-    auto ret = daxa_ImplSwapchain{};
+    auto ret = ImplSwapchain{};
     ret.device = device;
     ret.info = std::bit_cast<SwapchainInfo>(*info);
     // Taken before anything can fail, full_cleanup releases it on the error path.
@@ -33,7 +33,7 @@ auto daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * in
         }
     };
 
-#if defined(__linux__) && DAXA_BUILT_WITH_WAYLAND
+#if defined(__linux__) && HATSUNE_BUILT_WITH_WAYLAND
     if (NativeWindowInfoWayland * wayland_info = hatsune::get_if<NativeWindowInfoWayland>(&ret.info.native_window_info))
     {
         if (wayland_info->display == nullptr)
@@ -51,7 +51,7 @@ auto daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * in
 #endif
 
     {
-        DAXA_PROFILE_SCOPE("recreate_surface");
+        HATSUNE_PROFILE_SCOPE("recreate_surface");
         result = ret.recreate_surface();
     }
     _DAXA_RETURN_IF_ERROR(result, result);
@@ -72,7 +72,7 @@ auto daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * in
 
     // Save supported present modes.
     {
-        DAXA_PROFILE_SCOPE("query present modes");
+        HATSUNE_PROFILE_SCOPE("query present modes");
         u32 present_mode_count = {};
         result = static_cast<daxa_Result>(vkGetPhysicalDeviceSurfacePresentModesKHR(
             ret.device->vk_physical_device,
@@ -96,12 +96,12 @@ auto daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * in
     _DAXA_RETURN_IF_ERROR(result, result);
 
     auto timeline_sema_info = daxa_TimelineSemaphoreInfo{};
-    timeline_sema_info.name.size = static_cast<u8>(std::min(DAXA_SMALL_STRING_CAPACITY, std::snprintf(timeline_sema_info.name.data, DAXA_SMALL_STRING_CAPACITY, "%s Timeline Sema", info->name.data)));
+    timeline_sema_info.name.size = static_cast<u8>(std::min(hatsune::SMALL_STRING_CAPACITY, std::snprintf(timeline_sema_info.name.data, hatsune::SMALL_STRING_CAPACITY, "%s Timeline Sema", info->name.data)));
     result = daxa_dvc_create_timeline_semaphore(device, &timeline_sema_info, r_cast<daxa_TimelineSemaphore *>(&ret.gpu_frame_timeline));
     _DAXA_RETURN_IF_ERROR(result, result);
 
     ret.ref_count = 1;
-    *out_swapchain = new daxa_ImplSwapchain{};
+    *out_swapchain = new ImplSwapchain{};
     **out_swapchain = std::move(ret);
     return DAXA_RESULT_SUCCESS;
 }
@@ -233,25 +233,13 @@ auto daxa_swp_get_vk_surface(daxa_Swapchain self) -> VkSurfaceKHR
     return self->vk_surface;
 }
 
-auto daxa_swp_inc_refcnt(daxa_Swapchain self) -> u64
-{
-    return self->inc_refcnt();
-}
-
-auto daxa_swp_dec_refcnt(daxa_Swapchain self) -> u64
-{
-    return self->dec_refcnt(
-        &daxa_ImplSwapchain::zero_ref_callback,
-        self->device->instance);
-}
-
 // --- End API Functions ---
 
 // --- Begin Internals ---
 
-auto daxa_ImplSwapchain::recreate() -> daxa_Result
+auto ImplSwapchain::recreate() -> daxa_Result
 {
-    DAXA_PROFILE_SCOPE(__FUNCTION__);
+    HATSUNE_PROFILE_SCOPE(__FUNCTION__);
     daxa_Result result = DAXA_RESULT_SUCCESS;
 
     // Check present mode:
@@ -271,7 +259,7 @@ auto daxa_ImplSwapchain::recreate() -> daxa_Result
 
     surface_extent.width = surface_capabilities.currentExtent.width;
     surface_extent.height = surface_capabilities.currentExtent.height;
-#if defined(__linux__) && DAXA_BUILT_WITH_WAYLAND
+#if defined(__linux__) && HATSUNE_BUILT_WITH_WAYLAND
     if (NativeWindowInfoWayland * wayland_info = hatsune::get_if<NativeWindowInfoWayland>(&info.native_window_info))
     {
         // Quoting Vulkan spec:
@@ -292,7 +280,7 @@ auto daxa_ImplSwapchain::recreate() -> daxa_Result
                 surface_capabilities.maxImageExtent.height);
         }
     }
-#endif // #if defined(__linux__) && DAXA_BUILT_WITH_WAYLAND
+#endif // #if defined(__linux__) && HATSUNE_BUILT_WITH_WAYLAND
 
 #if __linux__
     // TODO(grundlett): I (grundlett) am too lazy to find out why the other present modes
@@ -343,7 +331,7 @@ auto daxa_ImplSwapchain::recreate() -> daxa_Result
     };
 
     {
-        DAXA_PROFILE_SCOPE("vkCreateSwapchainKHR");
+        HATSUNE_PROFILE_SCOPE("vkCreateSwapchainKHR");
         result = static_cast<daxa_Result>(vkCreateSwapchainKHR(
             this->device->vk_device,
             &swapchain_create_info,
@@ -407,7 +395,7 @@ auto daxa_ImplSwapchain::recreate() -> daxa_Result
     {
         BinarySemaphore sema = {};
         daxa_SmallString binary_sema_name = DAXA_DEFAULT_SMALL_STRING;
-        binary_sema_name.size = static_cast<u8>(std::min(DAXA_SMALL_STRING_CAPACITY, std::snprintf(binary_sema_name.data, DAXA_SMALL_STRING_CAPACITY, "%s Acquire Sema %i", this->info.name.c_str(), i)));
+        binary_sema_name.size = static_cast<u8>(std::min(hatsune::SMALL_STRING_CAPACITY, std::snprintf(binary_sema_name.data, hatsune::SMALL_STRING_CAPACITY, "%s Acquire Sema %i", this->info.name.c_str(), i)));
         daxa_BinarySemaphoreInfo const sema_info = {.name = binary_sema_name};
         result = daxa_dvc_create_binary_semaphore(this->device, &sema_info, r_cast<daxa_BinarySemaphore *>(&sema));
         _DAXA_RETURN_IF_ERROR(result, result)
@@ -418,7 +406,7 @@ auto daxa_ImplSwapchain::recreate() -> daxa_Result
     {
         BinarySemaphore sema = {};
         daxa_SmallString binary_sema_name = DAXA_DEFAULT_SMALL_STRING;
-        binary_sema_name.size = static_cast<u8>(std::min(DAXA_SMALL_STRING_CAPACITY, std::snprintf(binary_sema_name.data, DAXA_SMALL_STRING_CAPACITY, "%s Present Sema %i", this->info.name.c_str(), i)));
+        binary_sema_name.size = static_cast<u8>(std::min(hatsune::SMALL_STRING_CAPACITY, std::snprintf(binary_sema_name.data, hatsune::SMALL_STRING_CAPACITY, "%s Present Sema %i", this->info.name.c_str(), i)));
         daxa_BinarySemaphoreInfo const sema_info = {.name = binary_sema_name};
         result = daxa_dvc_create_binary_semaphore(this->device, &sema_info, r_cast<daxa_BinarySemaphore *>(&sema));
         _DAXA_RETURN_IF_ERROR(result, result)
@@ -440,7 +428,7 @@ auto daxa_ImplSwapchain::recreate() -> daxa_Result
     return DAXA_RESULT_SUCCESS;
 }
 
-void daxa_ImplSwapchain::partial_cleanup()
+void ImplSwapchain::partial_cleanup()
 {
     for (auto & image : this->images)
     {
@@ -451,7 +439,7 @@ void daxa_ImplSwapchain::partial_cleanup()
     this->images.clear();
 }
 
-void daxa_ImplSwapchain::full_cleanup()
+void ImplSwapchain::full_cleanup()
 {
     this->partial_cleanup();
     if (this->vk_swapchain != VK_NULL_HANDLE)
@@ -467,7 +455,7 @@ void daxa_ImplSwapchain::full_cleanup()
     if (this->device != nullptr)
     {
         this->device->dec_child_refcnt(
-            daxa_ImplDevice::zero_ref_callback,
+            ImplDevice::zero_ref_callback,
             this->device->instance);
     }
     // Clear all other fields.
@@ -475,7 +463,7 @@ void daxa_ImplSwapchain::full_cleanup()
     *this = {};
 }
 
-auto daxa_ImplSwapchain::recreate_surface() -> daxa_Result
+auto ImplSwapchain::recreate_surface() -> daxa_Result
 {
     if (this->vk_surface != nullptr)
     {
@@ -488,7 +476,7 @@ auto daxa_ImplSwapchain::recreate_surface() -> daxa_Result
         &this->vk_surface);
 }
 
-void daxa_ImplSwapchain::zero_ref_callback(ImplHandle const * handle)
+void ImplSwapchain::zero_ref_callback(ImplHandle const * handle)
 {
     auto * self = rc_cast<daxa_Swapchain>(handle);
     if (self->device != nullptr)

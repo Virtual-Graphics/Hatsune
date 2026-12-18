@@ -79,7 +79,7 @@ namespace hatsune
         return (a_sampled_ignored == b_sampled_ignored) && is_access_concurrent(a) && is_access_concurrent(b);
     }
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(TaskAccessType taccess) -> std::string_view;
+    [[nodiscard]] auto to_string(TaskAccessType taccess) -> std::string_view;
 
     auto to_access_type(TaskAccessType taccess) -> AccessTypeFlags;
 
@@ -142,7 +142,7 @@ namespace hatsune
         return static_cast<TaskStages>(~static_cast<u64>(a));
     }
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(TaskStages stage) -> std::string;
+    [[nodiscard]] auto to_string(TaskStages stage) -> std::string;
 
     auto to_pipeline_stage_flags(TaskStages stage) -> PipelineStageFlags;
 
@@ -152,7 +152,7 @@ namespace hatsune
         TaskAccessType type = {};
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(TaskAccess const & access) -> std::string;
+    [[nodiscard]] auto to_string(TaskAccess const & access) -> std::string;
 
     enum struct TaskType : u16
     {
@@ -165,15 +165,15 @@ namespace hatsune
         TRANSFER
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(TaskType task_type) -> std::string_view;
+    [[nodiscard]] auto to_string(TaskType task_type) -> std::string_view;
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(TaskAttachmentType attachment_type) -> std::string_view;
+    [[nodiscard]] auto to_string(TaskAttachmentType attachment_type) -> std::string_view;
 
-    DAXA_EXPORT_CXX auto task_type_default_stage(TaskType task_type) -> TaskStages;
+    auto task_type_default_stage(TaskType task_type) -> TaskStages;
 
     static constexpr u32 INVALID_TASK_GRAPH_INDEX = (std::numeric_limits<u32>::max() >> 1u);
 
-    struct DAXA_EXPORT_CXX TaskGPUResourceView
+    struct TaskGPUResourceView
     {
         u32 task_graph_index : 31 = {};
         u32 double_buffer_index : 1 = {};
@@ -199,9 +199,9 @@ namespace hatsune
     };
     static_assert(std::is_standard_layout_v<TaskGPUResourceView>);
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(TaskGPUResourceView const & id) -> std::string;
+    [[nodiscard]] auto to_string(TaskGPUResourceView const & id) -> std::string;
 
-    struct DAXA_EXPORT_CXX TaskBufferView
+    struct TaskBufferView
     {
         u32 task_graph_index : 31 = {};
         u32 double_buffer_index : 1 = {};
@@ -231,7 +231,7 @@ namespace hatsune
     static_assert(std::is_layout_compatible_v<TaskGPUResourceView, TaskBufferView>);
 #endif
 
-    struct DAXA_EXPORT_CXX TaskBlasView
+    struct TaskBlasView
     {
         u32 task_graph_index : 31 = {};
         u32 double_buffer_index : 1 = {};
@@ -261,7 +261,7 @@ namespace hatsune
     static_assert(std::is_layout_compatible_v<TaskGPUResourceView, TaskBlasView>);
 #endif
 
-    struct DAXA_EXPORT_CXX TaskTlasView
+    struct TaskTlasView
     {
         u32 task_graph_index : 31 = {};
         u32 double_buffer_index : 1 = {};
@@ -293,7 +293,7 @@ namespace hatsune
 
     struct TaskAttachmentInfo;
 
-    struct DAXA_EXPORT_CXX TaskImageView
+    struct TaskImageView
     {
         u32 task_graph_index : 31 = {};
         u32 double_buffer_index : 1 = {};
@@ -488,7 +488,7 @@ namespace hatsune
     };
     static_assert(std::is_standard_layout_v<TaskAttachmentInfo>);
 
-    struct DAXA_EXPORT_CXX TaskInterface
+    struct TaskInterface
     {
         Device & device;
         CommandRecorder & recorder;
@@ -533,7 +533,7 @@ namespace hatsune
         {
             auto const views = this->get(timg).view_ids;
             auto const v = mip_index < views.size() ? views[mip_index] : ImageViewId{};
-            DAXA_DBG_ASSERT_TRUE_M(
+            HATSUNE_ASSERT(
                 !v.is_empty(),
                 "Missing image view: check the declared image slice and use as_mip_array() for per-mip access.");
             return v;
@@ -554,9 +554,9 @@ namespace hatsune
     };
 
     struct ImplExternalResource;
-    using ImplExternalTaskBufferBlasTlas = ImplExternalResource;
+    extern template struct ManagedPtr<ImplExternalResource>;
 
-    struct DAXA_EXPORT_CXX ExternalTaskBuffer : ManagedPtr<ExternalTaskBuffer, ImplExternalTaskBufferBlasTlas *>
+    struct ExternalTaskBuffer : ManagedPtr<ImplExternalResource>
     {
         ExternalTaskBuffer() = default;
         ExternalTaskBuffer(ExternalTaskBufferInfo const & info);
@@ -569,12 +569,6 @@ namespace hatsune
         void set_buffer(BufferId buffer);
         void swap_buffers(ExternalTaskBuffer & other);
         auto id() const -> BufferId;
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct ExternalTaskBlasInfo
@@ -583,7 +577,7 @@ namespace hatsune
         std::string_view name = {};
     };
 
-    struct DAXA_EXPORT_CXX ExternalTaskBlas : ManagedPtr<ExternalTaskBlas, ImplExternalTaskBufferBlasTlas *>
+    struct ExternalTaskBlas : ManagedPtr<ImplExternalResource>
     {
         ExternalTaskBlas() = default;
         ExternalTaskBlas(ExternalTaskBlasInfo const & info);
@@ -595,12 +589,6 @@ namespace hatsune
         auto id() const -> BlasId;
         void set_blas(BlasId blas);
         void swap_blas(ExternalTaskBlas & other);
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct ExternalTaskTlasInfo
@@ -609,7 +597,7 @@ namespace hatsune
         std::string_view name = {};
     };
 
-    struct DAXA_EXPORT_CXX ExternalTaskTlas : ManagedPtr<ExternalTaskTlas, ImplExternalTaskBufferBlasTlas *>
+    struct ExternalTaskTlas : ManagedPtr<ImplExternalResource>
     {
         ExternalTaskTlas() = default;
         ExternalTaskTlas(ExternalTaskTlasInfo const & info);
@@ -621,12 +609,6 @@ namespace hatsune
         auto id() const -> TlasId;
         void set_tlas(TlasId tlas);
         void swap_tlas(ExternalTaskTlas & other);
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct ExternalTaskImageInfo
@@ -637,10 +619,7 @@ namespace hatsune
         std::string_view name = {};
     };
 
-    struct ImplExternalResource;
-    using ImplExternalTaskImage = ImplExternalResource;
-
-    struct DAXA_EXPORT_CXX ExternalTaskImage : ManagedPtr<ExternalTaskImage, ImplExternalTaskImage *>
+    struct ExternalTaskImage : ManagedPtr<ImplExternalResource>
     {
         ExternalTaskImage() = default;
         ExternalTaskImage(ExternalTaskImageInfo const & info);
@@ -652,12 +631,6 @@ namespace hatsune
         auto id() const -> ImageId;
         void set_image(ImageId image, bool is_general_layout = false);
         void swap_images(ExternalTaskImage & other);
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     template <typename T>

@@ -8,7 +8,7 @@
 
 auto daxa_dvc_create_binary_semaphore(daxa_Device device, daxa_BinarySemaphoreInfo const * info, daxa_BinarySemaphore * out_semaphore) -> daxa_Result
 {
-    auto ret = daxa_ImplBinarySemaphore{};
+    auto ret = ImplBinarySemaphore{};
     ret.device = device;
     ret.info = *reinterpret_cast<BinarySemaphoreInfo const *>(info);
     VkSemaphoreCreateInfo const vk_semaphore_create_info{
@@ -31,7 +31,7 @@ auto daxa_dvc_create_binary_semaphore(daxa_Device device, daxa_BinarySemaphoreIn
     }
     ret.ref_count = 1;
     device->inc_child_refcnt();
-    *out_semaphore = new daxa_ImplBinarySemaphore{};
+    *out_semaphore = new ImplBinarySemaphore{};
     **out_semaphore = ret;
     return DAXA_RESULT_SUCCESS;
 }
@@ -46,21 +46,9 @@ auto daxa_binary_semaphore_get_vk_semaphore(daxa_BinarySemaphore self) -> VkSema
     return self->vk_semaphore;
 }
 
-auto daxa_binary_semaphore_inc_refcnt(daxa_BinarySemaphore self) -> u64
-{
-    return self->inc_refcnt();
-}
-
-auto daxa_binary_semaphore_dec_refcnt(daxa_BinarySemaphore self) -> u64
-{
-    return self->dec_refcnt(
-        &daxa_ImplBinarySemaphore::zero_ref_callback,
-        self->device->instance);
-}
-
 auto daxa_dvc_create_timeline_semaphore(daxa_Device device, daxa_TimelineSemaphoreInfo const * info, daxa_TimelineSemaphore * out_semaphore) -> daxa_Result
 {
-    auto ret = daxa_ImplTimelineSemaphore{};
+    auto ret = ImplTimelineSemaphore{};
     ret.device = device;
     ret.info = *reinterpret_cast<TimelineSemaphoreInfo const *>(info);
     VkSemaphoreTypeCreateInfo timeline_vk_semaphore{
@@ -89,7 +77,7 @@ auto daxa_dvc_create_timeline_semaphore(daxa_Device device, daxa_TimelineSemapho
     }
     ret.ref_count = 1;
     device->inc_child_refcnt();
-    *out_semaphore = new daxa_ImplTimelineSemaphore{};
+    *out_semaphore = new ImplTimelineSemaphore{};
     **out_semaphore = ret;
     return DAXA_RESULT_SUCCESS;
 }
@@ -147,21 +135,9 @@ auto daxa_timeline_semaphore_get_vk_semaphore(daxa_TimelineSemaphore self) -> Vk
     return self->vk_semaphore;
 }
 
-auto daxa_timeline_semaphore_inc_refcnt(daxa_TimelineSemaphore self) -> u64
-{
-    return self->inc_refcnt();
-}
-
-auto daxa_timeline_semaphore_dec_refcnt(daxa_TimelineSemaphore self) -> u64
-{
-    return self->dec_refcnt(
-        &daxa_ImplTimelineSemaphore::zero_ref_callback,
-        self->device->instance);
-}
-
 auto daxa_dvc_create_event(daxa_Device device, daxa_EventInfo const * info, daxa_Event * out_event) -> daxa_Result
 {
-    auto ret = daxa_ImplEvent{};
+    auto ret = ImplEvent{};
     ret.device = device;
     ret.info = *reinterpret_cast<EventInfo const *>(info);
     VkEventCreateInfo const vk_event_create_info{
@@ -186,7 +162,7 @@ auto daxa_dvc_create_event(daxa_Device device, daxa_EventInfo const * info, daxa
     }
     ret.ref_count = 1;
     device->inc_child_refcnt();
-    *out_event = new daxa_ImplEvent{};
+    *out_event = new ImplEvent{};
     **out_event = ret;
     return DAXA_RESULT_SUCCESS;
 }
@@ -196,25 +172,13 @@ auto daxa_event_info(daxa_Event self) -> daxa_EventInfo const *
     return reinterpret_cast<daxa_EventInfo const *>(&self->info);
 }
 
-auto daxa_event_inc_refcnt(daxa_Event self) -> u64
-{
-    return self->inc_refcnt();
-}
-
-auto daxa_event_dec_refcnt(daxa_Event self) -> u64
-{
-    return self->dec_refcnt(
-        &daxa_ImplEvent::zero_ref_callback,
-        self->device->instance);
-}
-
 // --- End API Functions ---
 
 // --- Begin Internals ---
 
-void daxa_ImplBinarySemaphore::zero_ref_callback(ImplHandle const * handle)
+void ImplBinarySemaphore::zero_ref_callback(ImplHandle const * handle)
 {
-    auto * self = rc_cast<daxa_BinarySemaphore>(handle);
+    auto * self = static_cast<ImplBinarySemaphore const *>(handle);
     {
         // The lock must be released before dropping the device reference:
         // destroying the device collects garbage, which locks zombies_mtx again.
@@ -227,14 +191,14 @@ void daxa_ImplBinarySemaphore::zero_ref_callback(ImplHandle const * handle)
             });
     }
     self->device->dec_child_refcnt(
-        daxa_ImplDevice::zero_ref_callback,
+        ImplDevice::zero_ref_callback,
         self->device->instance);
     delete self;
 }
 
-void daxa_ImplTimelineSemaphore::zero_ref_callback(ImplHandle const * handle)
+void ImplTimelineSemaphore::zero_ref_callback(ImplHandle const * handle)
 {
-    auto * self = rc_cast<daxa_TimelineSemaphore>(handle);
+    auto * self = static_cast<ImplTimelineSemaphore const *>(handle);
     {
         // The lock must be released before dropping the device reference:
         // destroying the device collects garbage, which locks zombies_mtx again.
@@ -247,14 +211,14 @@ void daxa_ImplTimelineSemaphore::zero_ref_callback(ImplHandle const * handle)
             });
     }
     self->device->dec_child_refcnt(
-        daxa_ImplDevice::zero_ref_callback,
+        ImplDevice::zero_ref_callback,
         self->device->instance);
     delete self;
 }
 
-void daxa_ImplEvent::zero_ref_callback(ImplHandle const * handle)
+void ImplEvent::zero_ref_callback(ImplHandle const * handle)
 {
-    auto * self = rc_cast<daxa_Event>(handle);
+    auto * self = static_cast<ImplEvent const *>(handle);
     {
         // The lock must be released before dropping the device reference:
         // destroying the device collects garbage, which locks zombies_mtx again.
@@ -267,7 +231,7 @@ void daxa_ImplEvent::zero_ref_callback(ImplHandle const * handle)
             });
     }
     self->device->dec_child_refcnt(
-        daxa_ImplDevice::zero_ref_callback,
+        ImplDevice::zero_ref_callback,
         self->device->instance);
     delete self;
 }

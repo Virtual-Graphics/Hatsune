@@ -14,7 +14,7 @@ struct EventZombie
     VkEvent vk_event = {};
 };
 
-struct daxa_ImplBinarySemaphore final : ImplHandle
+struct hatsune::ImplBinarySemaphore final : ImplHandle
 {
     daxa_Device device = {};
     BinarySemaphoreInfo info = {};
@@ -23,7 +23,7 @@ struct daxa_ImplBinarySemaphore final : ImplHandle
     static void zero_ref_callback(ImplHandle const * handle);
 };
 
-struct daxa_ImplTimelineSemaphore final : ImplHandle
+struct hatsune::ImplTimelineSemaphore final : ImplHandle
 {
     daxa_Device device = {};
     TimelineSemaphoreInfo info = {};
@@ -32,7 +32,7 @@ struct daxa_ImplTimelineSemaphore final : ImplHandle
     static void zero_ref_callback(ImplHandle const * handle);
 };
 
-struct daxa_ImplEvent final : ImplHandle
+struct hatsune::ImplEvent final : ImplHandle
 {
     daxa_Device device = {};
     EventInfo info = {};

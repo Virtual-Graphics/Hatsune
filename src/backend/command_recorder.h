@@ -495,9 +495,4 @@ daxa_cmd_get_vk_command_pool(daxa_CommandRecorder cmd_enc);
 void
 daxa_destroy_command_recorder(daxa_CommandRecorder cmd_enc);
 
-uint64_t
-daxa_executable_commands_inc_refcnt(daxa_ExecutableCommandList executable_commands);
-uint64_t
-daxa_executable_commands_dec_refcnt(daxa_ExecutableCommandList executable_commands);
-
 #endif // #ifndef __DAXA_COMMAND_LIST_H__

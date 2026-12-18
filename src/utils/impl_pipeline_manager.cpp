@@ -1,4 +1,5 @@
 #include "../impl_core.hpp"
+#include "../impl_managed_ptr.hpp"
 
 #include "hatsune/utils/pipeline_manager.hpp"
 #include "impl_pipeline_manager.hpp"
@@ -172,7 +173,7 @@ namespace hatsune
 
     auto PipelineManager::add_ray_tracing_pipeline(RayTracingPipelineCompileInfo const & info) -> Result<std::shared_ptr<RayTracingPipeline>>
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
 
         auto modified_info = info;
         std::array shader_infos = {&modified_info.ray_gen_infos,
@@ -209,7 +210,7 @@ namespace hatsune
 
     auto PipelineManager::add_compute_pipeline(ComputePipelineCompileInfo a_info) -> Result<std::shared_ptr<ComputePipeline>>
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
 
         auto m_info = std::move(a_info);
         inherit_shader_compile_options(m_info, impl.info);
@@ -234,7 +235,7 @@ namespace hatsune
 
     auto PipelineManager::add_raster_pipeline(RasterPipelineCompileInfo const & info) -> Result<std::shared_ptr<RasterPipeline>>
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
 
         auto modified_info = info;
         auto const modified_shader_compile_infos = std::array<Optional<ShaderCompileInfo> *, 6>{
@@ -272,19 +273,19 @@ namespace hatsune
 
     void PipelineManager::remove_compute_pipeline(std::shared_ptr<ComputePipeline> const & pipeline)
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
         return impl.remove_compute_pipeline(pipeline);
     }
 
     void PipelineManager::remove_ray_tracing_pipeline(std::shared_ptr<RayTracingPipeline> const & pipeline)
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
         return impl.remove_ray_tracing_pipeline(pipeline);
     }
 
     void PipelineManager::remove_raster_pipeline(std::shared_ptr<RasterPipeline> const & pipeline)
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
         return impl.remove_raster_pipeline(pipeline);
     }
 
@@ -334,7 +335,7 @@ namespace hatsune
         std::vector<RayTracingPipelineCompileInfo> ray_tracings,
         PipelineManagerParallelInfo parallel_info) -> PipelineCompileBatch
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
 
         // Pre-process all infos on the calling thread (same logic as the individual add_* functions).
         for (auto & info : computes)
@@ -571,13 +572,13 @@ namespace hatsune
 
     void PipelineManager::add_virtual_file(VirtualFileInfo const & virtual_info)
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
         impl.add_virtual_file(virtual_info);
     }
 
     auto PipelineManager::reload_all() -> PipelineReloadResult
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
         return impl.reload_all();
     }
 
@@ -694,7 +695,7 @@ namespace hatsune
 
     auto PipelineManager::reload_all_parallel(PipelineManagerParallelInfo parallel_info) -> PipelineReloadResult
     {
-        auto & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto & impl = *this->object;
 
         // Serial pass: collect which pipelines changed (fast filesystem stat checks).
         auto lookup_table = FileWriteTimeLookupTable{};
@@ -889,7 +890,7 @@ namespace hatsune
 
     auto PipelineManager::all_pipelines_valid() const -> bool
     {
-        auto const & impl = *r_cast<ImplPipelineManager *>(this->object);
+        auto const & impl = *this->object;
         return impl.all_pipelines_valid();
     }
 
@@ -2024,20 +2025,10 @@ namespace hatsune
 
     auto ImplPipelineManager::zero_ref_callback(ImplHandle const * handle)
     {
-        auto const * self = r_cast<ImplPipelineManager const *>(handle);
+        auto const * self = static_cast<ImplPipelineManager const *>(handle);
         delete self;
     }
 
-    auto PipelineManager::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->inc_refcnt();
-    }
-
-    auto PipelineManager::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return object->dec_refcnt(
-            ImplPipelineManager::zero_ref_callback,
-            nullptr);
-    }
-
 } // namespace hatsune
+
+template struct hatsune::ManagedPtr<hatsune::ImplPipelineManager>;

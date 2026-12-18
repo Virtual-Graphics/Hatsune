@@ -31,7 +31,7 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 ## 6. 已跑通：嵌套参数、重载校验与 TaskGraph 字段绑定
 
 - [布局回归](tests/slang_layout)用非方阵覆盖显式行主序、列主序、矩阵数组、二维数组以及含 `BufferId` 和尾部填充的结构体数组。运行时与离线共用生成的 C++ 类型，GPU 读回 `[11, 17, 23, 39, 46]`。反射大小 156 字节，C++ 对齐后为 160 字节。不能用自然 C++ 布局表示的字段组合会报错。
-- [热重载回归](tests/slang_reload)覆盖首次编译失败后恢复、同尺寸字段及矩阵变更、缓存命中、并行阶段编译和部分管线更新。缓存 v3 保存每个入口的布局描述。布局不兼容时保留旧管线，[光追回归](tests/ray_tracing_reload)也检查旧 SBT 是否仍能发射。
+- [热重载回归](tests/slang_reload)覆盖首次编译失败后恢复、同尺寸字段及矩阵变更、缓存命中、并行阶段编译和部分管线更新。缓存保存各入口的布局描述，格式变更时重新编译，不迁移旧缓存。同一次运行中，布局变化时保留正在使用的管线，[光追回归](tests/ray_tracing_reload)也检查旧 SBT 是否仍能发射。
 - `TaskInterface::bind` 将图资源写入生成的字段。计算任务和光追图均不需要共享 `.inl`，读写依赖仍显式声明。支持缓冲区地址、`BufferId`、`ImageViewId` 和 `TlasId`。
 
 ## 7. 原生 C++ 任务与后端清理
@@ -40,6 +40,7 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 - `Task` 通过 `.reads(TaskStages::HOST, buffer)` 等显式指定阶段，未选队列时使用图的 `default_queue`。回调按 C++ 对象生命周期管理，支持只移动捕获。[图回放测试](tests/task_graph_replay)覆盖重复执行、外部图像替换、逐 mip 视图和捕获释放。
 - 计算、光栅、光追与光追库直接读取原生 C++ 管线描述，光追阶段和组使用 `std::span`。管线保留元数据，不保留外部 SPIR-V 指针。录制器在绑定时保存管线类型、Push Data 范围和 SBT 来源，不再借用管线指针做后续校验。
 - 实例和设备创建、特性筛选、属性查询统一使用 C++ 描述。Vulkan 属性逐字段转换，扩展属性使用 `std::optional`，不再假设两边内存布局相同。[设备测试](tests/device_properties)检查特性标志、可选属性、队列数和设备选择结果。
+- 公共 C++ 和 Slang 头已移除 Daxa 兼容宏，句柄直接持有各自的实现指针。引用计数由所属模块实例化。[句柄测试](tests/managed_handles)覆盖单一持有者的自赋值、复制和移动，以及提交后释放命令列表和信号量。
 
 ### 后续工作
 

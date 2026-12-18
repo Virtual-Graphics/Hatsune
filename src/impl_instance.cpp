@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <vector>
 
-static auto initialize_instance(daxa_ImplInstance & ret) -> daxa_Result
+static auto initialize_instance(ImplInstance & ret) -> daxa_Result
 {
     std::vector<char const *> explicit_extensions{};
     if ((ret.info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
@@ -29,14 +29,14 @@ static auto initialize_instance(daxa_ImplInstance & ret) -> daxa_Result
     uint32_t instance_extension_count = {};
     daxa_Result result;
     {
-        DAXA_PROFILE_SCOPE("vkEnumerateInstanceExtensionProperties");
+        HATSUNE_PROFILE_SCOPE("vkEnumerateInstanceExtensionProperties");
         result = static_cast<daxa_Result>(vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, nullptr));
         _DAXA_RETURN_IF_ERROR(result, result);
     }
 
     instance_extensions.resize(instance_extension_count);
     {
-        DAXA_PROFILE_SCOPE("vkEnumerateInstanceExtensionProperties");
+        HATSUNE_PROFILE_SCOPE("vkEnumerateInstanceExtensionProperties");
         result = static_cast<daxa_Result>(vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, instance_extensions.data()));
         _DAXA_RETURN_IF_ERROR(result, result);
     }
@@ -98,7 +98,7 @@ static auto initialize_instance(daxa_ImplInstance & ret) -> daxa_Result
         .ppEnabledExtensionNames = enabled_extensions.data(),
     };
     {
-        DAXA_PROFILE_SCOPE("vkCreateInstance");
+        HATSUNE_PROFILE_SCOPE("vkCreateInstance");
         result = static_cast<daxa_Result>(vkCreateInstance(&instance_ci, nullptr, &ret.vk_instance));
     }
     _DAXA_RETURN_IF_ERROR(result, result);
@@ -117,7 +117,7 @@ namespace hatsune
 {
     auto create_instance(InstanceInfo const & info) -> Instance
     {
-        auto storage = std::make_unique<daxa_ImplInstance>();
+        auto storage = std::make_unique<ImplInstance>();
         storage->info = info;
         check_result(initialize_instance(*storage), "failed to create instance");
         Instance instance;
@@ -126,9 +126,9 @@ namespace hatsune
     }
 }
 
-auto daxa_ImplInstance::initialize_physical_devices() -> daxa_Result
+auto ImplInstance::initialize_physical_devices() -> daxa_Result
 {
-    DAXA_PROFILE_SCOPE(__FUNCTION__);
+    HATSUNE_PROFILE_SCOPE(__FUNCTION__);
     u32 device_count = {};
     daxa_Result result = static_cast<daxa_Result>(vkEnumeratePhysicalDevices(this->vk_instance, &device_count, nullptr));
     _DAXA_RETURN_IF_ERROR(result, result);
@@ -142,7 +142,7 @@ auto daxa_ImplInstance::initialize_physical_devices() -> daxa_Result
 
     for (u32 i = 0; i < device_count; ++i)
     {
-        DAXA_PROFILE_SCOPE("query physical device");
+        HATSUNE_PROFILE_SCOPE("query physical device");
         auto & internals = this->device_internals[i];
         auto & properties = this->device_properties[i];
         internals.vk_handle = vk_physical_devices[i];
@@ -194,8 +194,8 @@ auto Instance::create_device(DeviceInfo const & info) -> Device
     if ((info.explicit_features & properties.explicit_features) != info.explicit_features)
         check_result(DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT, "unsupported explicit device feature");
 
-    auto storage = std::make_unique<daxa_ImplDevice>();
-    check_result(daxa_ImplDevice::initialize(object, info, object->device_internals[index], properties, storage.get()), "failed to create device");
+    auto storage = std::make_unique<ImplDevice>();
+    check_result(ImplDevice::initialize(object, info, object->device_internals[index], properties, storage.get()), "failed to create device");
     object->inc_child_refcnt();
     Device device;
     device.object = storage.release();
@@ -212,19 +212,9 @@ auto Instance::info() const -> InstanceInfo const &
     return object->info;
 }
 
-auto Instance::inc_refcnt(ImplHandle const * handle) -> u64
+void ImplInstance::zero_ref_callback(ImplHandle const * handle)
 {
-    return handle->inc_refcnt();
-}
-
-auto Instance::dec_refcnt(ImplHandle const * handle) -> u64
-{
-    return handle->dec_refcnt(&daxa_ImplInstance::zero_ref_callback, static_cast<daxa_ImplInstance const *>(handle));
-}
-
-void daxa_ImplInstance::zero_ref_callback(ImplHandle const * handle)
-{
-    auto const * self = static_cast<daxa_ImplInstance const *>(handle);
+    auto const * self = static_cast<ImplInstance const *>(handle);
     vkDestroyInstance(self->vk_instance, nullptr);
     delete self;
 }

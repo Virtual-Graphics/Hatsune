@@ -27,7 +27,9 @@ static inline constexpr u64 MAIN_QUEUE_INDEX = 0;
 static inline constexpr u64 FIRST_COMPUTE_QUEUE_IDX = 1;
 static inline constexpr u64 FIRST_TRANSFER_QUEUE_IDX = FIRST_COMPUTE_QUEUE_IDX + MAX_COMPUTE_QUEUE_COUNT;
 
-struct daxa_ImplDevice final : public ImplHandle
+struct ImplPhysicalDevice;
+
+struct hatsune::ImplDevice final : public ImplHandle
 {
     // General data:
     daxa_Instance instance = {};
@@ -217,6 +219,6 @@ struct daxa_ImplDevice final : public ImplHandle
     auto create_as_from_block(MemoryBlockBlasInfo const & info, BlasId & id) -> daxa_Result;
     auto create_as_from_block(MemoryBlockTlasInfo const & info, TlasId & id) -> daxa_Result;
 
-    static auto initialize(daxa_Instance instance, DeviceInfo const & info, struct ImplPhysicalDevice const & physical_device, DeviceProperties const & properties, daxa_Device device) -> daxa_Result;
+    static auto initialize(daxa_Instance instance, DeviceInfo const & info, ImplPhysicalDevice const & physical_device, DeviceProperties const & properties, daxa_Device device) -> daxa_Result;
     static void zero_ref_callback(ImplHandle const * handle);
 };

@@ -11,7 +11,7 @@
 
 auto daxa_dvc_create_timeline_query_pool(daxa_Device device, daxa_TimelineQueryPoolInfo const * info, daxa_TimelineQueryPool * out_tqp) -> daxa_Result
 {
-    auto ret = daxa_ImplTimelineQueryPool{};
+    auto ret = ImplTimelineQueryPool{};
     ret.device = device;
     ret.info = *reinterpret_cast<TimelineQueryPoolInfo const *>(info);
     // TODO(msakmary) Should Add a check for support of timeline queries
@@ -40,7 +40,7 @@ auto daxa_dvc_create_timeline_query_pool(daxa_Device device, daxa_TimelineQueryP
     }
     ret.ref_count = 1;
     device->inc_child_refcnt();
-    *out_tqp = new daxa_ImplTimelineQueryPool{};
+    *out_tqp = new ImplTimelineQueryPool{};
     **out_tqp = std::move(ret);
     return DAXA_RESULT_SUCCESS;
 }
@@ -76,25 +76,13 @@ auto daxa_timeline_query_pool_query_results(daxa_TimelineQueryPool self, u32 sta
     return result;
 }
 
-auto daxa_timeline_query_pool_inc_refcnt(daxa_TimelineQueryPool self) -> u64
-{
-    return self->inc_refcnt();
-}
-
-auto daxa_timeline_query_pool_dec_refcnt(daxa_TimelineQueryPool self) -> u64
-{
-    return self->dec_refcnt(
-        &daxa_ImplTimelineQueryPool::zero_ref_callback,
-        self->device->instance);
-}
-
 // --- End API Functions ---
 
 // --- Begin Internals ---
 
-void daxa_ImplTimelineQueryPool::zero_ref_callback(ImplHandle const * handle)
+void ImplTimelineQueryPool::zero_ref_callback(ImplHandle const * handle)
 {
-    auto * self = rc_cast<daxa_TimelineQueryPool>(handle);
+    auto * self = static_cast<ImplTimelineQueryPool const *>(handle);
     {
         // The lock must be released before dropping the device reference:
         // destroying the device collects garbage, which locks zombies_mtx again.
@@ -107,7 +95,7 @@ void daxa_ImplTimelineQueryPool::zero_ref_callback(ImplHandle const * handle)
             });
     }
     self->device->dec_child_refcnt(
-        daxa_ImplDevice::zero_ref_callback,
+        ImplDevice::zero_ref_callback,
         self->device->instance);
     delete self;
 }

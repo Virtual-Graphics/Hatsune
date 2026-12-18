@@ -13,7 +13,7 @@ namespace hatsune
         Access dst_access = AccessConsts::NONE;
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(BarrierInfo const & info) -> std::string;
+    [[nodiscard]] auto to_string(BarrierInfo const & info) -> std::string;
 
     enum struct ImageLayoutOperation
     {
@@ -30,27 +30,22 @@ namespace hatsune
         ImageLayoutOperation layout_operation = {};
     };
 
-    [[nodiscard]] DAXA_EXPORT_CXX auto to_string(ImageBarrierInfo const & info) -> std::string;
+    [[nodiscard]] auto to_string(ImageBarrierInfo const & info) -> std::string;
 
     struct BinarySemaphoreInfo
     {
         SmallString name = {};
     };
 
-    struct DAXA_EXPORT_CXX BinarySemaphore final : ManagedPtr<BinarySemaphore, daxa_ImplBinarySemaphore *>
+    struct BinarySemaphore final : ManagedPtr<ImplBinarySemaphore>
     {
+        friend struct Device;
         BinarySemaphore() = default;
 
         /// THREADSAFETY:
         /// * reference MUST NOT be read after the device is destroyed.
         /// @return reference to info of object.
         [[nodiscard]] auto info() const -> BinarySemaphoreInfo const &;
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct TimelineSemaphoreInfo
@@ -59,8 +54,9 @@ namespace hatsune
         SmallString name = {};
     };
 
-    struct DAXA_EXPORT_CXX TimelineSemaphore final : ManagedPtr<TimelineSemaphore, daxa_ImplTimelineSemaphore *>
+    struct TimelineSemaphore final : ManagedPtr<ImplTimelineSemaphore>
     {
+        friend struct Device;
         TimelineSemaphore() = default;
 
         /// THREADSAFETY:
@@ -72,12 +68,6 @@ namespace hatsune
         void set_value(u64 value);
         [[nodiscard]] auto wait_for_value(u64 value, u64 timeout_nanos = ~0ull) -> bool;
         void signal_value(u64 value);
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct EventInfo
@@ -85,20 +75,15 @@ namespace hatsune
         SmallString name = {};
     };
 
-    struct DAXA_EXPORT_CXX Event final : ManagedPtr<Event, daxa_ImplEvent *>
+    struct Event final : ManagedPtr<ImplEvent>
     {
+        friend struct Device;
         Event() = default;
 
         /// THREADSAFETY:
         /// * reference MUST NOT be read after the object is destroyed.
         /// @return reference to info of object.
         [[nodiscard]] auto info() const -> EventInfo const &;
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 
     struct EventSignalInfo

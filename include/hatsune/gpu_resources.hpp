@@ -19,12 +19,12 @@ namespace hatsune
         MAX_ENUM = 0x7fffffff,
     };
 
-    DAXA_EXPORT_CXX auto to_string(ImageViewType const & type) -> std::string_view;
+    auto to_string(ImageViewType const & type) -> std::string_view;
 
     static constexpr inline usize ID_INDEX_BITS = 20;
     static constexpr inline usize ID_VERSION_BITS = 44;
 
-    struct DAXA_EXPORT_CXX GPUResourceId
+    struct GPUResourceId
     {
         u64 index : ID_INDEX_BITS = {};
         u64 version : ID_VERSION_BITS = {};
@@ -36,7 +36,7 @@ namespace hatsune
 
     inline namespace types
     {
-        struct DAXA_EXPORT_CXX BufferId
+        struct BufferId
         {
             u64 index : ID_INDEX_BITS = {};
             u64 version : ID_VERSION_BITS = {};
@@ -52,7 +52,7 @@ namespace hatsune
         static_assert(std::is_layout_compatible_v<GPUResourceId, BufferId>);
 #endif
 
-        struct DAXA_EXPORT_CXX ImageViewId
+        struct ImageViewId
         {
             u64 index : ID_INDEX_BITS = {};
             u64 version : ID_VERSION_BITS = {};
@@ -80,7 +80,7 @@ namespace hatsune
             static constexpr inline auto view_type() -> ImageViewType { return VIEW_TYPE; }
         };
 
-        struct DAXA_EXPORT_CXX ImageId
+        struct ImageId
         {
             u64 index : ID_INDEX_BITS = {};
             u64 version : ID_VERSION_BITS = {};
@@ -97,7 +97,7 @@ namespace hatsune
         static_assert(std::is_layout_compatible_v<GPUResourceId, ImageId>);
 #endif
 
-        struct DAXA_EXPORT_CXX SamplerId
+        struct SamplerId
         {
             u64 index : ID_INDEX_BITS = {};
             u64 version : ID_VERSION_BITS = {};
@@ -113,7 +113,7 @@ namespace hatsune
         static_assert(std::is_layout_compatible_v<GPUResourceId, SamplerId>);
 #endif
 
-        struct DAXA_EXPORT_CXX BlasId
+        struct BlasId
         {
             u64 index : ID_INDEX_BITS = {};
             u64 version : ID_VERSION_BITS = {};
@@ -129,7 +129,7 @@ namespace hatsune
         static_assert(std::is_layout_compatible_v<GPUResourceId, BlasId>);
 #endif
 
-        struct DAXA_EXPORT_CXX TlasId
+        struct TlasId
         {
             u64 index : ID_INDEX_BITS = {};
             u64 version : ID_VERSION_BITS = {};
@@ -147,12 +147,12 @@ namespace hatsune
 
     } // namespace types
 
-    DAXA_EXPORT_CXX auto to_string(GPUResourceId id) -> std::string;
-    DAXA_EXPORT_CXX auto to_string(BufferId buffer) -> std::string;
-    DAXA_EXPORT_CXX auto to_string(ImageViewId image_view) -> std::string;
-    DAXA_EXPORT_CXX auto to_string(ImageId image) -> std::string;
-    DAXA_EXPORT_CXX auto to_string(BlasId blas) -> std::string;
-    DAXA_EXPORT_CXX auto to_string(TlasId tlas) -> std::string;
+    auto to_string(GPUResourceId id) -> std::string;
+    auto to_string(BufferId buffer) -> std::string;
+    auto to_string(ImageViewId image_view) -> std::string;
+    auto to_string(ImageId image) -> std::string;
+    auto to_string(BlasId blas) -> std::string;
+    auto to_string(TlasId tlas) -> std::string;
 
     struct BufferInfo
     {
@@ -162,7 +162,7 @@ namespace hatsune
         SmallString name = {};
     };
 
-    struct DAXA_EXPORT_CXX ImageCreateFlagsProperties
+    struct ImageCreateFlagsProperties
     {
         using Data = u32;
     };
@@ -176,7 +176,7 @@ namespace hatsune
         static inline constexpr ImageCreateFlags ALLOW_ALIAS = {0x00000400};
     };
 
-    DAXA_EXPORT_CXX auto to_string(ImageCreateFlags flags) -> std::string;
+    auto to_string(ImageCreateFlags flags) -> std::string;
 
     struct ImageInfo
     {
@@ -276,7 +276,7 @@ namespace hatsune
         GeometryFlags flags = GeometryFlagBits::OPAQUE;
     };
 
-    struct DAXA_EXPORT_CXX AccelerationStructureBuildFlagsProperties
+    struct AccelerationStructureBuildFlagsProperties
     {
         using Data = u32;
     };

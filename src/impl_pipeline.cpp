@@ -1,4 +1,5 @@
 #include "impl_core.hpp"
+#include "impl_managed_ptr.hpp"
 
 #include "impl_device.hpp"
 #include "impl_pipeline.hpp"
@@ -325,13 +326,6 @@ static auto create_pipeline(daxa_Device device, Info const & info) -> Pipeline *
     return pipeline.release();
 }
 
-template <typename Pipeline>
-static auto release_pipeline(ImplHandle const * handle) -> u64
-{
-    auto const * pipeline = static_cast<Pipeline const *>(handle);
-    return pipeline->dec_refcnt(&ImplPipeline::zero_ref_callback<Pipeline>, pipeline->device->instance);
-}
-
 void ImplRayTracingBase::retain_metadata()
 {
     // PipelineManager releases the temporary stage arrays and SPIR-V after creation.
@@ -362,7 +356,7 @@ void ImplRayTracingBase::retain_metadata()
 }
 
 template <typename Pipeline>
-void ImplPipeline::zero_ref_callback(ImplHandle const * handle)
+void ImplPipeline::destroy(ImplHandle const * handle)
 {
     // Deleting through the non-virtual ImplPipeline base would leak owned stage and group data.
     auto const * self = static_cast<Pipeline const *>(handle);
@@ -379,7 +373,7 @@ void ImplPipeline::zero_ref_callback(ImplHandle const * handle)
             });
     }
     self->device->dec_child_refcnt(
-        daxa_ImplDevice::zero_ref_callback,
+        ImplDevice::zero_ref_callback,
         self->device->instance);
     delete self;
 }
@@ -396,16 +390,6 @@ auto ComputePipeline::info() const -> ComputePipelineInfo const &
     return object->info;
 }
 
-auto ComputePipeline::inc_refcnt(ImplHandle const * object) -> u64
-{
-    return object->inc_refcnt();
-}
-
-auto ComputePipeline::dec_refcnt(ImplHandle const * object) -> u64
-{
-    return release_pipeline<ImplComputePipeline>(object);
-}
-
 auto Device::create_raster_pipeline(RasterPipelineInfo const & info) -> RasterPipeline
 {
     RasterPipeline pipeline;
@@ -418,16 +402,6 @@ auto RasterPipeline::info() const -> RasterPipelineInfo const &
     return object->info;
 }
 
-auto RasterPipeline::inc_refcnt(ImplHandle const * object) -> u64
-{
-    return object->inc_refcnt();
-}
-
-auto RasterPipeline::dec_refcnt(ImplHandle const * object) -> u64
-{
-    return release_pipeline<ImplRasterPipeline>(object);
-}
-
 auto Device::create_ray_tracing_pipeline(RayTracingPipelineInfo const & info) -> RayTracingPipeline
 {
     RayTracingPipeline pipeline;
@@ -438,16 +412,6 @@ auto Device::create_ray_tracing_pipeline(RayTracingPipelineInfo const & info) ->
 auto RayTracingPipeline::info() const -> RayTracingPipelineInfo const &
 {
     return object->info;
-}
-
-auto RayTracingPipeline::inc_refcnt(ImplHandle const * object) -> u64
-{
-    return object->inc_refcnt();
-}
-
-auto RayTracingPipeline::dec_refcnt(ImplHandle const * object) -> u64
-{
-    return release_pipeline<ImplRayTracingPipeline>(object);
 }
 
 void RayTracingPipeline::get_shader_group_handles(void * out_blob, u32 first_group, i32 group_count) const
@@ -467,17 +431,12 @@ auto RayTracingPipelineLibrary::info() const -> RayTracingPipelineInfo const &
     return object->info;
 }
 
-auto RayTracingPipelineLibrary::inc_refcnt(ImplHandle const * object) -> u64
-{
-    return object->inc_refcnt();
-}
-
-auto RayTracingPipelineLibrary::dec_refcnt(ImplHandle const * object) -> u64
-{
-    return release_pipeline<ImplRayTracingPipelineLibrary>(object);
-}
-
 void RayTracingPipelineLibrary::get_shader_group_handles(void * out_blob, u32 first_group, i32 group_count) const
 {
     check_result(read_shader_group_handles(object, out_blob, first_group, group_count), "failed to get shader group handles");
 }
+
+template struct hatsune::ManagedPtr<hatsune::ImplComputePipeline>;
+template struct hatsune::ManagedPtr<hatsune::ImplRasterPipeline>;
+template struct hatsune::ManagedPtr<hatsune::ImplRayTracingPipeline>;
+template struct hatsune::ManagedPtr<hatsune::ImplRayTracingPipelineLibrary>;

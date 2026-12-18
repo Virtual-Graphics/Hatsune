@@ -15,12 +15,6 @@
 
 #include <format>
 #include <initializer_list>
-#if DAXA_VALIDATION
-#include <iostream>
-#include <cstdlib>
-
-#define DAXA_GPU_ID_VALIDATION 1
-#endif
 
 #if defined(_WIN32)
 #ifndef VK_USE_PLATFORM_WIN32_KHR
@@ -33,7 +27,7 @@
 #define NOMINMAX
 #endif
 #elif defined(__linux__)
-#if DAXA_BUILT_WITH_X11
+#if HATSUNE_BUILT_WITH_X11
 #include <X11/Xlib.h>
 #define VK_USE_PLATFORM_XLIB_KHR
 // NOTE(grundlett): Cope due to X11 defines
@@ -41,18 +35,12 @@
 #undef None
 #endif
 #endif
-#if DAXA_BUILT_WITH_WAYLAND
+#if HATSUNE_BUILT_WITH_WAYLAND
 // NOTE(grundlett) Somehow the Vulkan SDK may not include these
 //    - to fix this we do it manually here
 #include <wayland-client.h>
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #endif
-#endif
-
-// INCLUDE ORDER MUST STAY LIKE THIS:
-// ensure we always compile in the deprecated functions to avoid link issues
-#ifdef DAXA_REMOVE_DEPRECATED
-#undef DAXA_REMOVE_DEPRECATED
 #endif
 
 #include <hatsune/hatsune.hpp>
@@ -130,7 +118,7 @@ namespace hatsune
 #define dec_child_refcnt(CB, IS) impl_dec_child_refcnt(CB, IS, __FUNCTION__)
 
         auto inc_refcnt() const -> u64;
-        auto dec_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_ImplInstance const * instance) const -> u64;
+        auto dec_refcnt(void (*zero_ref_callback)(ImplHandle const *), ImplInstance const * instance) const -> u64;
         auto get_refcnt() const -> u64;
         auto impl_inc_child_refcnt(char const * callsite) const -> u64;
         auto impl_dec_child_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_Instance instance, char const * callsite) const -> u64;
@@ -143,7 +131,7 @@ struct MemoryBlockZombie
     VmaAllocation allocation = {};
 };
 
-struct daxa_ImplMemoryBlock final : ImplHandle
+struct hatsune::ImplMemoryBlock final : ImplHandle
 {
     daxa_Device device = {};
     daxa_MemoryBlockInfo info = {};
@@ -273,7 +261,7 @@ namespace hatsune
                 auto allow_growing = this->owned_memory != nullptr;
                 if (!allow_growing)
                 {
-                    DAXA_DBG_ASSERT_TRUE_M(
+                    HATSUNE_ASSERT(
                         false,
                         std::format(
                             "MemoryArena \"{}\" ran out of memory (missing_size: {}, total_size: {}, used_size: {}) while trying to allocate: {} (align: {})!",
@@ -473,14 +461,14 @@ namespace hatsune
 
         auto at(usize idx) -> T &
         {
-            DAXA_DBG_ASSERT_TRUE_M(idx < this->size(), "ERROR: OUT OF BOUNDS ACCESS");
+            HATSUNE_ASSERT(idx < this->size(), "ERROR: OUT OF BOUNDS ACCESS");
             auto bi = BlockIndex::element_index_to_block(static_cast<u32>(idx));
             return this->block_allocations[bi.block][bi.in_block_index];
         }
 
         auto at(usize idx) const -> T const &
         {
-            DAXA_DBG_ASSERT_TRUE_M(idx < this->size(), "ERROR: OUT OF BOUNDS ACCESS");
+            HATSUNE_ASSERT(idx < this->size(), "ERROR: OUT OF BOUNDS ACCESS");
             auto bi = BlockIndex::element_index_to_block(static_cast<u32>(idx));
             return this->block_allocations[bi.block][bi.in_block_index];
         }
@@ -497,7 +485,7 @@ namespace hatsune
 
         void push_back(T const & v)
         {
-            DAXA_DBG_ASSERT_TRUE_M(element_count < CAPACITY, "ERROR: exceeded ArenaDynamicArray8k capacity");
+            HATSUNE_ASSERT(element_count < CAPACITY, "ERROR: exceeded ArenaDynamicArray8k capacity");
             u32 index = element_count++;
             auto bi = BlockIndex::element_index_to_block(index);
 
@@ -516,7 +504,7 @@ namespace hatsune
 
         void reserve(u32 new_size)
         {
-            DAXA_DBG_ASSERT_TRUE_M(new_size <= CAPACITY, "ERROR: exceeded ArenaDynamicArray8k capacity");
+            HATSUNE_ASSERT(new_size <= CAPACITY, "ERROR: exceeded ArenaDynamicArray8k capacity");
 
             auto bi = BlockIndex::element_index_to_block(std::max(new_size, 1u) - 1u);
             auto max_block = bi.block;
@@ -547,13 +535,13 @@ namespace hatsune
 
         auto back() -> T &
         {
-            DAXA_DBG_ASSERT_TRUE_M(element_count > 0, "ERROR: called back on empty ArenaDynamicArray8k");
+            HATSUNE_ASSERT(element_count > 0, "ERROR: called back on empty ArenaDynamicArray8k");
             return at(element_count - 1);
         }
 
         auto back() const -> T const &
         {
-            DAXA_DBG_ASSERT_TRUE_M(element_count > 0, "ERROR: called back on empty ArenaDynamicArray8k");
+            HATSUNE_ASSERT(element_count > 0, "ERROR: called back on empty ArenaDynamicArray8k");
             return at(element_count - 1);
         }
 
@@ -575,7 +563,7 @@ namespace hatsune
             auto operator+(isize change) const -> ForwardIterator
             {
                 isize const new_index = isize(current_index) + change;
-                DAXA_DBG_ASSERT_TRUE_M(new_index >= 0 && new_index < vector->element_count, "ERROR: invalid iterator change");
+                HATSUNE_ASSERT(new_index >= 0 && new_index < vector->element_count, "ERROR: invalid iterator change");
                 return ForwardIterator{vector, static_cast<u32>(new_index)};
             }
             auto operator*() -> T & requires(CONST_ITER == false) {
@@ -616,7 +604,7 @@ namespace hatsune
             auto advance(isize change) const -> ForwardIterator
             {
                 isize const new_index = isize(current_index) + change;
-                DAXA_DBG_ASSERT_TRUE_M(new_index >= 0 && new_index < vector->element_count, "ERROR: invalid iterator change");
+                HATSUNE_ASSERT(new_index >= 0 && new_index < vector->element_count, "ERROR: invalid iterator change");
                 return ForwardIterator{vector, static_cast<u32>(new_index)};
             }
         };
@@ -631,7 +619,7 @@ namespace hatsune
 
         auto erase(Iterator const & iter) -> Iterator
         {
-            DAXA_DBG_ASSERT_TRUE_M(iter.current_index < element_count || iter.vector != this, "ERROR: invalid iterator");
+            HATSUNE_ASSERT(iter.current_index < element_count || iter.vector != this, "ERROR: invalid iterator");
             u32 idx = iter.current_index;
 
             for (u32 i = idx; i < this->element_count - 1; ++i)
@@ -645,8 +633,8 @@ namespace hatsune
 
         auto insert(Iterator const & iter, T const & v) -> Iterator
         {
-            DAXA_DBG_ASSERT_TRUE_M(iter.current_index <= element_count || iter.vector != this, "ERROR: invalid iterator");
-            DAXA_DBG_ASSERT_TRUE_M((iter.current_index + 1) <= CAPACITY, "ERROR: insert would overflow CAPACITY");
+            HATSUNE_ASSERT(iter.current_index <= element_count || iter.vector != this, "ERROR: invalid iterator");
+            HATSUNE_ASSERT((iter.current_index + 1) <= CAPACITY, "ERROR: insert would overflow CAPACITY");
 
             u32 idx = iter.current_index;
 
@@ -665,12 +653,12 @@ namespace hatsune
 
         auto insert(Iterator const & iter, Iterator const & other_begin, Iterator const & other_end) -> Iterator
         {
-            DAXA_DBG_ASSERT_TRUE_M(iter.current_index <= element_count || iter.vector != this, "ERROR: invalid iterator");
-            DAXA_DBG_ASSERT_TRUE_M(other_begin.vector == other_end.vector, "ERROR: insert range iterator missmatch");
+            HATSUNE_ASSERT(iter.current_index <= element_count || iter.vector != this, "ERROR: invalid iterator");
+            HATSUNE_ASSERT(other_begin.vector == other_end.vector, "ERROR: insert range iterator missmatch");
             i32 const distance = other_end.distance(other_begin);
-            DAXA_DBG_ASSERT_TRUE_M(distance >= 0, "ERROR: insertion range end is before begin");
+            HATSUNE_ASSERT(distance >= 0, "ERROR: insertion range end is before begin");
             u32 const insert_size = static_cast<u32>(distance);
-            DAXA_DBG_ASSERT_TRUE_M((insert_size + element_count) <= CAPACITY, "ERROR: insert would overflow CAPACITY");
+            HATSUNE_ASSERT((insert_size + element_count) <= CAPACITY, "ERROR: insert would overflow CAPACITY");
 
             if (insert_size == 0)
             {

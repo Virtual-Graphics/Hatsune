@@ -128,11 +128,6 @@ daxa_binary_semaphore_info(daxa_BinarySemaphore binary_semaphore);
 VkSemaphore
 daxa_binary_semaphore_get_vk_semaphore(daxa_BinarySemaphore binary_semaphore);
 
-uint64_t
-daxa_binary_semaphore_inc_refcnt(daxa_BinarySemaphore binary_semaphore);
-uint64_t
-daxa_binary_semaphore_dec_refcnt(daxa_BinarySemaphore binary_semaphore);
-
 typedef struct
 {
     uint64_t initial_value;
@@ -159,11 +154,6 @@ daxa_timeline_semaphore_signal_value(daxa_TimelineSemaphore timeline_semaphore, 
 VkSemaphore
 daxa_timeline_semaphore_get_vk_semaphore(daxa_TimelineSemaphore timeline_semaphore);
 
-uint64_t
-daxa_timeline_semaphore_inc_refcnt(daxa_TimelineSemaphore timeline_semaphore);
-uint64_t
-daxa_timeline_semaphore_dec_refcnt(daxa_TimelineSemaphore timeline_semaphore);
-
 typedef struct
 {
     daxa_SmallString name;
@@ -186,11 +176,6 @@ typedef daxa_EventSignalInfo daxa_EventWaitInfo;
 
 daxa_EventInfo const *
 daxa_event_info(daxa_Event event);
-
-uint64_t
-daxa_event_inc_refcnt(daxa_Event event);
-uint64_t
-daxa_event_dec_refcnt(daxa_Event event);
 
 typedef struct
 {

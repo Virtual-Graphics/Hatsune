@@ -146,7 +146,8 @@ namespace hatsune
     using PipelineReloadResult = Variant<NoPipelineChanged, PipelineReloadSuccess, PipelineReloadError>;
 
     struct ImplPipelineManager;
-    struct DAXA_EXPORT_CXX PipelineManager : ManagedPtr<PipelineManager, ImplPipelineManager *>
+    extern template struct ManagedPtr<ImplPipelineManager>;
+    struct PipelineManager : ManagedPtr<ImplPipelineManager>
     {
         PipelineManager() = default;
         PipelineManager(PipelineManagerInfo info);
@@ -173,11 +174,5 @@ namespace hatsune
         // A failed compile or incompatible edit leaves that pipeline (and its SBT) usable.
         auto reload_all() -> PipelineReloadResult;
         auto all_pipelines_valid() const -> bool;
-
-      protected:
-        template <typename T, typename H_T>
-        friend struct ManagedPtr;
-        static auto inc_refcnt(ImplHandle const * object) -> u64;
-        static auto dec_refcnt(ImplHandle const * object) -> u64;
     };
 } // namespace hatsune
