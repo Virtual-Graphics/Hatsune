@@ -5,6 +5,5 @@
 #include "sync.h"
 #include "gpu_resources.h"
 #include "device.h"
-#include "instance.h"
 
 #endif // #ifndef __DAXA_H__

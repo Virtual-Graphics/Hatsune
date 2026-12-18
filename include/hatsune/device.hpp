@@ -8,6 +8,7 @@
 #include <hatsune/sync.hpp>
 
 #include <bit>
+#include <optional>
 
 namespace hatsune
 {
@@ -286,6 +287,8 @@ namespace hatsune
         static inline constexpr ImplicitFeatureFlags SHADER_CLOCK = {0x1 << 14};
         static inline constexpr ImplicitFeatureFlags HOST_IMAGE_COPY = {0x1 << 15};
         static inline constexpr ImplicitFeatureFlags LINE_RASTERIZATION = {0x1 << 16};
+        static inline constexpr ImplicitFeatureFlags PRESENT_WAIT = {0x1 << 17};
+        static inline constexpr ImplicitFeatureFlags CALIBRATED_TIMESTAMPS = {0x1 << 18};
         /// VK_NV_cooperative_vector: per thread vector x matrix products on tensor cores (Slang CoopVec).
         static inline constexpr ImplicitFeatureFlags COOPERATIVE_VECTOR = {0x1 << 19};
         static inline constexpr ImplicitFeatureFlags RAY_QUERY = {0x1 << 20};
@@ -303,17 +306,17 @@ namespace hatsune
         u8 device_name[256U] = {};
         u8 pipeline_cache_uuid[16U] = {};
         DeviceLimits limits = {};
-        Optional<MeshShaderDeviceProperties> mesh_shading_properties = {};
-        Optional<RayTracingPipelineProperties> ray_tracing_properties = {};
-        Optional<AccelerationStructureProperties> acceleration_structure_properties = {};
-        Optional<InvocationReorderProperties> invocation_reorder_properties = {};
-        Optional<HostImageCopyProperties> host_image_copy_properties = {};
-        u32 required_subgroup_size_stages;
+        std::optional<MeshShaderDeviceProperties> mesh_shading_properties = {};
+        std::optional<RayTracingPipelineProperties> ray_tracing_properties = {};
+        std::optional<AccelerationStructureProperties> acceleration_structure_properties = {};
+        std::optional<InvocationReorderProperties> invocation_reorder_properties = {};
+        std::optional<HostImageCopyProperties> host_image_copy_properties = {};
+        u32 required_subgroup_size_stages = {};
         u32 compute_queue_count = {};
         u32 transfer_queue_count = {};
-        ImplicitFeatureFlags implicit_features;
-        ExplicitFeatureFlags explicit_features;
-        MissingRequiredVkFeature missing_required_feature;
+        ImplicitFeatureFlags implicit_features = {};
+        ExplicitFeatureFlags explicit_features = {};
+        MissingRequiredVkFeature missing_required_feature = {};
     };
 
     struct MemoryImageCopyFlagProperties
@@ -765,6 +768,7 @@ namespace hatsune
         [[nodiscard]] auto choose_swapchain_surface_format(ChooseSwapchainSurfaceFormatInfo const & info) const -> SurfaceFormat;
 
       protected:
+        friend struct Instance;
         template <typename T, typename H_T>
         friend struct ManagedPtr;
         static auto inc_refcnt(ImplHandle const * object) -> u64;

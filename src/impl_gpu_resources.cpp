@@ -59,7 +59,7 @@ namespace hatsune
     {
         auto const index = info.physical_device_index;
         auto const physical_device = instance->device_internals[index].vk_handle;
-        has_as = (instance->device_properties[index].implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) != 0;
+        has_as = (instance->device_properties[index].implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) != ImplicitFeatureFlagBits::NONE;
         auto const valid_count = [](u32 count) { return count > 0 && count <= GpuResourcePool<>::MAX_RESOURCE_COUNT; };
         if (!valid_count(info.max_allowed_buffers))
             return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_BUFFER_COUNT;

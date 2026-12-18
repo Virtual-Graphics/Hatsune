@@ -68,9 +68,9 @@ static auto initialize_pipeline(ImplRasterPipeline & ret) -> daxa_Result
         tess != state.tesselation_evaluation_shader_info.has_value())
         return DAXA_RESULT_ERROR_INITIALIZATION_FAILED;
     auto const features = device->properties.implicit_features;
-    if ((mesh && !(features & DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER)) ||
-        (state.raster.line_raster_info.has_value() && !(features & DAXA_IMPLICIT_FEATURE_FLAG_LINE_RASTERIZATION)) ||
-        (state.raster.conservative_raster_info.has_value() && !(features & DAXA_IMPLICIT_FEATURE_FLAG_CONSERVATIVE_RASTERIZATION)))
+    if ((mesh && !(features & ImplicitFeatureFlagBits::MESH_SHADER)) ||
+        (state.raster.line_raster_info.has_value() && !(features & ImplicitFeatureFlagBits::LINE_RASTERIZATION)) ||
+        (state.raster.conservative_raster_info.has_value() && !(features & ImplicitFeatureFlagBits::CONSERVATIVE_RASTERIZATION)))
         return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
 
     // Bind the complete set, including null entries for stages used by a previous draw.
@@ -110,7 +110,7 @@ static auto initialize_pipeline(Pipeline & ret) -> daxa_Result
     auto * device = ret.device;
 
     // Check if ray tracing is supported
-    if ((device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE) == 0)
+    if ((device->properties.implicit_features & ImplicitFeatureFlagBits::RAY_TRACING_PIPELINE) == ImplicitFeatureFlagBits::NONE)
     {
         _DAXA_DEBUG_BREAK
         return DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING;
@@ -228,7 +228,7 @@ static auto initialize_pipeline(Pipeline & ret) -> daxa_Result
         .pStages = stages.data(),
         .groupCount = group_count,
         .pGroups = groups.data(),
-        .maxPipelineRayRecursionDepth = std::min(ret.info.max_ray_recursion_depth, ret.device->properties.ray_tracing_pipeline_properties.value.max_ray_recursion_depth),
+        .maxPipelineRayRecursionDepth = std::min(ret.info.max_ray_recursion_depth, ret.device->properties.ray_tracing_properties.value().max_ray_recursion_depth),
         .pLibraryInfo = nullptr,
         .pLibraryInterface = nullptr,
         .pDynamicState = nullptr,
@@ -307,7 +307,7 @@ static auto read_shader_group_handles(ImplRayTracingBase const * pipeline, void 
 
     auto * device = pipeline->device;
     auto const count = group_count == -1 ? static_cast<u32>(group_total - first_group) : static_cast<u32>(group_count);
-    usize const handle_size = device->properties.ray_tracing_pipeline_properties.value.shader_group_handle_size;
+    usize const handle_size = device->properties.ray_tracing_properties.value().shader_group_handle_size;
     return static_cast<daxa_Result>(device->vkGetRayTracingShaderGroupHandlesKHR(
         device->vk_device, pipeline->vk_pipeline, first_group, count, handle_size * count, out_blob));
 }

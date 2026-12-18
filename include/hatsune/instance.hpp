@@ -47,6 +47,7 @@ namespace hatsune
         [[nodiscard]] auto info() const -> InstanceInfo const &;
 
       protected:
+        friend auto create_instance(InstanceInfo const & info) -> Instance;
         template <typename T, typename H_T>
         friend struct ManagedPtr;
         static auto inc_refcnt(ImplHandle const * object) -> u64;

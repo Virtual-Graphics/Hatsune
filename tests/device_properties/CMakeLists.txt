@@ -1,0 +1,4 @@
+add_executable(hatsune_test_device_properties main.cpp)
+target_link_libraries(hatsune_test_device_properties PRIVATE hatsune::core)
+add_test(NAME device_properties COMMAND hatsune_test_device_properties)
+hatsune_gpu_tests(device_properties)

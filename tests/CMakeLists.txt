@@ -5,6 +5,7 @@ function(hatsune_gpu_tests)
 endfunction()
 
 add_subdirectory(sbt_layout)
+add_subdirectory(device_properties)
 if(TARGET hatsune::task_graph)
     add_subdirectory(task_graph_submission)
     add_subdirectory(task_graph_replay)

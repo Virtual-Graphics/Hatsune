@@ -1745,7 +1745,7 @@ namespace hatsune
                             queue_string += ", ";
                         }
                     }
-                    std::array<std::string, DAXA_QUEUE_COUNT> submit_per_queue_task_names = {};
+                    std::array<std::string, MAX_TOTAL_QUEUE_COUNT> submit_per_queue_task_names = {};
                     for (u32 d_ati = 0; d_ati < access_timeline.size(); ++d_ati)
                     {
                         AccessGroup const & d_access_group = access_timeline[d_ati];
@@ -1763,7 +1763,7 @@ namespace hatsune
                     }
 
                     std::string merged_queue_task_string = {};
-                    for (u32 q = 0; q < DAXA_QUEUE_COUNT; ++q)
+                    for (u32 q = 0; q < MAX_TOTAL_QUEUE_COUNT; ++q)
                     {
                         merged_queue_task_string += std::format("\"{}\" was accessed by tasks: \n{}", to_string(queue_index_to_queue(q)), submit_per_queue_task_names[q]);
                     }
@@ -1803,7 +1803,7 @@ namespace hatsune
         };
         auto tmp_minsh_resource_latest_access_groups = tmp_memory.allocate_trivial_span_fill(impl.resources.size(), TmpLatestAccessGroup{});
 
-        std::array<u32, DAXA_QUEUE_COUNT> current_submit_per_queue_task_count = {};
+        std::array<u32, MAX_TOTAL_QUEUE_COUNT> current_submit_per_queue_task_count = {};
 
         u32 latest_submit_index = 0u;
         u32 first_batch_after_latest_submit = 0u;
@@ -2522,13 +2522,13 @@ namespace hatsune
             u32 const submit_batch_count = submit.final_schedule_last_batch - submit.final_schedule_first_batch + 1;
 
             // Calculate batch count per queue.
-            std::array<u32, DAXA_QUEUE_COUNT> queue_batch_counts = {};
+            std::array<u32, MAX_TOTAL_QUEUE_COUNT> queue_batch_counts = {};
             for (u32 batch_i = 0; batch_i < submit_batch_count; ++batch_i)
             {
                 u32 const global_batch_i = batch_i + submit.final_schedule_first_batch;
                 auto const & tmp_batch = final_batches[global_batch_i];
 
-                for (u32 q = 0; q < DAXA_QUEUE_COUNT; ++q)
+                for (u32 q = 0; q < MAX_TOTAL_QUEUE_COUNT; ++q)
                 {
                     bool const queue_used = (tmp_batch.queue_bits & queue_index_to_queue_bit(q)) != 0;
                     if (queue_used)
@@ -2544,8 +2544,8 @@ namespace hatsune
             }
 
             // Create tmp queue batch task arrays.
-            auto tmp_queue_batch_tasks = std::array<std::span<ArenaDynamicArray8k<std::pair<ImplTask *, u32>>>, DAXA_QUEUE_COUNT>{};
-            for (u32 q = 0; q < DAXA_QUEUE_COUNT; ++q)
+            auto tmp_queue_batch_tasks = std::array<std::span<ArenaDynamicArray8k<std::pair<ImplTask *, u32>>>, MAX_TOTAL_QUEUE_COUNT>{};
+            for (u32 q = 0; q < MAX_TOTAL_QUEUE_COUNT; ++q)
             {
                 tmp_queue_batch_tasks[q] = tmp_memory.allocate_trivial_span<ArenaDynamicArray8k<std::pair<ImplTask *, u32>>>(queue_batch_counts[q]);
                 for (u32 queue_batch_i = 0; queue_batch_i < queue_batch_counts[q]; ++queue_batch_i)
@@ -2570,7 +2570,7 @@ namespace hatsune
             }
 
             // Store created queue batches in submits:
-            for (u32 q = 0; q < DAXA_QUEUE_COUNT; ++q)
+            for (u32 q = 0; q < MAX_TOTAL_QUEUE_COUNT; ++q)
             {
                 submit.queue_batches[q] = impl.task_memory.allocate_trivial_span<TasksBatch>(queue_batch_counts[q]);
 
@@ -2583,7 +2583,7 @@ namespace hatsune
             }
 
             // Create and store cmd recorder labels
-            for (u32 q = 0; q < DAXA_QUEUE_COUNT; ++q)
+            for (u32 q = 0; q < MAX_TOTAL_QUEUE_COUNT; ++q)
             {
                 if ((queue_index_to_queue_bit(q) & submit.queue_bits) == 0u)
                 {
@@ -2623,13 +2623,13 @@ namespace hatsune
         };
         struct TmpSubmitBarriers
         {
-            std::array<std::span<TmpBatchBarriers>, DAXA_QUEUE_COUNT> per_queue_batch_barriers = {};
+            std::array<std::span<TmpBatchBarriers>, MAX_TOTAL_QUEUE_COUNT> per_queue_batch_barriers = {};
         };
         auto tmp_submit_queue_batch_barriers = tmp_memory.allocate_trivial_span<TmpSubmitBarriers>(impl.submits.size());
         for (u32 submit_index = 0; submit_index < impl.submits.size(); ++submit_index)
         {
             TasksSubmit const & submit = impl.submits[submit_index];
-            for (u32 queue_index = 0; queue_index < DAXA_QUEUE_COUNT; ++queue_index)
+            for (u32 queue_index = 0; queue_index < MAX_TOTAL_QUEUE_COUNT; ++queue_index)
             {
                 std::span<TasksBatch> batches = submit.queue_batches[queue_index];
                 tmp_submit_queue_batch_barriers[submit_index].per_queue_batch_barriers[queue_index] = tmp_memory.allocate_trivial_span<TmpBatchBarriers>(batches.size());
@@ -2782,7 +2782,7 @@ namespace hatsune
         for (u32 submit_index = 0; submit_index < impl.submits.size(); ++submit_index)
         {
             TasksSubmit & submit = impl.submits[submit_index];
-            for (u32 queue_index = 0; queue_index < DAXA_QUEUE_COUNT; ++queue_index)
+            for (u32 queue_index = 0; queue_index < MAX_TOTAL_QUEUE_COUNT; ++queue_index)
             {
                 for (u32 queue_batch_i = 0; queue_batch_i < submit.queue_batches[queue_index].size(); ++queue_batch_i)
                 {
@@ -2920,10 +2920,10 @@ namespace hatsune
         // Memory and execution dependencies are handled via semaphores.
         // Only image initializations require additional pipeline barriers.
         // Image initialization is inserted in the first submit for the queue that uses the image, before all other commands.
-        auto image_initializations = tmp_memory.allocate_trivial_span<std::array<ArenaDynamicArray8k<TaskBarrier>, DAXA_QUEUE_COUNT>>(impl.submits.size());
+        auto image_initializations = tmp_memory.allocate_trivial_span<std::array<ArenaDynamicArray8k<TaskBarrier>, MAX_TOTAL_QUEUE_COUNT>>(impl.submits.size());
         for (u32 s = 0; s < impl.submits.size(); ++s)
         {
-            for (u32 q = 0; q < DAXA_QUEUE_COUNT; ++q)
+            for (u32 q = 0; q < MAX_TOTAL_QUEUE_COUNT; ++q)
             {
                 image_initializations[s][q] = ArenaDynamicArray8k<TaskBarrier>(&tmp_memory);
             }
@@ -3086,10 +3086,10 @@ namespace hatsune
             ImplTaskResource* resource = {};
             u32 resource_index = {};
         };
-        auto resource_clears = tmp_memory.allocate_trivial_span<std::array<ArenaDynamicArray8k<TmpResourceClear>, DAXA_QUEUE_COUNT>>(impl.submits.size());
+        auto resource_clears = tmp_memory.allocate_trivial_span<std::array<ArenaDynamicArray8k<TmpResourceClear>, MAX_TOTAL_QUEUE_COUNT>>(impl.submits.size());
         for (u32 s = 0; s < impl.submits.size(); ++s)
         {
-            for (u32 q = 0; q < DAXA_QUEUE_COUNT; ++q)
+            for (u32 q = 0; q < MAX_TOTAL_QUEUE_COUNT; ++q)
             {
                 resource_clears[s][q] = ArenaDynamicArray8k<TmpResourceClear>(&tmp_memory);
             }
@@ -3215,7 +3215,7 @@ namespace hatsune
             u64 signal_semaphore_count = {};
             std::array<std::pair<TimelineSemaphore, u64>, MAX_SYNC_PRIMITIVES> signal_timeline_semaphores = {};
             u64 signal_timeline_semaphore_count = {};
-            std::array<ExecutableCommandList, DAXA_QUEUE_COUNT> executable_command_lists = {};
+            std::array<ExecutableCommandList, MAX_TOTAL_QUEUE_COUNT> executable_command_lists = {};
 
             auto submit_infos = tmp_memory.allocate_trivial_span<CommandSubmitInfo>(submit.queue_indices.size());
 

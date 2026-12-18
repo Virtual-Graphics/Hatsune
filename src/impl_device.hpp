@@ -25,7 +25,7 @@ struct SubmitZombie
 static inline constexpr u64 MAX_PENDING_SUBMISSIONS_PER_QUEUE = 64;
 static inline constexpr u64 MAIN_QUEUE_INDEX = 0;
 static inline constexpr u64 FIRST_COMPUTE_QUEUE_IDX = 1;
-static inline constexpr u64 FIRST_TRANSFER_QUEUE_IDX = FIRST_COMPUTE_QUEUE_IDX + DAXA_MAX_COMPUTE_QUEUE_COUNT;
+static inline constexpr u64 FIRST_TRANSFER_QUEUE_IDX = FIRST_COMPUTE_QUEUE_IDX + MAX_COMPUTE_QUEUE_COUNT;
 
 struct daxa_ImplDevice final : public ImplHandle
 {
@@ -33,7 +33,7 @@ struct daxa_ImplDevice final : public ImplHandle
     daxa_Instance instance = {};
     DeviceInfo info = {};
     VkPhysicalDevice vk_physical_device = {};
-    daxa_DeviceProperties properties = {};
+    DeviceProperties properties = {};
     PhysicalDeviceFeaturesStruct physical_device_features = {};
     VkDevice vk_device = {};
     VmaAllocator vma_allocator = {};
@@ -158,7 +158,7 @@ struct daxa_ImplDevice final : public ImplHandle
         void cleanup(VkDevice device);
         auto get_oldest_pending_submit(VkDevice vk_device, std::optional<u64> & out) -> daxa_Result;
     };
-    std::array<ImplQueue, DAXA_MAX_COMPUTE_QUEUE_COUNT + DAXA_MAX_TRANSFER_QUEUE_COUNT + 1> queues = {
+    std::array<ImplQueue, MAX_COMPUTE_QUEUE_COUNT + MAX_TRANSFER_QUEUE_COUNT + 1> queues = {
         ImplQueue{.type = DAXA_QUEUE_TYPE_MAIN, .queue_index = 0},
         ImplQueue{.type = DAXA_QUEUE_TYPE_COMPUTE, .queue_index = 0},
         ImplQueue{.type = DAXA_QUEUE_TYPE_COMPUTE, .queue_index = 1},
@@ -217,6 +217,6 @@ struct daxa_ImplDevice final : public ImplHandle
     auto create_as_from_block(MemoryBlockBlasInfo const & info, BlasId & id) -> daxa_Result;
     auto create_as_from_block(MemoryBlockTlasInfo const & info, TlasId & id) -> daxa_Result;
 
-    static auto create_2(daxa_Instance instance, daxa_DeviceInfo2 const & info, struct ImplPhysicalDevice const & physical_device, daxa_DeviceProperties const & properties, daxa_Device device) -> daxa_Result;
+    static auto initialize(daxa_Instance instance, DeviceInfo const & info, struct ImplPhysicalDevice const & physical_device, DeviceProperties const & properties, daxa_Device device) -> daxa_Result;
     static void zero_ref_callback(ImplHandle const * handle);
 };

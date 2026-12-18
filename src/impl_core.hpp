@@ -102,8 +102,6 @@ inline auto make_subresource_layers(daxa_ImageArraySlice const & slice, VkImageA
 
 auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_info, VkSurfaceKHR * out_surface) -> daxa_Result;
 
-auto construct_daxa_physical_device_properties(VkPhysicalDevice physical_device) -> daxa_DeviceProperties;
-
 void daxa_as_build_info_to_vk(
     daxa_Device device,
     daxa_TlasBuildInfo const * tlas_infos,
@@ -132,7 +130,7 @@ namespace hatsune
 #define dec_child_refcnt(CB, IS) impl_dec_child_refcnt(CB, IS, __FUNCTION__)
 
         auto inc_refcnt() const -> u64;
-        auto dec_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_Instance instance) const -> u64;
+        auto dec_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_ImplInstance const * instance) const -> u64;
         auto get_refcnt() const -> u64;
         auto impl_inc_child_refcnt(char const * callsite) const -> u64;
         auto impl_dec_child_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_Instance instance, char const * callsite) const -> u64;

@@ -65,12 +65,12 @@ namespace
                                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                     VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                                     VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        if (self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE)
+        if (self->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE)
         {
             result |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
                       VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR;
         }
-        if (self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE)
+        if (self->properties.implicit_features & ImplicitFeatureFlagBits::RAY_TRACING_PIPELINE)
         {
             result |= VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
         }
@@ -487,7 +487,7 @@ auto create_acceleration_structure_helper(
     };
     // --- Begin Parameter Validation ---
 
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) == 0)
+    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
     {
         result = DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING;
         destroy_owned_external_buffer();
@@ -795,20 +795,6 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
     return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_default_device_score(daxa_DeviceProperties const * c_properties) -> i32
-{
-    DeviceProperties const * properties = r_cast<DeviceProperties const *>(c_properties);
-    i32 score = 0;
-    switch (properties->device_type)
-    {
-    case hatsune::DeviceType::DISCRETE_GPU: score += 10000; break;
-    case hatsune::DeviceType::VIRTUAL_GPU: score += 1000; break;
-    case hatsune::DeviceType::INTEGRATED_GPU: score += 100; break;
-    default: break;
-    }
-    return score;
-}
-
 auto daxa_dvc_buffer_memory_requirements(daxa_Device self, daxa_BufferInfo const * info) -> VkMemoryRequirements
 {
     VkBufferCreateInfo const vk_buffer_create_info{
@@ -859,7 +845,7 @@ auto daxa_dvc_get_tlas_build_sizes(
     daxa_AccelerationStructureBuildSizesInfo * out)
     -> daxa_Result
 {
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) == 0)
+    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING);
     }
@@ -902,7 +888,7 @@ auto daxa_dvc_get_blas_build_sizes(
     daxa_AccelerationStructureBuildSizesInfo * out)
     -> daxa_Result
 {
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) == 0)
+    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING);
     }
@@ -1359,21 +1345,6 @@ auto daxa_dvc_buffer_device_address_to_buffer(daxa_Device self, daxa_DeviceAddre
     return DAXA_RESULT_ERROR_ADDRESS_BELONGS_TO_NO_BUFFER;
 }
 
-auto daxa_dvc_info(daxa_Device self) -> daxa_DeviceInfo2 const *
-{
-    return r_cast<daxa_DeviceInfo2 const *>(&self->info);
-}
-
-auto daxa_dvc_get_vk_device(daxa_Device self) -> VkDevice
-{
-    return self->vk_device;
-}
-
-auto daxa_dvc_get_vk_physical_device(daxa_Device self) -> VkPhysicalDevice
-{
-    return self->vk_physical_device;
-}
-
 auto daxa_dvc_get_vk_queue(daxa_Device self, daxa_Queue queue, VkQueue * vk_queue, uint32_t * vk_queue_type_index) -> daxa_Result
 {
     if (!self->valid_queue(queue))
@@ -1466,7 +1437,7 @@ auto queue_to_queue_index(daxa_Queue queue) -> u32
     u32 offsets[3] = {
         0,
         1,
-        1 + DAXA_MAX_COMPUTE_QUEUE_COUNT,
+        1 + MAX_COMPUTE_QUEUE_COUNT,
     };
     return offsets[static_cast<u32>(queue.type)] + queue.index;
 }
@@ -1684,7 +1655,7 @@ auto daxa_dvc_present_frame(daxa_Device self, daxa_PresentInfo const * info) -> 
         .swapchainCount = 1,
         .pPresentIds = &present_id,
     };
-    bool const use_present_id = (self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_PRESENT_WAIT) != 0;
+    bool const use_present_id = (self->properties.implicit_features & ImplicitFeatureFlagBits::PRESENT_WAIT) != ImplicitFeatureFlagBits::NONE;
 
     VkPresentInfoKHR const present_info{
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
@@ -2004,28 +1975,11 @@ auto daxa_dvc_choose_swapchain_surface_format(
     return DAXA_RESULT_NO_SUITABLE_FORMAT_FOUND;
 }
 
-auto daxa_dvc_properties(daxa_Device device) -> daxa_DeviceProperties const *
-{
-    return &device->properties;
-}
-
-auto daxa_dvc_inc_refcnt(daxa_Device self) -> u64
-{
-    return self->inc_refcnt();
-}
-
-auto daxa_dvc_dec_refcnt(daxa_Device self) -> u64
-{
-    return self->dec_refcnt(
-        &daxa_ImplDevice::zero_ref_callback,
-        self->instance);
-}
-
 // --- End API Functions ---
 
 // --- Begin Internal Functions ---
 
-auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & info, ImplPhysicalDevice const & physical_device, daxa_DeviceProperties const & properties, daxa_Device out_device) -> daxa_Result
+auto daxa_ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, ImplPhysicalDevice const & physical_device, DeviceProperties const & properties, daxa_Device out_device) -> daxa_Result
 {
     DAXA_PROFILE_SCOPE(__FUNCTION__);
     using namespace hatsune;
@@ -2036,7 +1990,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
     self->vk_physical_device = physical_device.vk_handle;
     self->properties = properties;
     self->instance = instance;
-    self->info = std::bit_cast<DeviceInfo>(info);
+    self->info = info;
 
     DescriptorHeapLayout heap_layout = {};
     result = heap_layout.plan(instance, self->info);
@@ -2045,7 +1999,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
     // Queue Selection and Verification
     u32 vk_queue_request_count = {};
     std::array<VkDeviceQueueCreateInfo, 3> queues_ci = {};
-    std::array<f32, std::max(DAXA_MAX_COMPUTE_QUEUE_COUNT, DAXA_MAX_TRANSFER_QUEUE_COUNT)> queue_priorities = {0.0f, 0.0f, 0.0f, 0.0f};
+    std::array<f32, std::max(MAX_COMPUTE_QUEUE_COUNT, MAX_TRANSFER_QUEUE_COUNT)> queue_priorities = {0.0f, 0.0f, 0.0f, 0.0f};
     struct QueueRequest
     {
         u32 vk_family_index;
@@ -2078,7 +2032,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
             if (self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].vk_index == ~0u && !supports_graphics && supports_compute && supports_transfer)
             {
                 self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].vk_index = i;
-                self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].queue_count = std::min(queue_props[i].queueCount, DAXA_MAX_COMPUTE_QUEUE_COUNT);
+                self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].queue_count = std::min(queue_props[i].queueCount, MAX_COMPUTE_QUEUE_COUNT);
                 self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].vk_queue_type_index = i;
                 self->valid_vk_queue_families[self->valid_vk_queue_type_count++] = i;
                 vk_queue_requests[vk_queue_request_count++] = QueueRequest{i, self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].queue_count};
@@ -2086,7 +2040,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
             if (self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].vk_index == ~0u && !supports_graphics && !supports_compute && supports_transfer)
             {
                 self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].vk_index = i;
-                self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].queue_count = std::min(queue_props[i].queueCount, DAXA_MAX_TRANSFER_QUEUE_COUNT);
+                self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].queue_count = std::min(queue_props[i].queueCount, MAX_TRANSFER_QUEUE_COUNT);
                 self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].vk_queue_type_index = i;
                 self->valid_vk_queue_families[self->valid_vk_queue_type_count++] = i;
                 vk_queue_requests[vk_queue_request_count++] = QueueRequest{i, self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].queue_count};
@@ -2182,12 +2136,12 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
         load(self->vkCmdSetTessellationDomainOriginEXT, "vkCmdSetTessellationDomainOriginEXT");
         load(self->vkCmdSetPolygonModeEXT, "vkCmdSetPolygonModeEXT");
         load(self->vkCmdSetDepthClampEnableEXT, "vkCmdSetDepthClampEnableEXT");
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_CONSERVATIVE_RASTERIZATION)
+        if (properties.implicit_features & ImplicitFeatureFlagBits::CONSERVATIVE_RASTERIZATION)
         {
             load(self->vkCmdSetConservativeRasterizationModeEXT, "vkCmdSetConservativeRasterizationModeEXT");
             load(self->vkCmdSetExtraPrimitiveOverestimationSizeEXT, "vkCmdSetExtraPrimitiveOverestimationSizeEXT");
         }
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_LINE_RASTERIZATION)
+        if (properties.implicit_features & ImplicitFeatureFlagBits::LINE_RASTERIZATION)
         {
             load(self->vkCmdSetLineRasterizationModeEXT, "vkCmdSetLineRasterizationModeEXT");
             load(self->vkCmdSetLineStippleEnableEXT, "vkCmdSetLineStippleEnableEXT");
@@ -2209,12 +2163,12 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
             self->vkCmdEndDebugUtilsLabelEXT = r_cast<PFN_vkCmdEndDebugUtilsLabelEXT>(vkGetDeviceProcAddr(self->vk_device, "vkCmdEndDebugUtilsLabelEXT"));
         }
 
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_PRESENT_WAIT)
+        if (properties.implicit_features & ImplicitFeatureFlagBits::PRESENT_WAIT)
         {
             self->vkWaitForPresentKHR = r_cast<PFN_vkWaitForPresentKHR>(vkGetDeviceProcAddr(self->vk_device, "vkWaitForPresentKHR"));
         }
 
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_CALIBRATED_TIMESTAMPS)
+        if (properties.implicit_features & ImplicitFeatureFlagBits::CALIBRATED_TIMESTAMPS)
         {
             // KHR and EXT versions share the same signature, prefer KHR when available.
             bool const khr = physical_device.extensions.extensions_present[PhysicalDeviceExtensionsStruct::physical_device_calibrated_timestamps_khr];
@@ -2243,18 +2197,18 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
             }
             if (self->vkGetCalibratedTimestampsKHR == nullptr)
             {
-                self->properties.implicit_features = static_cast<daxa_ImplicitFeatureFlags>(self->properties.implicit_features & ~DAXA_IMPLICIT_FEATURE_FLAG_CALIBRATED_TIMESTAMPS);
+                self->properties.implicit_features &= ~ImplicitFeatureFlagBits::CALIBRATED_TIMESTAMPS;
             }
         }
 
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER)
+        if (properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
         {
             self->vkCmdDrawMeshTasksEXT = r_cast<PFN_vkCmdDrawMeshTasksEXT>(vkGetDeviceProcAddr(self->vk_device, "vkCmdDrawMeshTasksEXT"));
             self->vkCmdDrawMeshTasksIndirectEXT = r_cast<PFN_vkCmdDrawMeshTasksIndirectEXT>(vkGetDeviceProcAddr(self->vk_device, "vkCmdDrawMeshTasksIndirectEXT"));
             self->vkCmdDrawMeshTasksIndirectCountEXT = r_cast<PFN_vkCmdDrawMeshTasksIndirectCountEXT>(vkGetDeviceProcAddr(self->vk_device, "vkCmdDrawMeshTasksIndirectCountEXT"));
         }
 
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE)
+        if (properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE)
         {
             self->vkGetAccelerationStructureBuildSizesKHR = r_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(vkGetDeviceProcAddr(self->vk_device, "vkGetAccelerationStructureBuildSizesKHR"));
             self->vkCreateAccelerationStructureKHR = r_cast<PFN_vkCreateAccelerationStructureKHR>(vkGetDeviceProcAddr(self->vk_device, "vkCreateAccelerationStructureKHR"));
@@ -2264,7 +2218,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
             self->vkGetAccelerationStructureDeviceAddressKHR = r_cast<PFN_vkGetAccelerationStructureDeviceAddressKHR>(vkGetDeviceProcAddr(self->vk_device, "vkGetAccelerationStructureDeviceAddressKHR"));
         }
 
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE)
+        if (properties.implicit_features & ImplicitFeatureFlagBits::RAY_TRACING_PIPELINE)
         {
             self->vkCreateRayTracingPipelinesKHR = r_cast<PFN_vkCreateRayTracingPipelinesKHR>(vkGetDeviceProcAddr(self->vk_device, "vkCreateRayTracingPipelinesKHR"));
             self->vkCmdTraceRaysKHR = r_cast<PFN_vkCmdTraceRaysKHR>(vkGetDeviceProcAddr(self->vk_device, "vkCmdTraceRaysKHR"));
@@ -2272,7 +2226,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
             self->vkGetRayTracingShaderGroupHandlesKHR = r_cast<PFN_vkGetRayTracingShaderGroupHandlesKHR>(vkGetDeviceProcAddr(self->vk_device, "vkGetRayTracingShaderGroupHandlesKHR"));
         }
 
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_HOST_IMAGE_COPY)
+        if (properties.implicit_features & ImplicitFeatureFlagBits::HOST_IMAGE_COPY)
         {
             self->vkTransitionImageLayoutEXT = r_cast<PFN_vkTransitionImageLayoutEXT>(vkGetDeviceProcAddr(self->vk_device, "vkTransitionImageLayoutEXT"));
             self->vkCopyMemoryToImageEXT = r_cast<PFN_vkCopyMemoryToImageEXT>(vkGetDeviceProcAddr(self->vk_device, "vkCopyMemoryToImageEXT"));
@@ -2737,7 +2691,7 @@ auto daxa_ImplDevice::get_queue(daxa_Queue queue) -> daxa_ImplDevice::ImplQueue 
     u32 offsets[3] = {
         0,
         1,
-        1 + DAXA_MAX_COMPUTE_QUEUE_COUNT,
+        1 + MAX_COMPUTE_QUEUE_COUNT,
     };
     return this->queues[offsets[queue.type] + queue.index];
 }
@@ -3103,7 +3057,7 @@ void daxa_ImplDevice::zombify_blas(BlasId id)
 
 auto daxa_dvc_copy_memory_to_image(daxa_Device self, daxa_MemoryToImageCopyInfo const * info) -> daxa_Result
 {
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_HOST_IMAGE_COPY) == 0)
+    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::HOST_IMAGE_COPY) == ImplicitFeatureFlagBits::NONE)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT);
     }
@@ -3139,7 +3093,7 @@ auto daxa_dvc_copy_memory_to_image(daxa_Device self, daxa_MemoryToImageCopyInfo 
 
 auto daxa_dvc_copy_image_to_memory(daxa_Device self, daxa_ImageToMemoryCopyInfo const * info) -> daxa_Result
 {
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_HOST_IMAGE_COPY) == 0)
+    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::HOST_IMAGE_COPY) == ImplicitFeatureFlagBits::NONE)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT);
     }
@@ -3175,7 +3129,7 @@ auto daxa_dvc_copy_image_to_memory(daxa_Device self, daxa_ImageToMemoryCopyInfo 
 
 auto daxa_dvc_image_layout_operation(daxa_Device self, daxa_HostImageLayoutOperationInfo const * info) -> daxa_Result
 {
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_HOST_IMAGE_COPY) == 0)
+    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::HOST_IMAGE_COPY) == ImplicitFeatureFlagBits::NONE)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT);
     }

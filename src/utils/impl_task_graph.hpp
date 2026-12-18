@@ -27,7 +27,7 @@ namespace hatsune
         u32 offsets[3] = {
             0,
             1,
-            1 + DAXA_MAX_COMPUTE_QUEUE_COUNT,
+            1 + MAX_COMPUTE_QUEUE_COUNT,
         };
         return offsets[static_cast<u32>(queue.type)] + queue.index;
     }
@@ -252,9 +252,9 @@ namespace hatsune
         u32 final_schedule_first_batch = {};
         u32 final_schedule_last_batch = {};
         u32 queue_bits = {};
-        std::array<u32, DAXA_QUEUE_COUNT> queue_batch_counts = {};
-        std::array<std::span<TasksBatch>, DAXA_QUEUE_COUNT> queue_batches = {};
-        std::array<std::string_view, DAXA_QUEUE_COUNT> queue_batch_cmd_recorder_labels = {};
+        std::array<u32, MAX_TOTAL_QUEUE_COUNT> queue_batch_counts = {};
+        std::array<std::span<TasksBatch>, MAX_TOTAL_QUEUE_COUNT> queue_batches = {};
+        std::array<std::string_view, MAX_TOTAL_QUEUE_COUNT> queue_batch_cmd_recorder_labels = {};
         std::span<u32> queue_indices = {};
     };
 

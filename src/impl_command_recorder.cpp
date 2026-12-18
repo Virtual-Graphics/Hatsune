@@ -385,7 +385,7 @@ auto daxa_cmd_build_acceleration_structures(daxa_CommandRecorder self, daxa_Buil
     daxa_Result result = DAXA_RESULT_SUCCESS;
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
-    if ((self->device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) == 0)
+    if ((self->device->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
     {
         result = DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING;
     }
@@ -699,7 +699,7 @@ static auto record_pipeline(daxa_CommandRecorder self, ImplRasterPipeline const 
     auto const & state = pipeline->info;
     auto const & raster = state.raster;
     auto const features = d.properties.implicit_features;
-    u32 const count = (features & DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER) ? 6 : 4;
+    u32 const count = (features & ImplicitFeatureFlagBits::MESH_SHADER) ? 6 : 4;
     d.vkCmdBindShadersEXT(cmd, count, ImplRasterPipeline::stages.data(), pipeline->shader_objects.data());
     if (state.vertex_shader_info.has_value())
     {
@@ -722,13 +722,13 @@ static auto record_pipeline(daxa_CommandRecorder self, ImplRasterPipeline const 
     vkCmdSetLineWidth(cmd, raster.line_width);
     d.vkCmdSetPolygonModeEXT(cmd, static_cast<VkPolygonMode>(raster.polygon_mode));
     d.vkCmdSetDepthClampEnableEXT(cmd, raster.depth_clamp_enable);
-    if (features & DAXA_IMPLICIT_FEATURE_FLAG_CONSERVATIVE_RASTERIZATION)
+    if (features & ImplicitFeatureFlagBits::CONSERVATIVE_RASTERIZATION)
     {
         auto const conservative = raster.conservative_raster_info.value_or(ConservativeRasterInfo{});
         d.vkCmdSetConservativeRasterizationModeEXT(cmd, static_cast<VkConservativeRasterizationModeEXT>(conservative.mode));
         d.vkCmdSetExtraPrimitiveOverestimationSizeEXT(cmd, conservative.size);
     }
-    if (features & DAXA_IMPLICIT_FEATURE_FLAG_LINE_RASTERIZATION)
+    if (features & ImplicitFeatureFlagBits::LINE_RASTERIZATION)
     {
         auto const line = raster.line_raster_info.value_or(LineRasterInfo{});
         d.vkCmdSetLineRasterizationModeEXT(cmd, static_cast<VkLineRasterizationMode>(line.mode));
@@ -832,7 +832,7 @@ namespace hatsune::detail
 
     auto record_trace_rays(daxa_CommandRecorder self, TraceRaysIndirectInfo const & info) -> daxa_Result
     {
-        if (!(self->device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_TRACE_RAYS_INDIRECT))
+        if (!(self->device->properties.implicit_features & ImplicitFeatureFlagBits::TRACE_RAYS_INDIRECT))
             return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
         return record_trace(self, info);
     }
@@ -1114,7 +1114,7 @@ auto daxa_cmd_draw_indirect_count(daxa_CommandRecorder self, daxa_DrawIndirectCo
 
 void daxa_cmd_draw_mesh_tasks(daxa_CommandRecorder self, daxa_DrawMeshTasksInfo const * info)
 {
-    if (self->device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER)
+    if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
     {
         self->device->vkCmdDrawMeshTasksEXT(self->command_arena->vk_command_buffer, info->x, info->y, info->z);
     }
@@ -1124,7 +1124,7 @@ auto daxa_cmd_draw_mesh_tasks_indirect(daxa_CommandRecorder self, daxa_DrawMeshT
 {
     DAXA_CHECK_UNCOMPLETED(self)
     DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer)
-    if (self->device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER)
+    if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
     {
         self->device->vkCmdDrawMeshTasksIndirectEXT(
             self->command_arena->vk_command_buffer,
@@ -1142,7 +1142,7 @@ auto daxa_cmd_draw_mesh_tasks_indirect_count(
 {
     DAXA_CHECK_UNCOMPLETED(self)
     DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer, info->count_buffer)
-    if (self->device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER)
+    if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
     {
         self->device->vkCmdDrawMeshTasksIndirectCountEXT(
             self->command_arena->vk_command_buffer,

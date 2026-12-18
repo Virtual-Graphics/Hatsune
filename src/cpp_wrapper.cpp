@@ -57,7 +57,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(ImageCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ImageInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ImageToMemoryCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ImageViewInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(InstanceInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockBufferInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockImageInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockInfo);
@@ -245,27 +244,6 @@ namespace hatsune
 {
     /// --- Begin Instance ---
 
-    auto create_instance(InstanceInfo const & info) -> Instance
-    {
-        Instance ret = {};
-        check_result(daxa_create_instance(
-                         r_cast<daxa_InstanceInfo const *>(&info),
-                         r_cast<daxa_Instance *>(&ret)),
-                     "failed to create instance");
-        return ret;
-    }
-
-    auto Instance::create_device(DeviceInfo const & info) -> Device
-    {
-        Device ret = {};
-        check_result(daxa_instance_create_device_2(
-                         r_cast<daxa_Instance>(this->object),
-                         r_cast<daxa_DeviceInfo2 const *>(&info),
-                         r_cast<daxa_Device *>(&ret)),
-                     "failed to create device");
-        return ret;
-    }
-
     auto Instance::choose_device(ImplicitFeatureFlags required, DeviceInfo const & base) const -> DeviceInfo
     {
         auto selected = try_choose_device(required, base);
@@ -274,27 +252,6 @@ namespace hatsune
             check_result(DAXA_RESULT_ERROR_NO_SUITABLE_DEVICE_FOUND, "No Vulkan 1.4 device satisfies the required features and limits");
         }
         return *selected;
-    }
-
-    auto Instance::list_devices_properties() const -> std::span<DeviceProperties const>
-    {
-        static_assert(sizeof(DeviceProperties) == sizeof(daxa_DeviceProperties));
-        return {r_cast<DeviceProperties const *>(object->device_properties.data()), object->device_properties.size()};
-    }
-
-    auto Instance::info() const -> InstanceInfo const &
-    {
-        return object->info;
-    }
-
-    auto Instance::inc_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_instance_inc_refcnt(rc_cast<daxa_Instance>(object));
-    }
-
-    auto Instance::dec_refcnt(ImplHandle const * object) -> u64
-    {
-        return daxa_instance_dec_refcnt(rc_cast<daxa_Instance>(object));
     }
 
     /// --- End Instance ---
@@ -614,7 +571,7 @@ namespace hatsune
 
     auto Device::info() const -> DeviceInfo const &
     {
-        return *r_cast<DeviceInfo const *>(daxa_dvc_info(rc_cast<daxa_Device>(this->object)));
+        return object->info;
     }
 
     void Device::wait_idle()
@@ -725,7 +682,7 @@ namespace hatsune
 
     auto Device::properties() const -> DeviceProperties const &
     {
-        return *r_cast<DeviceProperties const *>(daxa_dvc_properties(rc_cast<daxa_Device>(object)));
+        return object->properties;
     }
 
     auto Device::get_supported_present_modes(NativeWindowInfo native_window_info) const -> std::vector<PresentMode>
@@ -803,12 +760,12 @@ namespace hatsune
 
     auto Device::inc_refcnt(ImplHandle const * object) -> u64
     {
-        return daxa_dvc_inc_refcnt(rc_cast<daxa_Device>(object));
+        return object->inc_refcnt();
     }
 
     auto Device::dec_refcnt(ImplHandle const * object) -> u64
     {
-        return daxa_dvc_dec_refcnt(rc_cast<daxa_Device>(object));
+        return object->dec_refcnt(&daxa_ImplDevice::zero_ref_callback, static_cast<daxa_ImplDevice const *>(object)->instance);
     }
 
     /// --- End Device ---
@@ -1080,7 +1037,7 @@ namespace hatsune
     auto RayTracingPipeline::create_default_sbt() const -> SbtPair
     {
         auto * device = object->device;
-        auto const & props = device->properties.ray_tracing_pipeline_properties.value;
+        auto const & props = device->properties.ray_tracing_properties.value();
         auto const handle_size = props.shader_group_handle_size;
         auto const alignment = std::max(props.shader_group_handle_alignment, props.shader_group_base_alignment);
         auto layout = detail::make_sbt_layout(object->info, handle_size, props.shader_group_handle_alignment, props.shader_group_base_alignment);

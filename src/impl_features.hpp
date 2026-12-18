@@ -30,8 +30,7 @@
 //   - hatsune uses these arrays to process features in create_feature_flags, create_problem_flags and fill_create_features
 //   - orient yourself on other features.
 //   - please encompass as many feature booleans into one hatsune feature!
-//   - now you will also have to to daxa_MissingRequiredVkFeature, daxa_DeviceImplicitFeatureFlagBits or daxa_DeviceExplicitFeatureFlagBits.
-//   - please add it to the c and c++ code.
+//   - declare the capability once in hatsune/device.hpp.
 //
 // 5. When adding new functions using a new hatsune feature make sure to check if the feature flag is set.
 //   - also consider adding a new daxa_Result code
@@ -155,11 +154,11 @@ namespace hatsune
         void initialize(PhysicalDeviceExtensionsStruct const & extensions);
     };
 
-    auto create_feature_flags(PhysicalDeviceFeaturesStruct const & physical_device_features) -> std::pair<daxa_ImplicitFeatureFlags, daxa_ExplicitFeatureFlags>;
+    auto create_feature_flags(PhysicalDeviceFeaturesStruct const & physical_device_features) -> std::pair<ImplicitFeatureFlags, ExplicitFeatureFlags>;
 
-    auto create_problem_flags(PhysicalDeviceFeaturesStruct const & physical_device_features) -> daxa_MissingRequiredVkFeature;
+    auto create_problem_flags(PhysicalDeviceFeaturesStruct const & physical_device_features) -> MissingRequiredVkFeature;
 
-    void fill_create_features(PhysicalDeviceFeaturesStruct & device_create_features, daxa_ImplicitFeatureFlags feature, daxa_ExplicitFeatureFlags explicit_features);
+    void fill_create_features(PhysicalDeviceFeaturesStruct & device_create_features, ImplicitFeatureFlags feature, ExplicitFeatureFlags explicit_features);
 
     struct DevicePropertiesStruct
     {
@@ -171,8 +170,8 @@ namespace hatsune
         VkPhysicalDeviceSubgroupSizeControlProperties physical_device_subgroup_size_control_properties = {};
         VkPhysicalDeviceProperties2 physical_device_properties_2 = {};
 
-        void initialize(daxa_DeviceImplicitFeatureFlagBits implicit_features);
+        void initialize(ImplicitFeatureFlags implicit_features);
     };
 
-    void fill_daxa_device_properties(PhysicalDeviceExtensionsStruct const & extensions, PhysicalDeviceFeaturesStruct const & features, VkPhysicalDevice physical_device, daxa_DeviceProperties * out);
+    auto query_device_properties(PhysicalDeviceFeaturesStruct const & features, VkPhysicalDevice physical_device) -> DeviceProperties;
 } // namespace hatsune

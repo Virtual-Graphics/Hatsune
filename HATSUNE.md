@@ -39,6 +39,7 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 - 已删除 Task Head 宏、共享 `.inl` 和附件参数打包器。图只负责声明依赖、解析资源和安排同步，Slang 生成的参数类型决定字段布局。
 - `Task` 通过 `.reads(TaskStages::HOST, buffer)` 等显式指定阶段，未选队列时使用图的 `default_queue`。回调按 C++ 对象生命周期管理，支持只移动捕获。[图回放测试](tests/task_graph_replay)覆盖重复执行、外部图像替换、逐 mip 视图和捕获释放。
 - 计算、光栅、光追与光追库直接读取原生 C++ 管线描述，光追阶段和组使用 `std::span`。管线保留元数据，不保留外部 SPIR-V 指针。录制器在绑定时保存管线类型、Push Data 范围和 SBT 来源，不再借用管线指针做后续校验。
+- 实例和设备创建、特性筛选、属性查询统一使用 C++ 描述。Vulkan 属性逐字段转换，扩展属性使用 `std::optional`，不再假设两边内存布局相同。[设备测试](tests/device_properties)检查特性标志、可选属性、队列数和设备选择结果。
 
 ### 后续工作
 

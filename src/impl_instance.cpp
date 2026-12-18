@@ -9,16 +9,8 @@
 #include <algorithm>
 #include <vector>
 
-// --- Begin API Functions ---
-
-auto daxa_create_instance(daxa_InstanceInfo const * info, daxa_Instance * out_instance) -> daxa_Result
+static auto initialize_instance(daxa_ImplInstance & ret) -> daxa_Result
 {
-    auto ret = daxa_ImplInstance{};
-    ret.info = *reinterpret_cast<InstanceInfo const *>(info);
-    ret.engine_name = {ret.info.engine_name.data(), ret.info.engine_name.size()};
-    ret.info.engine_name = ret.engine_name;
-    ret.app_name = {ret.info.app_name.data(), ret.info.app_name.size()};
-    ret.info.app_name = ret.app_name;
     std::vector<char const *> explicit_extensions{};
     if ((ret.info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
     {
@@ -89,9 +81,9 @@ auto daxa_create_instance(daxa_InstanceInfo const * info, daxa_Instance * out_in
     VkApplicationInfo const app_info = {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pNext = nullptr,
-        .pApplicationName = ret.app_name.c_str(),
+        .pApplicationName = ret.info.app_name.c_str(),
         .applicationVersion = 0,
-        .pEngineName = ret.engine_name.c_str(),
+        .pEngineName = ret.info.engine_name.c_str(),
         .engineVersion = 1,
         .apiVersion = VK_API_VERSION_1_4,
     };
@@ -118,10 +110,20 @@ auto daxa_create_instance(daxa_InstanceInfo const * info, daxa_Instance * out_in
     }
     _DAXA_RETURN_IF_ERROR(result, result);
 
-    ret.ref_count = 1;
-    *out_instance = new daxa_ImplInstance{};
-    **out_instance = std::move(ret);
     return DAXA_RESULT_SUCCESS;
+}
+
+namespace hatsune
+{
+    auto create_instance(InstanceInfo const & info) -> Instance
+    {
+        auto storage = std::make_unique<daxa_ImplInstance>();
+        storage->info = info;
+        check_result(initialize_instance(*storage), "failed to create instance");
+        Instance instance;
+        instance.object = storage.release();
+        return instance;
+    }
 }
 
 auto daxa_ImplInstance::initialize_physical_devices() -> daxa_Result
@@ -154,7 +156,7 @@ auto daxa_ImplInstance::initialize_physical_devices() -> daxa_Result
         vkGetPhysicalDeviceFeatures2(internals.vk_handle, &internals.features.physical_device_features_2);
 
         // Init properties:
-        fill_daxa_device_properties(internals.extensions, internals.features, internals.vk_handle, &properties);
+        properties = query_device_properties(internals.features, internals.vk_handle);
     }
 
     return DAXA_RESULT_SUCCESS;
@@ -181,76 +183,48 @@ auto hatsune::Instance::try_choose_device(ImplicitFeatureFlags required, DeviceI
     return std::nullopt;
 }
 
-auto daxa_instance_create_device_2(daxa_Instance self, daxa_DeviceInfo2 const * info, daxa_Device * out_device) -> daxa_Result
+auto Instance::create_device(DeviceInfo const & info) -> Device
 {
-    daxa_Result result = {};
-    *out_device = new daxa_ImplDevice{};
-    defer
-    {
-        if (result != DAXA_RESULT_SUCCESS)
-        {
-            delete *out_device;
-        }
-    };
+    auto const index = info.physical_device_index;
+    if (index >= object->device_properties.size())
+        check_result(DAXA_RESULT_ERROR_INVALID_DEVICE_INDEX, "invalid physical device index");
+    auto const & properties = object->device_properties[index];
+    if (properties.missing_required_feature != MissingRequiredVkFeature::NONE)
+        check_result(DAXA_RESULT_ERROR_DEVICE_NOT_SUPPORTED, "missing required device feature");
+    if ((info.explicit_features & properties.explicit_features) != info.explicit_features)
+        check_result(DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT, "unsupported explicit device feature");
 
-    auto device_i = info->physical_device_index;
-
-    if (device_i >= self->device_properties.size())
-    {
-        result = DAXA_RESULT_ERROR_INVALID_DEVICE_INDEX;
-    }
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    if (self->device_properties[device_i].missing_required_feature != DAXA_MISSING_REQUIRED_VK_FEATURE_NONE)
-    {
-        result = DAXA_RESULT_ERROR_DEVICE_NOT_SUPPORTED;
-    }
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    if ((info->explicit_features & self->device_properties[device_i].explicit_features) != info->explicit_features)
-    {
-        result = DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
-    }
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    result = daxa_ImplDevice::create_2(
-        self,
-        *info,
-        self->device_internals[device_i],
-        self->device_properties[device_i],
-        *out_device);
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    self->inc_child_refcnt();
-    return result;
+    auto storage = std::make_unique<daxa_ImplDevice>();
+    check_result(daxa_ImplDevice::initialize(object, info, object->device_internals[index], properties, storage.get()), "failed to create device");
+    object->inc_child_refcnt();
+    Device device;
+    device.object = storage.release();
+    return device;
 }
 
-auto daxa_instance_inc_refcnt(daxa_Instance self) -> u64
+auto Instance::list_devices_properties() const -> std::span<DeviceProperties const>
 {
-    return self->inc_refcnt();
+    return object->device_properties;
 }
 
-auto daxa_instance_dec_refcnt(daxa_Instance self) -> u64
+auto Instance::info() const -> InstanceInfo const &
 {
-    return self->dec_refcnt(
-        &daxa_ImplInstance::zero_ref_callback,
-        self);
+    return object->info;
 }
 
-auto daxa_instance_get_vk_instance(daxa_Instance self) -> VkInstance
+auto Instance::inc_refcnt(ImplHandle const * handle) -> u64
 {
-    return self->vk_instance;
+    return handle->inc_refcnt();
 }
 
-// --- End API Functions ---
-
-// --- Begin Internals ---
+auto Instance::dec_refcnt(ImplHandle const * handle) -> u64
+{
+    return handle->dec_refcnt(&daxa_ImplInstance::zero_ref_callback, static_cast<daxa_ImplInstance const *>(handle));
+}
 
 void daxa_ImplInstance::zero_ref_callback(ImplHandle const * handle)
 {
-    daxa_Instance self = rc_cast<daxa_Instance>(handle);
+    auto const * self = static_cast<daxa_ImplInstance const *>(handle);
     vkDestroyInstance(self->vk_instance, nullptr);
     delete self;
 }
-
-// --- End Internals ---
