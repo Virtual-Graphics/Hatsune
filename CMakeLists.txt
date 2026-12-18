@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(Hatsune VERSION 0.1.0 LANGUAGES CXX)
 
-option(HATSUNE_BUILD_TESTS "Build headless tests" ${PROJECT_IS_TOP_LEVEL})
+option(HATSUNE_BUILD_TESTS "Build tests (window-system tests skip when unavailable)" ${PROJECT_IS_TOP_LEVEL})
 option(HATSUNE_BUILD_EXAMPLES "Build standalone examples" ${PROJECT_IS_TOP_LEVEL})
 option(HATSUNE_BUILD_SHADER_MANAGER "Build the runtime Slang compiler and hot reload support" ON)
 option(HATSUNE_BUILD_OFFLINE "Build offline SPIR-V variants of examples and tests" ${HATSUNE_BUILD_SHADER_MANAGER})

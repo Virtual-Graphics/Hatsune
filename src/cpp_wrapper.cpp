@@ -17,7 +17,6 @@
 DAXA_ASSERT_INFO_SAME_SIZE(AccelerationStructureBuildSizesInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(AttachmentResolveInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BarrierInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(BinarySemaphoreInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BlasAabbGeometryInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BlasBuildInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BlasInfo);
@@ -28,7 +27,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(BufferCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BufferImageCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BufferInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BufferTlasInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(ChooseSwapchainSurfaceFormatInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(CommandLabelInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(CommandRecorderInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DepthBiasInfo);
@@ -63,9 +61,7 @@ DAXA_ASSERT_INFO_SAME_SIZE(ResetEventInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ResetTimestampsInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(SamplerInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(SetIndexBufferInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(SwapchainInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TimelineQueryPoolInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(TimelineSemaphoreInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasBuildInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasInstanceInfo);
@@ -557,9 +553,6 @@ namespace hatsune
         return ret;
     }
 
-    DAXA_DECL_DVC_CREATE_FN(Swapchain, swapchain)
-    DAXA_DECL_DVC_CREATE_FN(BinarySemaphore, binary_semaphore)
-    DAXA_DECL_DVC_CREATE_FN(TimelineSemaphore, timeline_semaphore)
     DAXA_DECL_DVC_CREATE_FN(Event, event)
     DAXA_DECL_DVC_CREATE_FN(TimelineQueryPool, timeline_query_pool)
 
@@ -593,128 +586,6 @@ namespace hatsune
     {
         return object->properties;
     }
-
-    auto Device::get_supported_present_modes(NativeWindowInfo native_window_info) const -> std::vector<PresentMode>
-    {
-        auto const c_native_window_info = std::bit_cast<daxa_NativeWindowInfo>(native_window_info);
-        u32 present_mode_count = 0;
-        check_result(
-            daxa_dvc_report_supported_present_modes(
-                object,
-                c_native_window_info,
-                &present_mode_count,
-                nullptr),
-            "failed to query present mode count");
-
-        std::vector<PresentMode> ret = {};
-        ret.resize(present_mode_count);
-        check_result(
-            daxa_dvc_report_supported_present_modes(
-                object,
-                c_native_window_info,
-                &present_mode_count,
-                r_cast<VkPresentModeKHR *>(ret.data())),
-            "failed to query present modes");
-        ret.resize(present_mode_count);
-        return ret;
-    }
-
-    auto Device::get_supported_image_formats(NativeWindowInfo native_window_info) const -> std::vector<Format>
-    {
-        auto const c_native_window_info = std::bit_cast<daxa_NativeWindowInfo>(native_window_info);
-        u32 surface_format_count = 0;
-        check_result(
-            daxa_dvc_report_supported_image_formats(
-                object,
-                c_native_window_info,
-                &surface_format_count,
-                nullptr),
-            "failed to query surface format count");
-
-        std::vector<VkSurfaceFormatKHR> c_surface_formats = {};
-        c_surface_formats.resize(surface_format_count);
-        check_result(
-            daxa_dvc_report_supported_image_formats(
-                object,
-                c_native_window_info,
-                &surface_format_count,
-                c_surface_formats.data()),
-            "failed to query surface formats");
-        c_surface_formats.resize(surface_format_count);
-
-        std::vector<Format> ret = {};
-        ret.reserve(surface_format_count);
-        for (auto const & surface_format : c_surface_formats)
-        {
-            ret.push_back(std::bit_cast<Format>(surface_format.format));
-        }
-        return ret;
-    }
-
-    auto Device::choose_swapchain_surface_format(ChooseSwapchainSurfaceFormatInfo const & info) const -> SurfaceFormat
-    {
-        VkSurfaceFormatKHR out_format = {};
-        check_result(
-            daxa_dvc_choose_swapchain_surface_format(
-                object,
-                reinterpret_cast<daxa_ChooseSwapchainSurfaceFormatInfo const*>(&info),
-                &out_format),
-            "failed to choose swapchain surface format");
-
-        return SurfaceFormat{
-            .format = std::bit_cast<Format>(out_format.format),
-            .color_space = std::bit_cast<ColorSpace>(out_format.colorSpace),
-        };
-    }
-
-    /// --- End Device ---
-
-    /// --- Begin BinarySemaphore ---
-
-    auto BinarySemaphore::info() const -> BinarySemaphoreInfo const &
-    {
-        return *r_cast<BinarySemaphoreInfo const *>(daxa_binary_semaphore_info(object));
-    }
-
-    /// --- End BinarySemaphore ---
-
-    /// --- Begin TimelineSemaphore ---
-
-    auto TimelineSemaphore::info() const -> TimelineSemaphoreInfo const &
-    {
-        return *r_cast<TimelineSemaphoreInfo const *>(daxa_timeline_semaphore_info(object));
-    }
-
-    auto TimelineSemaphore::value() const -> u64
-    {
-        u64 ret = {};
-        check_result(
-            daxa_timeline_semaphore_get_value(object, &ret),
-            "failed to get timeline value");
-        return ret;
-    }
-
-    void TimelineSemaphore::set_value(u64 value)
-    {
-        check_result(
-            daxa_timeline_semaphore_set_value(object, value),
-            "failed to set timeline value");
-    }
-
-    auto TimelineSemaphore::wait_for_value(u64 value, u64 timeout_nanos) -> bool
-    {
-        auto result = daxa_timeline_semaphore_wait_for_value(object, value, timeout_nanos);
-        HATSUNE_ASSERT(result == DAXA_RESULT_SUCCESS || result == DAXA_RESULT_TIMEOUT, "failed to wait on timeline semaphore");
-        return result == DAXA_RESULT_SUCCESS;
-    }
-
-    void TimelineSemaphore::signal_value(u64 value)
-    {
-        [[maybe_unused]] auto result = daxa_timeline_semaphore_signal_value(object, value);
-        HATSUNE_ASSERT(result == DAXA_RESULT_SUCCESS, "failed to signal timeline semaphore");
-    }
-
-    /// --- End TimelineSemaphore ---
 
     /// --- Begin Event
 
@@ -752,125 +623,6 @@ namespace hatsune
     }
 
     /// --- End TimelineQueryPool ---
-
-    /// --- Begin Swapchain ---
-
-    void Swapchain::resize()
-    {
-        check_result(
-            daxa_swp_resize(object),
-            "failed to resize swapchain", {DAXA_RESULT_SUCCESS, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
-    }
-
-    void Swapchain::set_present_mode(PresentMode present_mode)
-    {
-        check_result(
-            daxa_swp_set_present_mode(object, std::bit_cast<VkPresentModeKHR>(present_mode)),
-            "failed to set swapchain present mode");
-    }
-
-    void Swapchain::wait_for_next_frame()
-    {
-        auto result = daxa_swp_wait_for_next_frame(object);
-        check_result(result, "failed to wait for next frame");
-    }
-
-    auto Swapchain::acquire_next_image() -> ImageId
-    {
-        ImageId ret = {};
-        auto result = daxa_swp_acquire_next_image(object, r_cast<daxa_ImageId *>(&ret));
-        if (result == DAXA_RESULT_ERROR_OUT_OF_DATE_KHR ||
-            result == DAXA_RESULT_ERROR_SURFACE_LOST_KHR ||
-            result == DAXA_RESULT_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT)
-        {
-            return {};
-        }
-        // A suboptimal acquire still hands out a valid image that must be presented.
-        else if (result == DAXA_RESULT_SUCCESS || result == DAXA_RESULT_SUBOPTIMAL_KHR)
-        {
-            return ret;
-        }
-        else
-        {
-            check_result(result, "failed to acquire next swapchain image");
-        }
-        return {};
-    }
-
-    auto Swapchain::current_acquire_semaphore() const -> BinarySemaphore const &
-    {
-        return *rc_cast<BinarySemaphore *>(daxa_swp_current_acquire_semaphore(object));
-    }
-
-    auto Swapchain::current_present_semaphore() const -> BinarySemaphore const &
-    {
-        return *rc_cast<BinarySemaphore *>(daxa_swp_current_present_semaphore(object));
-    }
-
-    auto Swapchain::current_cpu_timeline_value() const -> u64
-    {
-        return daxa_swp_current_cpu_timeline_value(object);
-    }
-
-    auto Swapchain::gpu_timeline_semaphore() const -> TimelineSemaphore const &
-    {
-        return *rc_cast<TimelineSemaphore *>(daxa_swp_gpu_timeline_semaphore(object));
-    }
-
-    auto Swapchain::current_timeline_pair() const -> std::pair<TimelineSemaphore, u64>
-    {
-        auto gpu_value = *r_cast<TimelineSemaphore const *>(daxa_swp_gpu_timeline_semaphore(object));
-        auto cpu_value = daxa_swp_current_cpu_timeline_value(object);
-        return std::pair{gpu_value, cpu_value};
-    }
-
-    auto Swapchain::current_present_id() const -> u64
-    {
-        return daxa_swp_current_present_id(object);
-    }
-
-    auto Swapchain::wait_for_present(u64 present_id, u64 timeout_nanoseconds) const -> bool
-    {
-        auto result = daxa_swp_wait_for_present(object, present_id, timeout_nanoseconds);
-        if (result == DAXA_RESULT_SUCCESS)
-        {
-            return true;
-        }
-        // NOTE: SUBOPTIMAL is reported as not presented. It does say the present completed, but it also says the
-        // swapchain no longer matches the surface, and it is not worth guessing what the timing means then.
-        if (result == DAXA_RESULT_TIMEOUT ||
-            result == DAXA_RESULT_SUBOPTIMAL_KHR ||
-            result == DAXA_RESULT_ERROR_OUT_OF_DATE_KHR ||
-            result == DAXA_RESULT_ERROR_SURFACE_LOST_KHR ||
-            result == DAXA_RESULT_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT)
-        {
-            return false;
-        }
-        check_result(result, "failed to wait for present");
-        return false;
-    }
-
-    auto Swapchain::info() const -> SwapchainInfo const &
-    {
-        return *r_cast<SwapchainInfo const *>(daxa_swp_info(object));
-    }
-
-    auto Swapchain::get_surface_extent() const -> Extent2D
-    {
-        return std::bit_cast<Extent2D>(daxa_swp_get_surface_extent(object));
-    }
-
-    auto Swapchain::get_format() const -> Format
-    {
-        return std::bit_cast<Format>(daxa_swp_get_format(object));
-    }
-
-    auto Swapchain::get_color_space() const -> ColorSpace
-    {
-        return std::bit_cast<ColorSpace>(daxa_swp_get_color_space(object));
-    }
-
-    /// --- End Swapchain ---
 
     /// --- Begin Pipelines
 

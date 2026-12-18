@@ -40,6 +40,7 @@ namespace hatsune
     struct BinarySemaphore final : ManagedPtr<ImplBinarySemaphore>
     {
         friend struct Device;
+        friend struct ImplBinarySemaphore;
         BinarySemaphore() = default;
 
         /// THREADSAFETY:
@@ -65,7 +66,6 @@ namespace hatsune
         [[nodiscard]] auto info() const -> TimelineSemaphoreInfo const &;
 
         [[nodiscard]] auto value() const -> u64;
-        void set_value(u64 value);
         [[nodiscard]] auto wait_for_value(u64 value, u64 timeout_nanos = ~0ull) -> bool;
         void signal_value(u64 value);
     };

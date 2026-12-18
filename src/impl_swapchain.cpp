@@ -1,266 +1,246 @@
-#include "impl_core.hpp"
-
 #include "impl_swapchain.hpp"
 #include "impl_device.hpp"
 #include "impl_instance.hpp"
 
-#include <utility>
 #include <algorithm>
-#include <bit>
+#include <format>
 #include <hatsune/profiling.hpp>
 
-// --- Begin API Functions ---
-
-auto daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * info, daxa_Swapchain * out_swapchain) -> daxa_Result
+namespace hatsune
 {
-    if (info->queue_type >= DAXA_QUEUE_TYPE_MAX_ENUM || device->queue_families[info->queue_type].queue_count == 0)
+    namespace
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE);
-    }
-
-    auto ret = ImplSwapchain{};
-    ret.device = device;
-    ret.info = std::bit_cast<SwapchainInfo>(*info);
-    // Taken before anything can fail, full_cleanup releases it on the error path.
-    device->inc_child_refcnt();
-
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    defer
-    {
-        if (result != DAXA_RESULT_SUCCESS)
+        auto create_surface(VkInstance instance, NativeWindowInfo const & window, VkSurfaceKHR & surface) -> VkResult
         {
-            ret.full_cleanup();
-        }
-    };
-
-#if defined(__linux__) && HATSUNE_BUILT_WITH_WAYLAND
-    if (NativeWindowInfoWayland * wayland_info = hatsune::get_if<NativeWindowInfoWayland>(&ret.info.native_window_info))
-    {
-        if (wayland_info->display == nullptr)
-        {
-            result = DAXA_RESULT_ERROR_WAYLAND_DISPLAY_IS_NULL;
-            _DAXA_RETURN_IF_ERROR(result, result);
-        }
-
-        if (wayland_info->surface == nullptr)
-        {
-            result = DAXA_RESULT_ERROR_WAYLAND_SURFACE_IS_NULL;
-            _DAXA_RETURN_IF_ERROR(result, result);
-        }
-    }
+#if defined(_WIN32)
+            if (auto const * win32 = std::get_if<NativeWindowInfoWin32>(&window); win32 && win32->hwnd)
+            {
+                VkWin32SurfaceCreateInfoKHR const info{
+                    .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
+                    .hinstance = GetModuleHandleA(nullptr),
+                    .hwnd = static_cast<HWND>(win32->hwnd),
+                };
+                auto create = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(vkGetInstanceProcAddr(instance, "vkCreateWin32SurfaceKHR"));
+                if (create)
+                    return create(instance, &info, nullptr, &surface);
+            }
 #endif
+#if HATSUNE_BUILT_WITH_X11
+            if (auto const * xlib = std::get_if<NativeWindowInfoXlib>(&window); xlib && xlib->display && xlib->window)
+            {
+                VkXlibSurfaceCreateInfoKHR const info{
+                    .sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR,
+                    .dpy = static_cast<Display *>(xlib->display),
+                    .window = xlib->window,
+                };
+                auto create = reinterpret_cast<PFN_vkCreateXlibSurfaceKHR>(vkGetInstanceProcAddr(instance, "vkCreateXlibSurfaceKHR"));
+                if (create)
+                    return create(instance, &info, nullptr, &surface);
+            }
+#endif
+#if HATSUNE_BUILT_WITH_WAYLAND
+            if (auto const * wayland = std::get_if<NativeWindowInfoWayland>(&window); wayland && wayland->display && wayland->surface)
+            {
+                VkWaylandSurfaceCreateInfoKHR const info{
+                    .sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
+                    .display = static_cast<wl_display *>(wayland->display),
+                    .surface = static_cast<wl_surface *>(wayland->surface),
+                };
+                auto create = reinterpret_cast<PFN_vkCreateWaylandSurfaceKHR>(vkGetInstanceProcAddr(instance, "vkCreateWaylandSurfaceKHR"));
+                if (create)
+                    return create(instance, &info, nullptr, &surface);
+            }
+#endif
+            return VK_ERROR_EXTENSION_NOT_PRESENT;
+        }
 
+        template <typename T>
+        auto enumerate_surface(VkPhysicalDevice physical, VkSurfaceKHR surface, auto query) -> std::vector<T>
+        {
+            std::vector<T> values;
+            for (;;)
+            {
+                u32 count = 0;
+                check_result(static_cast<daxa_Result>(query(physical, surface, &count, nullptr)), "failed to query surface capabilities");
+                if (!count)
+                    return {};
+                values.resize(count);
+                auto const result = query(physical, surface, &count, values.data());
+                if (result == VK_INCOMPLETE)
+                    continue;
+                check_result(static_cast<daxa_Result>(result), "failed to enumerate surface capabilities");
+                values.resize(count);
+                return values;
+            }
+        }
+
+        auto surface_info(ImplDevice const & device, VkSurfaceKHR surface, QueueType type, VkSurfaceCapabilitiesKHR & caps) -> std::optional<SurfaceInfo>
+        {
+            auto const index = static_cast<u32>(type);
+            if (index >= device.queue_families.size() || !device.queue_families[index].queue_count)
+                return std::nullopt;
+            auto const physical = device.vk_physical_device;
+            auto const family = device.queue_families[index].vk_queue_type_index;
+            VkBool32 supported = VK_FALSE;
+            auto const status = vkGetPhysicalDeviceSurfaceSupportKHR(physical, family, surface, &supported);
+            if (status == VK_ERROR_SURFACE_LOST_KHR)
+                return std::nullopt;
+            check_result(static_cast<daxa_Result>(status), "failed to query presentation support");
+            if (!supported)
+                return std::nullopt;
+
+            auto const result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface, &caps);
+            if (result == VK_ERROR_SURFACE_LOST_KHR)
+                return std::nullopt;
+            check_result(static_cast<daxa_Result>(result), "failed to query surface capabilities");
+            SurfaceInfo info;
+            info.supported_usage = {caps.supportedUsageFlags};
+            for (auto const & format : enumerate_surface<VkSurfaceFormatKHR>(physical, surface, vkGetPhysicalDeviceSurfaceFormatsKHR))
+                info.formats.push_back({static_cast<Format>(format.format), static_cast<ColorSpace>(format.colorSpace)});
+            for (auto mode : enumerate_surface<VkPresentModeKHR>(physical, surface, vkGetPhysicalDeviceSurfacePresentModesKHR))
+            {
+                // Do not expose modes from extensions that were not enabled.
+                if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR || mode == VK_PRESENT_MODE_MAILBOX_KHR ||
+                    mode == VK_PRESENT_MODE_FIFO_KHR || mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR)
+                    info.present_modes.push_back(static_cast<PresentMode>(mode));
+            }
+            return info;
+        }
+    } // namespace
+
+    auto Device::query_surface(NativeWindowInfo const & window, QueueType type) const -> std::optional<SurfaceInfo>
     {
-        HATSUNE_PROFILE_SCOPE("recreate_surface");
-        result = ret.recreate_surface();
-    }
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    VkBool32 present_support = VK_FALSE;
-    result = static_cast<daxa_Result>(vkGetPhysicalDeviceSurfaceSupportKHR(
-        device->vk_physical_device,
-        device->queue_families[info->queue_type].vk_queue_type_index,
-        ret.vk_surface,
-        &present_support));
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    if (present_support != VK_TRUE)
-    {
-        result = DAXA_RESULT_ERROR_QUEUE_DOES_NOT_SUPPORT_SURFACE;
-        _DAXA_RETURN_IF_ERROR(result, result);
-    }
-
-    // Save supported present modes.
-    {
-        HATSUNE_PROFILE_SCOPE("query present modes");
-        u32 present_mode_count = {};
-        result = static_cast<daxa_Result>(vkGetPhysicalDeviceSurfacePresentModesKHR(
-            ret.device->vk_physical_device,
-            ret.vk_surface,
-            &present_mode_count,
-            nullptr));
-        _DAXA_RETURN_IF_ERROR(result, result);
-
-        ret.supported_present_modes.resize(present_mode_count);
-        result = static_cast<daxa_Result>(vkGetPhysicalDeviceSurfacePresentModesKHR(
-            device->vk_physical_device,
-            ret.vk_surface,
-            &present_mode_count,
-            r_cast<VkPresentModeKHR *>(ret.supported_present_modes.data())));
-        _DAXA_RETURN_IF_ERROR(result, result);
-    }
-
-    ret.vk_surface_format = info->surface_format;
-
-    result = ret.recreate();
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    auto timeline_sema_info = daxa_TimelineSemaphoreInfo{};
-    timeline_sema_info.name.size = static_cast<u8>(std::min(hatsune::SMALL_STRING_CAPACITY, std::snprintf(timeline_sema_info.name.data, hatsune::SMALL_STRING_CAPACITY, "%s Timeline Sema", info->name.data)));
-    result = daxa_dvc_create_timeline_semaphore(device, &timeline_sema_info, r_cast<daxa_TimelineSemaphore *>(&ret.gpu_frame_timeline));
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    ret.ref_count = 1;
-    *out_swapchain = new ImplSwapchain{};
-    **out_swapchain = std::move(ret);
-    return DAXA_RESULT_SUCCESS;
-}
-
-auto daxa_swp_get_surface_extent(daxa_Swapchain self) -> VkExtent2D
-{
-    return self->surface_extent;
-}
-
-auto daxa_swp_get_format(daxa_Swapchain self) -> VkFormat
-{
-    return self->vk_surface_format.format;
-}
-
-auto daxa_swp_get_color_space(daxa_Swapchain self) -> VkColorSpaceKHR
-{
-    return self->vk_surface_format.colorSpace;
-}
-
-auto daxa_swp_resize(daxa_Swapchain self) -> daxa_Result
-{
-    auto result = self->recreate();
-    if (result != DAXA_RESULT_SUCCESS)
-    {
-        [[maybe_unused]] auto ignored = vkDeviceWaitIdle(self->device->vk_device);
-        self->full_cleanup();
-    }
-    _DAXA_RETURN_IF_ERROR(result, result);
-    return result;
-}
-
-auto daxa_swp_set_present_mode(daxa_Swapchain self, VkPresentModeKHR present_mode) -> daxa_Result
-{
-    self->info.present_mode = std::bit_cast<PresentMode>(present_mode);
-    auto result = self->recreate();
-    if (result != DAXA_RESULT_SUCCESS)
-    {
-        [[maybe_unused]] auto ignored = vkDeviceWaitIdle(self->device->vk_device);
-        self->full_cleanup();
-    }
-    _DAXA_RETURN_IF_ERROR(result, result);
-    return DAXA_RESULT_SUCCESS;
-}
-
-auto daxa_swp_wait_for_next_frame(daxa_Swapchain self) -> daxa_Result
-{
-    auto waited_wo_timeout = self->gpu_frame_timeline.wait_for_value(
-        static_cast<u64>(
-            std::max<i64>(
-                0ll,
-                self->cpu_frame_timeline + 1ll - static_cast<i64>(self->info.max_allowed_frames_in_flight))));
-    auto result = waited_wo_timeout ? DAXA_RESULT_SUCCESS : DAXA_RESULT_TIMEOUT;
-    _DAXA_RETURN_IF_ERROR(result, result);
-    return DAXA_RESULT_SUCCESS;
-}
-
-auto daxa_swp_acquire_next_image(daxa_Swapchain self, daxa_ImageId * out_image) -> daxa_Result
-{
-    daxa_Result result = {};
-    result = daxa_swp_wait_for_next_frame(self);
-    _DAXA_RETURN_IF_ERROR(result, result);
-    self->acquire_semaphore_index = static_cast<u64>((self->cpu_frame_timeline + 1ll)) % self->info.max_allowed_frames_in_flight;
-    BinarySemaphore & acquire_semaphore = self->acquire_semaphores[self->acquire_semaphore_index];
-    result = static_cast<daxa_Result>(vkAcquireNextImageKHR(
-        self->device->vk_device,
-        self->vk_swapchain, UINT64_MAX,
-        (**r_cast<daxa_BinarySemaphore *>(&acquire_semaphore)).vk_semaphore,
-        nullptr,
-        &self->current_image_index));
-
-    // VK_SUBOPTIMAL_KHR still acquires the image and signals the semaphore.
-    // The frame must be treated as acquired, otherwise the image leaks and the pending semaphore gets reused.
-    if (result == DAXA_RESULT_SUCCESS || result == DAXA_RESULT_SUBOPTIMAL_KHR)
-    {
-        // We only bump the cpu timeline, when the acquire succeeds.
-        *out_image = static_cast<daxa_ImageId>(self->images[self->current_image_index]);
-        self->cpu_frame_timeline += 1;
+        VkSurfaceKHR surface = {};
+        auto const instance = object->instance->vk_instance;
+        auto const result = create_surface(instance, window, surface);
+        if (result == VK_ERROR_EXTENSION_NOT_PRESENT || result == VK_ERROR_SURFACE_LOST_KHR)
+            return std::nullopt;
+        check_result(static_cast<daxa_Result>(result), "failed to create surface");
+        defer { vkDestroySurfaceKHR(instance, surface, nullptr); };
+        VkSurfaceCapabilitiesKHR caps{};
+        return surface_info(*object, surface, type, caps);
     }
 
-    return result;
-}
-
-auto daxa_swp_current_acquire_semaphore(daxa_Swapchain self) -> daxa_BinarySemaphore *
-{
-    return r_cast<daxa_BinarySemaphore *>(&self->acquire_semaphores[self->acquire_semaphore_index]);
-}
-
-auto daxa_swp_current_present_semaphore(daxa_Swapchain self) -> daxa_BinarySemaphore *
-{
-    return r_cast<daxa_BinarySemaphore *>(&self->present_semaphores[self->current_image_index]);
-}
-
-auto daxa_swp_gpu_timeline_semaphore(daxa_Swapchain self) -> daxa_TimelineSemaphore *
-{
-    return r_cast<daxa_TimelineSemaphore *>(&self->gpu_frame_timeline);
-}
-
-auto daxa_swp_current_cpu_timeline_value(daxa_Swapchain self) -> u64
-{
-    return static_cast<u64>(std::max(i64{0}, self->cpu_frame_timeline));
-}
-
-auto daxa_swp_current_present_id(daxa_Swapchain self) -> u64
-{
-    return self->valid_present_id;
-}
-
-auto daxa_swp_wait_for_present(daxa_Swapchain self, u64 present_id, u64 timeout) -> daxa_Result
-{
-    if (self->device->vkWaitForPresentKHR == nullptr)
+    auto SurfaceInfo::choose_format(std::span<SurfaceFormat const> preferred) const -> std::optional<SurfaceFormat>
     {
-        return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
+        if (preferred.empty() && !formats.empty())
+            return formats.front();
+        for (auto const & request : preferred)
+            for (auto const & available : formats)
+                if (request.format == available.format && (request.color_space == ColorSpace::MAX_ENUM || request.color_space == available.color_space))
+                    return available;
+        return std::nullopt;
     }
-    return static_cast<daxa_Result>(self->device->vkWaitForPresentKHR(self->device->vk_device, self->vk_swapchain, present_id, timeout));
-}
 
-auto daxa_swp_info(daxa_Swapchain self) -> daxa_SwapchainInfo const *
-{
-    return reinterpret_cast<daxa_SwapchainInfo const *>(&self->info);
-}
+    auto Device::create_swapchain(SwapchainInfo const & info) -> Swapchain
+    {
+        if (info.max_allowed_frames_in_flight == 0)
+            check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "a swapchain needs at least one frame in flight");
+        Swapchain result;
+        result.object = new ImplSwapchain{};
+        auto & impl = *result.object;
+        impl.device = object;
+        object->inc_child_refcnt();
+        impl.info = info;
+        auto const status = create_surface(object->instance->vk_instance, info.native_window_info, impl.vk_surface);
+        check_result(static_cast<daxa_Result>(status), "failed to create swapchain surface");
+        check_result(impl.recreate(), "failed to create swapchain");
+        impl.gpu_frame_timeline = create_timeline_semaphore({.name = std::format("{} frame timeline", info.name.view())});
+        return result;
+    }
 
-auto daxa_swp_get_vk_swapchain(daxa_Swapchain self) -> VkSwapchainKHR
-{
-    return self->vk_swapchain;
-}
+    void Swapchain::resize()
+    {
+        check_result(object->recreate(), "failed to resize swapchain", {DAXA_RESULT_SUCCESS, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
+    }
 
-auto daxa_swp_get_vk_surface(daxa_Swapchain self) -> VkSurfaceKHR
-{
-    return self->vk_surface;
-}
+    void Swapchain::set_present_mode(PresentMode mode)
+    {
+        object->info.present_mode = mode;
+        check_result(object->recreate(), "failed to change present mode");
+    }
 
-// --- End API Functions ---
+    void Swapchain::wait_for_next_frame()
+    {
+        auto const next = current_cpu_timeline_value() + 1;
+        auto const limit = object->info.max_allowed_frames_in_flight;
+        if (next > limit && !object->gpu_frame_timeline.wait_for_value(next - limit))
+            check_result(DAXA_RESULT_TIMEOUT, "failed to wait for next frame");
+    }
 
-// --- Begin Internals ---
+    auto Swapchain::acquire_next_image() -> ImageId
+    {
+        if (!object->vk_swapchain)
+            return {};
+        wait_for_next_frame();
+        auto const acquire_index = (current_cpu_timeline_value() + 1) % object->acquire_semaphores.size();
+        auto const result = vkAcquireNextImageKHR(object->device->vk_device, object->vk_swapchain, UINT64_MAX,
+            object->acquire_semaphores[acquire_index].get()->vk_semaphore, VK_NULL_HANDLE, &object->current_image_index);
+        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR || result == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT)
+            return {};
+        // SUBOPTIMAL still acquires an image and signals its semaphore.
+        check_result(static_cast<daxa_Result>(result), "failed to acquire image", {DAXA_RESULT_SUCCESS, DAXA_RESULT_SUBOPTIMAL_KHR});
+        object->acquire_semaphore_index = acquire_index;
+        ++object->cpu_frame_timeline;
+        return object->images[object->current_image_index];
+    }
+
+    auto Swapchain::current_acquire_semaphore() const -> BinarySemaphore const & { return object->acquire_semaphores[object->acquire_semaphore_index]; }
+    auto Swapchain::current_present_semaphore() const -> BinarySemaphore const & { return object->present_semaphores[object->current_image_index]; }
+    auto Swapchain::current_cpu_timeline_value() const -> u64 { return object->cpu_frame_timeline; }
+    auto Swapchain::gpu_timeline_semaphore() const -> TimelineSemaphore const & { return object->gpu_frame_timeline; }
+    auto Swapchain::current_timeline_pair() const -> std::pair<TimelineSemaphore, u64> { return {gpu_timeline_semaphore(), current_cpu_timeline_value()}; }
+    auto Swapchain::current_present_id() const -> u64 { return object->valid_present_id; }
+    auto Swapchain::info() const -> SwapchainInfo const & { return object->info; }
+    auto Swapchain::get_surface_extent() const -> Extent2D { return {object->surface_extent.width, object->surface_extent.height}; }
+    auto Swapchain::get_format() const -> Format { return object->info.surface_format.format; }
+    auto Swapchain::get_color_space() const -> ColorSpace { return object->info.surface_format.color_space; }
+
+    auto Swapchain::wait_for_present(u64 id, u64 timeout) const -> bool
+    {
+        auto * device = object->device;
+        if (!device->vkWaitForPresentKHR)
+            return false;
+        auto const result = device->vkWaitForPresentKHR(device->vk_device, object->vk_swapchain, id, timeout);
+        if (result == VK_TIMEOUT || result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR ||
+            result == VK_ERROR_SURFACE_LOST_KHR || result == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT)
+            return false;
+        check_result(static_cast<daxa_Result>(result), "failed to wait for present");
+        return true;
+    }
+} // namespace hatsune
 
 auto ImplSwapchain::recreate() -> daxa_Result
 {
     HATSUNE_PROFILE_SCOPE(__FUNCTION__);
     daxa_Result result = DAXA_RESULT_SUCCESS;
 
-    // Check present mode:
-    auto iter = std::find(this->supported_present_modes.begin(), this->supported_present_modes.end(), this->info.present_mode);
-    if (iter == this->supported_present_modes.end())
+    // Drain outstanding presents before reading the new window extent. The compositor
+    // can still apply resize events while we wait for the old swapchain to become idle.
+    if (vk_swapchain)
     {
-        result = DAXA_RESULT_DEVICE_SURFACE_UNSUPPORTED_PRESENT_MODE;
+        result = daxa_dvc_wait_idle(device);
+        _DAXA_RETURN_IF_ERROR(result, result)
     }
-    _DAXA_RETURN_IF_ERROR(result, result)
+    VkSurfaceCapabilitiesKHR surface_capabilities{};
+    auto const surface = surface_info(*device, vk_surface, info.queue_type, surface_capabilities);
+    if (!surface)
+        return DAXA_RESULT_ERROR_QUEUE_DOES_NOT_SUPPORT_SURFACE;
+    if (!std::ranges::contains(surface->present_modes, info.present_mode))
+        return DAXA_RESULT_DEVICE_SURFACE_UNSUPPORTED_PRESENT_MODE;
+    auto const format = surface->choose_format(std::span{&info.surface_format, 1});
+    if (!format)
+        return DAXA_RESULT_NO_SUITABLE_FORMAT_FOUND;
+    info.surface_format = *format;
 
-    VkSurfaceCapabilitiesKHR surface_capabilities;
-    result = static_cast<daxa_Result>(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
-        this->device->vk_physical_device,
-        this->vk_surface,
-        &surface_capabilities));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    ImageUsageFlags const usage = info.image_usage | ImageUsageFlagBits::COLOR_ATTACHMENT;
+    if ((surface->supported_usage & usage) != usage)
+        return DAXA_RESULT_ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR;
 
     surface_extent.width = surface_capabilities.currentExtent.width;
     surface_extent.height = surface_capabilities.currentExtent.height;
 #if defined(__linux__) && HATSUNE_BUILT_WITH_WAYLAND
-    if (NativeWindowInfoWayland * wayland_info = hatsune::get_if<NativeWindowInfoWayland>(&info.native_window_info))
+    if (NativeWindowInfoWayland * wayland_info = std::get_if<NativeWindowInfoWayland>(&info.native_window_info))
     {
         // Quoting Vulkan spec:
         // > "On Wayland, currentExtent is the special value (0xFFFFFFFF, 0xFFFFFFFF),
@@ -282,18 +262,6 @@ auto ImplSwapchain::recreate() -> daxa_Result
     }
 #endif // #if defined(__linux__) && HATSUNE_BUILT_WITH_WAYLAND
 
-#if __linux__
-    // TODO(grundlett): I (grundlett) am too lazy to find out why the other present modes
-    // fail on Linux. This can be inspected by Linux people and they can
-    // submit a PR if they find a fix.
-    info.present_mode = PresentMode::IMMEDIATE;
-#endif
-
-    // NOTE: this is a hack that allows us to ignore issues caused
-    // by things that are just underspecified in the Vulkan spec.
-    result = daxa_dvc_wait_idle(this->device);
-    _DAXA_RETURN_IF_ERROR(result, result)
-
     // WORKAROUND
     // Some AMD RDNA4 drivers can not handle passing the old swapchain to swapchain resizing.
     // We must destroy the old swapchain and then create the new one fresh.
@@ -305,8 +273,6 @@ auto ImplSwapchain::recreate() -> daxa_Result
 
     this->partial_cleanup();
 
-    ImageUsageFlags const usage = std::bit_cast<ImageUsageFlags>(info.image_usage) | ImageUsageFlagBits::COLOR_ATTACHMENT;
-
     VkSwapchainCreateInfoKHR const swapchain_create_info{
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
         .pNext = nullptr,
@@ -315,14 +281,12 @@ auto ImplSwapchain::recreate() -> daxa_Result
         .minImageCount = surface_capabilities.maxImageCount == 0
                              ? std::max(3u, surface_capabilities.minImageCount)
                              : std::clamp(3u, surface_capabilities.minImageCount, surface_capabilities.maxImageCount),
-        .imageFormat = this->vk_surface_format.format,
-        .imageColorSpace = this->vk_surface_format.colorSpace,
+        .imageFormat = static_cast<VkFormat>(info.surface_format.format),
+        .imageColorSpace = static_cast<VkColorSpaceKHR>(info.surface_format.color_space),
         .imageExtent = surface_extent,
         .imageArrayLayers = 1,
         .imageUsage = usage.data,
         .imageSharingMode = VkSharingMode::VK_SHARING_MODE_EXCLUSIVE,
-        .queueFamilyIndexCount = 1,
-        .pQueueFamilyIndices = &this->device->get_queue(QUEUE_MAIN).vk_queue_type_index,
         .preTransform = static_cast<VkSurfaceTransformFlagBitsKHR>(info.present_operation),
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
         .presentMode = static_cast<VkPresentModeKHR>(info.present_mode),
@@ -347,7 +311,6 @@ auto ImplSwapchain::recreate() -> daxa_Result
             if (this->vk_swapchain)
             {
                 vkDestroySwapchainKHR(this->device->vk_device, this->vk_swapchain, nullptr);
-                // Callers run full_cleanup after a failed recreate, which must not destroy these again.
                 this->vk_swapchain = VK_NULL_HANDLE;
             }
             for (auto & image : this->images)
@@ -371,16 +334,18 @@ auto ImplSwapchain::recreate() -> daxa_Result
     _DAXA_RETURN_IF_ERROR(result, result)
 
     this->images.resize(image_count);
+    current_image_index = 0;
+    acquire_semaphore_index = 0;
     for (u32 i = 0; i < images.size(); i++)
     {
         ImageInfo const image_info = {
-            .format = static_cast<Format>(this->vk_surface_format.format),
+            .format = info.surface_format.format,
             .size = {this->surface_extent.width, this->surface_extent.height, 1},
             .usage = usage,
             .name = this->info.name.c_str(),
         };
         ImageId id = {};
-        result = this->device->new_swapchain_image(swapchain_images[i], vk_surface_format.format, i, usage, image_info, &id);
+        result = this->device->new_swapchain_image(swapchain_images[i], static_cast<VkFormat>(info.surface_format.format), i, usage, image_info, &id);
         _DAXA_RETURN_IF_ERROR(result, result)
 
         this->images[i] = id;
@@ -390,28 +355,10 @@ auto ImplSwapchain::recreate() -> daxa_Result
     // and there must be one present semaphore per (possibly changed number of) swapchain image.
     this->acquire_semaphores.clear();
     this->present_semaphores.clear();
-    // We have an acquire semaphore for each frame in flight.
-    for (u32 i = 0; i < this->info.max_allowed_frames_in_flight; i++)
-    {
-        BinarySemaphore sema = {};
-        daxa_SmallString binary_sema_name = DAXA_DEFAULT_SMALL_STRING;
-        binary_sema_name.size = static_cast<u8>(std::min(hatsune::SMALL_STRING_CAPACITY, std::snprintf(binary_sema_name.data, hatsune::SMALL_STRING_CAPACITY, "%s Acquire Sema %i", this->info.name.c_str(), i)));
-        daxa_BinarySemaphoreInfo const sema_info = {.name = binary_sema_name};
-        result = daxa_dvc_create_binary_semaphore(this->device, &sema_info, r_cast<daxa_BinarySemaphore *>(&sema));
-        _DAXA_RETURN_IF_ERROR(result, result)
-        this->acquire_semaphores.push_back(std::move(sema));
-    }
-    // We have a present semaphore for each swapchain image.
-    for (u32 i = 0; i < this->images.size(); i++)
-    {
-        BinarySemaphore sema = {};
-        daxa_SmallString binary_sema_name = DAXA_DEFAULT_SMALL_STRING;
-        binary_sema_name.size = static_cast<u8>(std::min(hatsune::SMALL_STRING_CAPACITY, std::snprintf(binary_sema_name.data, hatsune::SMALL_STRING_CAPACITY, "%s Present Sema %i", this->info.name.c_str(), i)));
-        daxa_BinarySemaphoreInfo const sema_info = {.name = binary_sema_name};
-        result = daxa_dvc_create_binary_semaphore(this->device, &sema_info, r_cast<daxa_BinarySemaphore *>(&sema));
-        _DAXA_RETURN_IF_ERROR(result, result)
-        this->present_semaphores.push_back(std::move(sema));
-    }
+    for (usize i = 0; i < info.max_allowed_frames_in_flight; ++i)
+        acquire_semaphores.push_back(ImplBinarySemaphore::create(device, {.name = std::format("{} acquire {}", info.name.view(), i)}));
+    for (usize i = 0; i < images.size(); ++i)
+        present_semaphores.push_back(ImplBinarySemaphore::create(device, {.name = std::format("{} present {}", info.name.view(), i)}));
 
     if ((this->device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && !this->info.name.empty())
     {
@@ -445,7 +392,7 @@ void ImplSwapchain::full_cleanup()
     if (this->vk_swapchain != VK_NULL_HANDLE)
     {
         // Due to wsi limitations we need to wait idle before destroying the swapchain.
-        vkDeviceWaitIdle(this->device->vk_device);
+        [[maybe_unused]] auto const result = daxa_dvc_wait_idle(device);
         vkDestroySwapchainKHR(this->device->vk_device, this->vk_swapchain, nullptr);
     }
     if (this->vk_surface != VK_NULL_HANDLE)
@@ -458,27 +405,11 @@ void ImplSwapchain::full_cleanup()
             ImplDevice::zero_ref_callback,
             this->device->instance);
     }
-    // Clear all other fields.
-    // Other owned objects are handled by RAII.
-    *this = {};
-}
-
-auto ImplSwapchain::recreate_surface() -> daxa_Result
-{
-    if (this->vk_surface != nullptr)
-    {
-        vkDestroySurfaceKHR(this->device->instance->vk_instance, this->vk_surface, nullptr);
-    }
-
-    return create_surface(
-        this->device->instance,
-        std::bit_cast<daxa_NativeWindowInfo>(this->info.native_window_info),
-        &this->vk_surface);
 }
 
 void ImplSwapchain::zero_ref_callback(ImplHandle const * handle)
 {
-    auto * self = rc_cast<daxa_Swapchain>(handle);
+    auto * self = static_cast<ImplSwapchain *>(const_cast<ImplHandle *>(handle));
     if (self->device != nullptr)
     {
         self->full_cleanup();

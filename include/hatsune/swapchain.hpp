@@ -5,9 +5,13 @@
 #include <hatsune/gpu_resources.hpp>
 #include <hatsune/sync.hpp>
 
+#include <optional>
+#include <span>
+#include <variant>
+#include <vector>
+
 namespace hatsune
 {
-    // Must stay ABI compatible with VkSurfaceFormatKHR.
     struct SurfaceFormat
     {
         Format format = {};
@@ -21,7 +25,9 @@ namespace hatsune
 
     struct NativeWindowInfoXlib
     {
-        void * window = {};
+        // Borrowed Xlib Display* and Window. Both must outlive the swapchain.
+        void * display = {};
+        unsigned long window = {};
     };
 
     struct NativeWindowInfoWayland
@@ -32,7 +38,17 @@ namespace hatsune
         u32 height = {};
     };
 
-    using NativeWindowInfo = Variant<NativeWindowInfoWin32, NativeWindowInfoXlib, NativeWindowInfoWayland>;
+    using NativeWindowInfo = std::variant<NativeWindowInfoWin32, NativeWindowInfoXlib, NativeWindowInfoWayland>;
+
+    struct SurfaceInfo
+    {
+        ImageUsageFlags supported_usage = {};
+        std::vector<SurfaceFormat> formats;
+        std::vector<PresentMode> present_modes;
+
+        // Preferences are ordered. ColorSpace::MAX_ENUM matches any color space.
+        [[nodiscard]] auto choose_format(std::span<SurfaceFormat const> preferred = {}) const -> std::optional<SurfaceFormat>;
+    };
 
     struct SwapchainInfo
     {
@@ -76,12 +92,12 @@ namespace hatsune
         /// @return A swapchain image, that will be ready to render to when the acquire semaphore is signaled. This may return an empty image id if the swapchain is out of date.
         [[nodiscard]] auto acquire_next_image() -> ImageId;
         /// The acquire semaphore must be waited on in the first submission that uses the last acquired image.
-        /// This semaphore may change between acquires, so it needs to be re-queried after every current_acquire_semaphore call.
+        /// Query it again after each successful acquire_next_image call.
         /// @return The binary semaphore that is signaled when the last acquired image is ready to be used.
         [[nodiscard]] auto current_acquire_semaphore() const -> BinarySemaphore const &;
         /// @brief The present semaphore must be signaled in the last submission that uses the last acquired swapchain image.
         /// The present semaphore must be waited on in the present of the last acquired image.
-        /// This semaphore may change between acquires, so it needs to be re-queried after every current_acquire_semaphore call.
+        /// Query it again after each successful acquire_next_image call.
         /// @return The present semaphore that needs to be signaled and waited on for present of the last acquired image.
         [[nodiscard]] auto current_present_semaphore() const -> BinarySemaphore const &;
         /// @brief The last submission that uses the swapchain image needs to signal the timeline with the cpu value.
@@ -113,12 +129,10 @@ namespace hatsune
         ///         Calling resize will recreate the swapchain with the proper window size.
         /// WARNING:
         /// * Due to wsi limitations this function will WAIT IDLE THE DEVICE.
-        /// * If the function throws an error, The swapchain will be invalidated and unusable!
         void resize();
         /// @brief Recreates swapchain with new present mode.
         /// WARNING:
         /// * Due to wsi limitations this function will WAIT IDLE THE DEVICE.
-        /// * If the function throws an error, The swapchain will be invalidated and unusable!
         void set_present_mode(PresentMode present_mode);
         /// THREADSAFETY:
         /// * reference MUST NOT be read after the swapchain is destroyed

@@ -42,8 +42,10 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 - 实例和设备创建、特性筛选、属性查询统一使用 C++ 描述。Vulkan 属性逐字段转换，扩展属性使用 `std::optional`，不再假设两边内存布局相同。[设备测试](tests/device_properties)检查特性标志、可选属性、队列数和设备选择结果。
 - 公共 C++ 和 Slang 头已移除 Daxa 兼容宏，句柄直接持有各自的实现指针。引用计数由所属模块实例化。[句柄测试](tests/managed_handles)覆盖单一持有者的自赋值、复制和移动，以及提交后释放命令列表和信号量。
 - 设备初始化和日常提交统一走 `vkQueueSubmit2`。命令列表、信号量和跨队列等待直接读取 `std::span`，不再依赖句柄或 `std::pair` 的内存布局。提交前检查设备归属与资源 ID，包括 BLAS 和 TLAS。[句柄测试](tests/managed_handles)还覆盖零超时轮询、延迟销毁和一次提交 256 个时间线信号量。
+- 交换链、表面查询与二进制、时间线信号量使用原生 C++，已移除 `src/backend/swapchain.h`。`Device::query_surface()` 返回 `std::optional<SurfaceInfo>`，保留格式与色彩空间的配对；时间线信号统一使用 `signal_value()`。[X11 回归](tests/swapchain_x11)检查 FIFO、窗口尺寸变化、帧时间线和呈现 ID。
 
 ### 后续工作
 
 - 将构建期布局与运行时首次编译对照。目前首次编译只检查大小范围，布局比较从首次成功编译后开始。
-- 移除 `src/backend/` 中重复定义的私有镜像结构，直接使用 C++ 描述。
+- 移除 `src/backend/` 中命令录制、资源、事件与查询池等剩余私有镜像结构，直接使用 C++ 描述。
+- 补齐原生 Wayland 与 Win32 的窗口呈现回归。

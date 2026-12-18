@@ -88,8 +88,6 @@ inline auto make_subresource_layers(daxa_ImageArraySlice const & slice, VkImageA
     return make_subresource_layers(*r_cast<ImageArraySlice const *>(&slice), aspect);
 }
 
-auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_info, VkSurfaceKHR * out_surface) -> daxa_Result;
-
 void daxa_as_build_info_to_vk(
     daxa_Device device,
     daxa_TlasBuildInfo const * tlas_infos,

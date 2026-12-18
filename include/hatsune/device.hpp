@@ -546,14 +546,6 @@ namespace hatsune
         u64 offset = {};
     };
 
-    struct ChooseSwapchainSurfaceFormatInfo
-    {
-        NativeWindowInfo native_window_info = {};
-        // Leave this span completely empty for hatsune to select a surface format.
-        // For each preferred format, leave the color space as MAX_ENUM for hatsune to select it.
-        Span<SurfaceFormat const> preferred_formats = {};
-    };
-
     /**
      * @brief   Device represents a logical device that may be a virtual or physical gpu.
      *          Device manages all general gpu operations that are not handled by other objects.
@@ -762,11 +754,8 @@ namespace hatsune
         /// * reference MUST NOT be read after the device is destroyed.
         /// @return reference to device properties
         [[nodiscard]] auto properties() const -> DeviceProperties const &;
-        [[nodiscard]] auto get_supported_present_modes(NativeWindowInfo native_window_info) const -> std::vector<PresentMode>;
-        [[nodiscard]] auto get_supported_image_formats(NativeWindowInfo native_window_info) const -> std::vector<Format>;
-
-        // Set color space to MAX_ENUM to be ignored in selection.
-        [[nodiscard]] auto choose_swapchain_surface_format(ChooseSwapchainSurfaceFormatInfo const & info) const -> SurfaceFormat;
+        /// Returns no capabilities when the selected queue cannot present to this window.
+        [[nodiscard]] auto query_surface(NativeWindowInfo const & window, QueueType queue_type = QueueType::MAIN) const -> std::optional<SurfaceInfo>;
 
       protected:
         friend struct Instance;

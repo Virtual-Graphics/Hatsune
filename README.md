@@ -135,10 +135,33 @@ if (!pipeline->is_sbt_current(sbt.table)) {
 ctest --preset hatsune -LE gpu  # SBT 和代码生成的 CPU 测试
 ctest --preset hatsune -L offline -V  # 不加载运行时 Slang 编译器
 ctest --preset hatsune -L rt -V # 显式命令与 TaskGraph 光追回归
+ctest --preset hatsune -L wsi -V # Linux/X11：呈现与窗口尺寸变化
 VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 ctest --preset hatsune -V
 ```
 
 最后一条命令需要安装 Vulkan 验证层。GPU 测试也会检查输出中的 `VUID-` 和 `SYNC-HAZARD`，避免只看进程退出码而漏掉验证错误。
+
+### 查询窗口呈现能力
+
+`Device::query_surface()` 先检查当前设备的队列能否向窗口呈现，再返回支持的图像用途、格式与色彩空间组合和呈现模式。不支持时返回 `std::nullopt`。Xlib 使用应用已有的 `Display*` 和 `Window`，它们都必须活到交换链销毁之后。Linux 下不再强制覆盖应用选择的呈现模式。
+
+```cpp
+auto window = hatsune::NativeWindowInfoXlib{.display = display, .window = xid};
+if (auto surface = device.query_surface(window))
+{
+    if (auto format = surface->choose_format())
+    {
+        auto swapchain = device.create_swapchain({
+            .native_window_info = window,
+            .surface_format = *format,
+            .present_mode = hatsune::PresentMode::FIFO,
+        });
+        // 获取图像、提交命令、呈现。完整循环见下方测试。
+    }
+}
+```
+
+`choose_format()` 默认选择第一个可用组合，也可以传入按优先级排列的 `std::span<SurfaceFormat const>`。没有匹配项时返回 `std::nullopt`。参见 [X11 呈现回归](tests/swapchain_x11/main.cpp)，没有显示连接或无法呈现时会跳过。
 
 ### 等待一张图完成
 
@@ -177,7 +200,7 @@ cmake --build build/offline -j3
 ctest --test-dir build/offline -L offline --output-on-failure
 ```
 
-仅使用核心库与 SBT CPU 测试时无需 Slang 或 Python：
+仅构建核心库及其测试时无需 Slang 或 Python：
 
 ```sh
 cmake -S . -B build/core-only -G Ninja \

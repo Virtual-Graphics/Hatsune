@@ -18,5 +18,6 @@ Hatsune 直接修改 Daxa 的实现，保留上游 Git 历史。资源 ID、Bind
 - 使用 `VK_EXT_descriptor_heap` 与 Push Data，图形和计算切换到 `VK_EXT_shader_object`；光追管线与 Shader Object 共用描述符堆映射。
 - 增加构建期 Slang 反射生成 C++ 参数布局、资源元数据和内嵌 SPIR-V，离线示例不依赖 Slang 运行库。热重载按阶段检查参数布局，TaskGraph 可以直接绑定生成的参数字段。
 - 扩展 TaskGraph，使图可以分配 BLAS，显式声明加速结构构建任务，并返回每次执行的队列提交序号。
+- 使用 `vkQueueSubmit2` 和原生 C++ 提交描述。重写表面查询、交换链和信号量接口，移除 Linux 强制立即呈现的代码。
 
 `src/backend/` 和部分宏、内部函数名仍延续 Daxa 的实现方式。它们是迁移中的私有实现，不是面向用户的第二套 API。追溯某个文件时，可使用 `git log --follow -- <path>` 或 `git show fbfb358c:<upstream-path>`。

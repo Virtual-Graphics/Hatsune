@@ -4,136 +4,91 @@
 #include "impl_device.hpp"
 #include "impl_instance.hpp"
 
-// --- Begin API Functions ---
-
-auto daxa_dvc_create_binary_semaphore(daxa_Device device, daxa_BinarySemaphoreInfo const * info, daxa_BinarySemaphore * out_semaphore) -> daxa_Result
+namespace hatsune
 {
-    auto ret = ImplBinarySemaphore{};
-    ret.device = device;
-    ret.info = *reinterpret_cast<BinarySemaphoreInfo const *>(info);
-    VkSemaphoreCreateInfo const vk_semaphore_create_info{
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = {},
-    };
-    auto result = static_cast<daxa_Result>(vkCreateSemaphore(device->vk_device, &vk_semaphore_create_info, nullptr, &ret.vk_semaphore));
-    _DAXA_RETURN_IF_ERROR(result, result);
-    if ((device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && (!ret.info.name.view().empty()))
+    namespace
     {
-        VkDebugUtilsObjectNameInfoEXT const name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_SEMAPHORE,
-            .objectHandle = std::bit_cast<u64>(ret.vk_semaphore),
-            .pObjectName = ret.info.name.c_str(),
-        };
-        device->vkSetDebugUtilsObjectNameEXT(device->vk_device, &name_info);
-    }
-    ret.ref_count = 1;
-    device->inc_child_refcnt();
-    *out_semaphore = new ImplBinarySemaphore{};
-    **out_semaphore = ret;
-    return DAXA_RESULT_SUCCESS;
-}
+        template <typename Impl, typename Info>
+        auto create_semaphore(ImplDevice * device, Info const & info) -> Impl *
+        {
+            auto impl = std::make_unique<Impl>();
+            impl->device = device;
+            impl->info = info;
+            VkSemaphoreTypeCreateInfo type{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
+            if constexpr (std::same_as<Impl, ImplTimelineSemaphore>)
+            {
+                type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+                type.initialValue = info.initial_value;
+            }
+            VkSemaphoreCreateInfo const create{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type};
+            check_result(static_cast<daxa_Result>(vkCreateSemaphore(device->vk_device, &create, nullptr, &impl->vk_semaphore)), "failed to create semaphore");
+            if ((device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && !info.name.view().empty())
+            {
+                VkDebugUtilsObjectNameInfoEXT const name{
+                    .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
+                    .objectType = VK_OBJECT_TYPE_SEMAPHORE,
+                    .objectHandle = std::bit_cast<u64>(impl->vk_semaphore),
+                    .pObjectName = info.name.c_str(),
+                };
+                device->vkSetDebugUtilsObjectNameEXT(device->vk_device, &name);
+            }
+            device->inc_child_refcnt();
+            return impl.release();
+        }
+    } // namespace
 
-auto daxa_binary_semaphore_info(daxa_BinarySemaphore self) -> daxa_BinarySemaphoreInfo const *
-{
-    return reinterpret_cast<daxa_BinarySemaphoreInfo const *>(&self->info);
-}
-
-auto daxa_binary_semaphore_get_vk_semaphore(daxa_BinarySemaphore self) -> VkSemaphore
-{
-    return self->vk_semaphore;
-}
-
-auto daxa_dvc_create_timeline_semaphore(daxa_Device device, daxa_TimelineSemaphoreInfo const * info, daxa_TimelineSemaphore * out_semaphore) -> daxa_Result
-{
-    auto ret = ImplTimelineSemaphore{};
-    ret.device = device;
-    ret.info = *reinterpret_cast<TimelineSemaphoreInfo const *>(info);
-    VkSemaphoreTypeCreateInfo timeline_vk_semaphore{
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
-        .pNext = nullptr,
-        .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
-        .initialValue = info->initial_value,
-    };
-    VkSemaphoreCreateInfo const vk_semaphore_create_info{
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
-        .pNext = &timeline_vk_semaphore,
-        .flags = {},
-    };
-    auto result = static_cast<daxa_Result>(vkCreateSemaphore(device->vk_device, &vk_semaphore_create_info, nullptr, &ret.vk_semaphore));
-    _DAXA_RETURN_IF_ERROR(result, result);
-    if ((device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && (!ret.info.name.span().empty()))
+    auto ImplBinarySemaphore::create(ImplDevice * device, BinarySemaphoreInfo const & info) -> BinarySemaphore
     {
-        VkDebugUtilsObjectNameInfoEXT const name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_SEMAPHORE,
-            .objectHandle = std::bit_cast<u64>(ret.vk_semaphore),
-            .pObjectName = ret.info.name.c_str(),
-        };
-        device->vkSetDebugUtilsObjectNameEXT(device->vk_device, &name_info);
+        BinarySemaphore semaphore;
+        semaphore.object = create_semaphore<ImplBinarySemaphore>(device, info);
+        return semaphore;
     }
-    ret.ref_count = 1;
-    device->inc_child_refcnt();
-    *out_semaphore = new ImplTimelineSemaphore{};
-    **out_semaphore = ret;
-    return DAXA_RESULT_SUCCESS;
-}
 
-auto daxa_timeline_semaphore_info(daxa_TimelineSemaphore self) -> daxa_TimelineSemaphoreInfo const *
-{
-    return reinterpret_cast<daxa_TimelineSemaphoreInfo const *>(&self->info);
-}
+    auto Device::create_binary_semaphore(BinarySemaphoreInfo const & info) -> BinarySemaphore
+    {
+        return ImplBinarySemaphore::create(object, info);
+    }
 
-auto daxa_timeline_semaphore_get_value(daxa_TimelineSemaphore self, uint64_t * out_value) -> daxa_Result
-{
-    return static_cast<daxa_Result>(vkGetSemaphoreCounterValue(self->device->vk_device, self->vk_semaphore, out_value));
-}
+    auto Device::create_timeline_semaphore(TimelineSemaphoreInfo const & info) -> TimelineSemaphore
+    {
+        TimelineSemaphore semaphore;
+        semaphore.object = create_semaphore<ImplTimelineSemaphore>(object, info);
+        return semaphore;
+    }
 
-auto daxa_timeline_semaphore_set_value(daxa_TimelineSemaphore self, uint64_t value) -> daxa_Result
-{
-    VkSemaphoreSignalInfo const vk_semaphore_signal_info{
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO,
-        .pNext = nullptr,
-        .semaphore = self->vk_semaphore,
-        .value = value,
-    };
+    auto BinarySemaphore::info() const -> BinarySemaphoreInfo const & { return object->info; }
+    auto TimelineSemaphore::info() const -> TimelineSemaphoreInfo const & { return object->info; }
 
-    return static_cast<daxa_Result>(vkSignalSemaphore(self->device->vk_device, &vk_semaphore_signal_info));
-}
+    auto TimelineSemaphore::value() const -> u64
+    {
+        u64 current = {};
+        check_result(static_cast<daxa_Result>(vkGetSemaphoreCounterValue(object->device->vk_device, object->vk_semaphore, &current)), "failed to query timeline");
+        return current;
+    }
 
-auto daxa_timeline_semaphore_wait_for_value(daxa_TimelineSemaphore self, uint64_t value, uint64_t timeout) -> daxa_Result
-{
-    VkSemaphoreWaitInfo const vk_semaphore_wait_info{
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
-        .pNext = nullptr,
-        .flags = {},
-        .semaphoreCount = 1,
-        .pSemaphores = &self->vk_semaphore,
-        .pValues = &value,
-    };
+    void TimelineSemaphore::signal_value(u64 value)
+    {
+        VkSemaphoreSignalInfo const signal{
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO,
+            .semaphore = object->vk_semaphore,
+            .value = value,
+        };
+        check_result(static_cast<daxa_Result>(vkSignalSemaphore(object->device->vk_device, &signal)), "failed to signal timeline");
+    }
 
-    return static_cast<daxa_Result>(vkWaitSemaphores(self->device->vk_device, &vk_semaphore_wait_info, timeout));
-}
-
-auto daxa_timeline_semaphore_signal_value(daxa_TimelineSemaphore self, uint64_t value) -> daxa_Result
-{
-    VkSemaphoreSignalInfo const vk_semaphore_signal_info = {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO,
-        .pNext = nullptr,
-        .semaphore = self->vk_semaphore,
-        .value = value,
-    };
-
-    return static_cast<daxa_Result>(vkSignalSemaphore(self->device->vk_device, &vk_semaphore_signal_info));
-}
-
-auto daxa_timeline_semaphore_get_vk_semaphore(daxa_TimelineSemaphore self) -> VkSemaphore
-{
-    return self->vk_semaphore;
-}
+    auto TimelineSemaphore::wait_for_value(u64 value, u64 timeout_nanos) -> bool
+    {
+        VkSemaphoreWaitInfo const wait{
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+            .semaphoreCount = 1,
+            .pSemaphores = &object->vk_semaphore,
+            .pValues = &value,
+        };
+        auto const result = static_cast<daxa_Result>(vkWaitSemaphores(object->device->vk_device, &wait, timeout_nanos));
+        check_result(result, "failed to wait for timeline", {DAXA_RESULT_SUCCESS, DAXA_RESULT_TIMEOUT});
+        return result == DAXA_RESULT_SUCCESS;
+    }
+} // namespace hatsune
 
 auto daxa_dvc_create_event(daxa_Device device, daxa_EventInfo const * info, daxa_Event * out_event) -> daxa_Result
 {

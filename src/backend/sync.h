@@ -118,45 +118,6 @@ static const daxa_ImageBarrierInfo DAXA_DEFAULT_IMAGE_BARRIER_INFO = DAXA_ZERO_I
 typedef struct
 {
     daxa_SmallString name;
-} daxa_BinarySemaphoreInfo;
-
-static const daxa_BinarySemaphoreInfo DAXA_DEFAULT_BINARY_SEMAPHORE_INFO = DAXA_ZERO_INIT;
-
-daxa_BinarySemaphoreInfo const *
-daxa_binary_semaphore_info(daxa_BinarySemaphore binary_semaphore);
-
-VkSemaphore
-daxa_binary_semaphore_get_vk_semaphore(daxa_BinarySemaphore binary_semaphore);
-
-typedef struct
-{
-    uint64_t initial_value;
-    daxa_SmallString name;
-} daxa_TimelineSemaphoreInfo;
-
-static const daxa_TimelineSemaphoreInfo DAXA_DEFAULT_TIMELINE_SEMAPHORE_INFO = DAXA_ZERO_INIT;
-
-daxa_TimelineSemaphoreInfo const *
-daxa_timeline_semaphore_info(daxa_TimelineSemaphore timeline_semaphore);
-
-DAXA_NO_DISCARD daxa_Result
-daxa_timeline_semaphore_get_value(daxa_TimelineSemaphore timeline_semaphore, uint64_t * out_value);
-
-DAXA_NO_DISCARD daxa_Result
-daxa_timeline_semaphore_set_value(daxa_TimelineSemaphore timeline_semaphore, uint64_t value);
-
-DAXA_NO_DISCARD daxa_Result
-daxa_timeline_semaphore_wait_for_value(daxa_TimelineSemaphore timeline_semaphore, uint64_t value, uint64_t timeout);
-
-DAXA_NO_DISCARD daxa_Result
-daxa_timeline_semaphore_signal_value(daxa_TimelineSemaphore timeline_semaphore, uint64_t value);
-
-VkSemaphore
-daxa_timeline_semaphore_get_vk_semaphore(daxa_TimelineSemaphore timeline_semaphore);
-
-typedef struct
-{
-    daxa_SmallString name;
 } daxa_EventInfo;
 
 static const daxa_EventInfo DAXA_DEFAULT_EVENT_INFO = DAXA_ZERO_INIT;

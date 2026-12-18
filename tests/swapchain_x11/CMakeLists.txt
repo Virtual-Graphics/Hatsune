@@ -1,0 +1,8 @@
+find_package(X11 QUIET)
+if(X11_FOUND)
+    add_executable(hatsune_test_swapchain_x11 main.cpp)
+    target_link_libraries(hatsune_test_swapchain_x11 PRIVATE hatsune::core X11::X11)
+    add_test(NAME swapchain_x11 COMMAND hatsune_test_swapchain_x11)
+    hatsune_gpu_tests(swapchain_x11)
+    set_property(TEST swapchain_x11 APPEND PROPERTY LABELS wsi)
+endif()

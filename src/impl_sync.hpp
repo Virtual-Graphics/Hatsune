@@ -20,6 +20,7 @@ struct hatsune::ImplBinarySemaphore final : ImplHandle
     BinarySemaphoreInfo info = {};
     VkSemaphore vk_semaphore = {};
 
+    static auto create(ImplDevice * device, BinarySemaphoreInfo const & info) -> BinarySemaphore;
     static void zero_ref_callback(ImplHandle const * handle);
 };
 

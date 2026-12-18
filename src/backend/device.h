@@ -5,7 +5,6 @@
 #include "sync.h"
 #include "gpu_resources.h"
 #include "command_recorder.h"
-#include "swapchain.h"
 
 typedef struct
 {
@@ -153,16 +152,6 @@ typedef struct
 
 static daxa_BufferOffsetPair const DAXA_DEFAULT_BUFFER_OFFSET_PAIR_INFO = DAXA_ZERO_INIT;
 
-typedef struct
-{
-    daxa_NativeWindowInfo native_window_info;
-    // Leave this span completely empty for daxa to select a surface format.
-    // For each preferred format, set color space to VK_COLOR_SPACE_MAX_ENUM_KHR for daxa to select it.
-    daxa_SpanToConst(VkSurfaceFormatKHR) preferred_formats;
-} daxa_ChooseSwapchainSurfaceFormatInfo;
-
-static daxa_ChooseSwapchainSurfaceFormatInfo const DAXA_DEFAULT_CHOOSE_SWAPCHAIN_SURFACE_INFO = DAXA_ZERO_INIT;
-
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_device_memory_report(daxa_Device device, daxa_DeviceMemoryReport * report);
 DAXA_NO_DISCARD VkMemoryRequirements
@@ -275,13 +264,7 @@ DAXA_NO_DISCARD daxa_Result
 daxa_dvc_buffer_device_address_to_buffer(daxa_Device device, daxa_DeviceAddress address, daxa_BufferOffsetPair * out_buffer_offset_pair);
 
 DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * info, daxa_Swapchain * out_swapchain);
-DAXA_NO_DISCARD daxa_Result
 daxa_dvc_create_command_recorder(daxa_Device device, daxa_CommandRecorderInfo const * info, daxa_CommandRecorder * out_command_list);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_binary_semaphore(daxa_Device device, daxa_BinarySemaphoreInfo const * info, daxa_BinarySemaphore * out_binary_semaphore);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_timeline_semaphore(daxa_Device device, daxa_TimelineSemaphoreInfo const * info, daxa_TimelineSemaphore * out_timeline_semaphore);
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_create_event(daxa_Device device, daxa_EventInfo const * info, daxa_Event * out_event);
 DAXA_NO_DISCARD daxa_Result
@@ -301,15 +284,5 @@ DAXA_NO_DISCARD daxa_Result
 daxa_dvc_collect_garbage(daxa_Device device);
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_get_calibrated_timestamps(daxa_Device device, uint64_t * out_device_timestamp, uint64_t * out_host_timestamp, uint64_t * out_max_deviation);
-
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_report_supported_present_modes(daxa_Device device, daxa_NativeWindowInfo native_window, uint32_t * out_present_mode_count, VkPresentModeKHR * out_present_modes);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_report_supported_image_formats(daxa_Device device, daxa_NativeWindowInfo native_window, uint32_t * out_format_count, VkSurfaceFormatKHR * out_formats);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_choose_swapchain_surface_format(
-    daxa_Device device,
-    daxa_ChooseSwapchainSurfaceFormatInfo const * info,
-    VkSurfaceFormatKHR * out_format);
 
 #endif // #ifndef __DAXA_DEVICE_H__
