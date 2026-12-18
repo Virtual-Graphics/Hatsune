@@ -150,9 +150,15 @@ if (!pipeline->is_sbt_current(sbt.table)) {
 
 如果图中注册了 SBT，还要替换图的外部缓冲区并在录制时使用新表。自定义 SBT 的 `source_pipeline_id` 默认为零，兼容性由调用者负责。
 
-光追始终是核心 API 的一部分，不需要打开编译选项。示例分别通过 `Instance::try_choose_device()` 请求 `RAY_TRACING_PIPELINE` 或 `RAY_QUERY`，不要求两者同时存在。找不到满足条件的设备时返回 `77`，CTest 将对应测试标为跳过。无 GPU 时可以单独运行 CPU 测试。
+光追始终是核心 API 的一部分，不需要打开编译选项。示例分别通过 `Instance::try_choose_device()` 请求 `RAY_TRACING_PIPELINE` 或 `RAY_QUERY`，不要求两者同时存在。找不到满足条件的设备时返回 `77`，CTest 将对应测试标为跳过。
+
+### 按测试对象运行回归
+
+根目录的 [tests/](tests/) 只验证 Hatsune 本身。直接运行示例或依赖示例实现的测试放在 `examples/<示例名>/tests/`，由示例自己的 CMake 注册并标记为 `example`。例如，[光追命令行用例](examples/ray_tracing/tests/)跟随示例，[管线热重载与 SBT 校验](tests/ray_tracing_reload/)使用独立着色器，属于框架测试。
 
 ```sh
+ctest --preset hatsune -LE example  # 只运行 Hatsune 框架测试
+ctest --preset hatsune -L example   # 只运行示例测试
 ctest --preset hatsune -LE gpu  # SBT 和代码生成的 CPU 测试
 ctest --preset hatsune -L offline -V  # 不加载运行时 Slang 编译器
 ctest --preset hatsune -L rt -V # 显式命令与 TaskGraph 光追回归
@@ -213,7 +219,7 @@ target_link_libraries(my_app PRIVATE hatsune::task_graph hatsune::shader_manager
 | `hatsune::task_graph` | `<hatsune/utils/task_graph.hpp>` | 任务依赖、临时资源、同步和多队列调度 |
 | `hatsune::shader_manager` | `<hatsune/utils/pipeline_manager.hpp>` | `PipelineManager`，运行时 Slang 编译、缓存与热重载 |
 
-后两个目标分别依赖 `hatsune::core`，彼此独立。`HATSUNE_BUILD_TASK_GRAPH` 和 `HATSUNE_BUILD_SHADER_MANAGER` 默认开启。`HATSUNE_BUILD_TESTS`、`HATSUNE_BUILD_EXAMPLES` 仅在顶层构建时默认开启。开启测试时，光追回归会复用示例程序，即使关闭了独立示例目标的构建。
+后两个目标分别依赖 `hatsune::core`，彼此独立。`HATSUNE_BUILD_TASK_GRAPH` 和 `HATSUNE_BUILD_SHADER_MANAGER` 默认开启。`HATSUNE_BUILD_TESTS`、`HATSUNE_BUILD_EXAMPLES` 仅在顶层构建时默认开启。只有两个开关都开启时，才会注册已构建示例的测试。关闭 `HATSUNE_BUILD_EXAMPLES` 后，框架测试不会再引入示例目标。
 
 公共描述直接使用 `std::span`、`std::optional` 和 `std::variant`。`device.device_memory_report()` 一次返回持有资源列表和 `MemoryBlock` 句柄的 `DeviceMemoryReport`，无需预先查询数量或分配输出数组。采集这份调试快照时，调用方须避免并发创建或销毁资源。
 

@@ -22,3 +22,7 @@ if(HATSUNE_BUILD_OFFLINE)
     hatsune_compile_shader(hatsune_ray_tracing_offline NAME triangle_second_hit SOURCE triangle.slang ENTRY secondMaterial)
     hatsune_compile_shader(hatsune_ray_tracing_offline NAME triangle_miss SOURCE triangle.slang ENTRY miss)
 endif()
+
+if(HATSUNE_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()
