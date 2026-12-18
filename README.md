@@ -6,7 +6,7 @@ Hatsune is an independent fork of Daxa by Patrick Ahrens (Ipotrick) and contribu
 
 Hatsune 是面向 Vulkan 1.4 的 C++23 框架。公共接口只有 C++，源码着色器只支持 Slang。不依赖 VulcalEngine 或 Vulchovy，也不在 Daxa 之上再封装一层 RHI。
 
-Graphics 和 Compute 使用 **Shader Object**，Ray Tracing 使用专用 `VkPipeline` 和 SBT。三者共享 Bindless 描述符堆、Buffer Device Address 和 Push Data。TaskGraph 可以调度计算、复制、加速结构构建与光追。详见[迁移进度](HATSUNE.md)。
+Graphics 和 Compute 使用 **Shader Object**，Ray Tracing 使用专用 `VkPipeline` 和 SBT。三者共享 Bindless 描述符堆、Buffer Device Address 和 Push Data。TaskGraph 可以调度光栅、计算、复制、加速结构构建与光追。详见[迁移进度](HATSUNE.md)。
 
 运行设备必须支持 Vulkan 1.4、`VK_EXT_descriptor_heap`（至少 256 字节 Push Data）、`VK_EXT_shader_object`、Shader Draw Parameters 和 `drawIndirectCount`；不提供旧描述符集或传统图形、计算管线回退。Mesh/Task Shader 和光追按设备能力单独检测。`try_choose_device()` 与创建设备共用同一套堆布局检查：`DeviceInfo::max_allowed_*` 受资源 ID 位宽和实际堆容量约束，不再受传统描述符集上限约束。
 
@@ -23,6 +23,23 @@ ctest --preset hatsune
 ```
 
 `hatsune` 是 Debug 预设。将三条命令中的 `hatsune` 换成 `release` 可构建和测试 Release。
+
+### 实时渲染示例：Orrery
+
+![Hatsune 离屏渲染的机械星盘、悬浮晶体和落日湖面](examples/realtime_renderer/preview.webp)
+
+[实时示例](examples/realtime_renderer/)使用 TaskGraph 和运行时 Slang，不需要光追硬件或外部模型。窗口模式需要带对应原生后端的 GLFW 3.4+。未找到 GLFW 时仍可构建、离屏渲染和运行像素测试。
+
+```sh
+renderer=./build/hatsune/examples/realtime_renderer/hatsune_realtime_renderer
+"$renderer"                        # 交互窗口
+"$renderer" --capture orrery.ppm   # 无窗口，输出 1280×720 的初始画面
+ctest --preset hatsune -L realtime -V
+```
+
+左键拖动或 `WASD` 环绕，滚轮缩放，`Q` / `E` 调整曝光，空格暂停动画，`R` 重置视图，`Esc` 退出。窗口运行时可编辑 `.slang` 文件，编译失败会保留当前管线。修改参数布局或计算工作组大小后需要重新构建宿主程序。
+
+[渲染图](examples/realtime_renderer/renderer.cpp)先上传物体姿态，再绘制 HDR 场景和天空，用计算着色器做色调映射，最后选择窗口合成或离屏读回。[窗口循环](examples/realtime_renderer/window.cpp)管理两个可复用的帧槽。每个槽持有自己的图和完成信号，不依赖交换链返回的图像索引。动态渲染的 `CLEAR`、`LOAD` 和绘制命令由示例显式录制，TaskGraph 根据声明的资源访问安排同步。
 
 ### 着色器与参数
 
@@ -191,7 +208,7 @@ if (auto surface = device.query_surface(window))
 
 `choose_format()` 默认选择第一个可用组合，也可以传入按优先级排列的 `std::span<SurfaceFormat const>`。没有匹配项时返回 `std::nullopt`。Wayland 下，窗口尺寸或缩放比例变化后，调用 `swapchain.resize({width, height})` 并传入帧缓冲的**像素尺寸**，不要传逻辑窗口尺寸。X11 和 Win32 使用窗口系统报告的尺寸，调用 `swapchain.resize()` 即可。
 
-[X11](tests/swapchain_x11)、[原生 Wayland](tests/swapchain_wayland) 和 [Win32](tests/swapchain_win32) 共用[六帧呈现测试](tests/swapchain_present.hpp)，第 4 帧调整窗口大小。Wayland 测试需要 `wayland-client` 和带 Wayland 支持的 GLFW 3.4+，不会回退到 XWayland。GLFW 只用于测试，核心库不依赖它。Linux 两条路径已实测，Win32 尚待 Windows 环境编译和实测。
+[X11](tests/swapchain_x11)、[原生 Wayland](tests/swapchain_wayland) 和 [Win32](tests/swapchain_win32) 共用[六帧呈现测试](tests/swapchain_present.hpp)，第 4 帧调整窗口大小。Wayland 测试需要 `wayland-client` 和带 Wayland 支持的 GLFW 3.4+，不会回退到 XWayland。只有实时示例的窗口模式和 Wayland 测试使用 GLFW，核心库不依赖它。Linux 两条路径已实测，Win32 尚待 Windows 环境编译和实测。
 
 ### 等待一张图完成
 
@@ -223,7 +240,7 @@ target_link_libraries(my_app PRIVATE hatsune::task_graph hatsune::shader_manager
 
 公共描述直接使用 `std::span`、`std::optional` 和 `std::variant`。`device.device_memory_report()` 一次返回持有资源列表和 `MemoryBlock` 句柄的 `DeviceMemoryReport`，无需预先查询数量或分配输出数组。采集这份调试快照时，调用方须避免并发创建或销毁资源。
 
-`HATSUNE_BUILD_OFFLINE` 控制示例和测试的离线版本，默认跟随首次配置的 `HATSUNE_BUILD_SHADER_MANAGER`。单独打开离线版本可在没有 Slang 运行库依赖的情况下运行同样的场景。离线光追程序名为 `hatsune_ray_tracing_offline`，命令行参数与运行时版本相同。
+`HATSUNE_BUILD_OFFLINE` 控制示例和测试的离线版本，默认跟随首次配置的 `HATSUNE_BUILD_SHADER_MANAGER`。关闭运行时编译并单独开启离线版本时，可运行光追示例和提供离线变体的框架测试，不构建实时渲染示例。离线光追程序名为 `hatsune_ray_tracing_offline`，命令行参数与运行时版本相同。
 
 ```sh
 cmake -S . -B build/offline -G Ninja -DCMAKE_BUILD_TYPE=Release \

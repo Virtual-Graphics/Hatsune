@@ -52,6 +52,13 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 - [呈现回归](tests/swapchain_present.hpp)在第 4 帧调整窗口尺寸，检查 6 帧 FIFO 呈现的图像尺寸、时间线和呈现 ID。[X11](tests/swapchain_x11) 和[原生 Wayland](tests/swapchain_wayland) 已在 AMD RENOIR 与 RTX 3060 Laptop 上实测。Wayland 的 `resize()` 接受帧缓冲像素尺寸；[Win32](tests/swapchain_win32) 已接入同一测试，尚未在 Windows 上验证。
 - [Mesh/Task 回归](tests/mesh_shader)在 RTX 3060 Laptop 上分别使用运行时 Slang 和离线 SPIR-V 执行直接、间接和带计数的间接绘制，均读回 `[39, 46, 39]`。设备筛选与创建现在都要求 `drawIndirectCount`，Mesh/Task 仍按硬件能力选择。
 
+## 9. 用实时渲染器验证框架边界
+
+- [Orrery](examples/realtime_renderer/)把场景、相机、帧槽和窗口循环留在示例。一次性模型和纹理上传直接录制命令，每帧的姿态上传、前向绘制、天空、色调映射和呈现或读回使用 [TaskGraph](examples/realtime_renderer/renderer.cpp)。两条路径可以共存，不要求应用采用统一帧管理器。
+- 图声明颜色与深度附件的读写，回调决定何时开始和结束动态渲染。前向绘制清除两个附件，天空加载它们，只覆盖深度仍为远平面的像素。`ti.bind()` 把图资源写入 Slang 生成的参数，采样器、相机和曝光由示例填写。没有新增渲染 DSL 或扩展框架 API。
+- [窗口循环](examples/realtime_renderer/window.cpp)在重用帧槽前等待该槽上次提交，获取图像后用 `set_image()` 替换外部目标，调整尺寸时释放旧图并重建交换链。两个帧槽独立于交换链图像索引。已在 AMD RENOIR 和 RTX 3060 Laptop 上验证原生 Wayland 与 X11 的连续呈现和尺寸变化。
+- [示例回归](examples/realtime_renderer/tests/)使用 383×217 的离屏目标验证边缘工作组、非零 `first_vertex` 的晶体、背景、动画和曝光回放。窗口测试在第 5 帧后改变尺寸，第 12 帧后检查时间线。它们与[光追示例回归](examples/ray_tracing/tests/)都由对应示例注册，根目录 [tests/](tests/) 只保留框架测试。
+
 ### 后续工作
 
 - 在 Windows 上编译并运行 Win32 交换链回归，检查窗口缩放与呈现同步。

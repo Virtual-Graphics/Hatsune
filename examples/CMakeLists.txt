@@ -1,3 +1,6 @@
 if(TARGET hatsune::shader_manager OR HATSUNE_BUILD_OFFLINE)
     add_subdirectory(ray_tracing)
 endif()
+if(TARGET hatsune::task_graph AND TARGET hatsune::shader_manager)
+    add_subdirectory(realtime_renderer)
+endif()

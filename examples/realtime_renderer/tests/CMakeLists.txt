@@ -1,0 +1,11 @@
+add_executable(hatsune_test_realtime_renderer main.cpp)
+target_link_libraries(hatsune_test_realtime_renderer PRIVATE hatsune_orrery)
+add_test(NAME realtime_renderer COMMAND hatsune_test_realtime_renderer)
+hatsune_gpu_tests(realtime_renderer)
+set_property(TEST realtime_renderer APPEND PROPERTY LABELS example realtime task_graph)
+
+if(has_window)
+    add_test(NAME realtime_present COMMAND hatsune_realtime_renderer --smoke)
+    hatsune_gpu_tests(realtime_present)
+    set_property(TEST realtime_present APPEND PROPERTY LABELS example realtime task_graph wsi)
+endif()
