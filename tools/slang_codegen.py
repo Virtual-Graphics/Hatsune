@@ -1,6 +1,7 @@
 """Generate a checked C++ push-data layout and an optional embedded Slang shader."""
 
 import argparse
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
@@ -14,31 +15,171 @@ SCALARS = {
 RESOURCE_IDS = {'BufferId', 'ImageViewId', 'SamplerId', 'TlasId'}
 
 
+CPP_KEYWORDS = set('''alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t
+char16_t char32_t class compl concept const consteval constexpr constinit const_cast continue co_await
+co_return co_yield decltype default delete do double dynamic_cast else enum explicit export extern false
+float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or
+or_eq private protected public register reinterpret_cast requires return short signed sizeof static
+static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename
+union unsigned using virtual void volatile wchar_t while xor xor_eq'''.split())
+
+
 def identifier(name):
-    if not re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9]*', name):
+    if (not re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9]*', name) or name in CPP_KEYWORDS
+            or '__' in name or re.match(r'_[A-Z]', name)):
         raise ValueError(f'not a C++ identifier: {name!r}')
     return name
 
 
-def cpp_type(t):
-    kind = t['kind']
-    if kind == 'scalar' and t['scalarType'] in SCALARS:
-        return SCALARS[t['scalarType']]
-    if kind == 'pointer':
-        return '::hatsune::DeviceAddress'
-    if kind == 'struct' and t.get('name') in RESOURCE_IDS:
-        # Slang JSON omits the namespace. Do not mistake an unrelated struct
-        # with the same short name for a Hatsune ID.
-        fields = t['fields']
-        if (len(fields) == 1 and fields[0]['name'] == 'value'
-                and fields[0]['type'].get('scalarType') == 'uint64'):
-            return f"::hatsune::{t['name']}"
-    if kind in ('vector', 'array') and t['elementCount'] > 0:
-        return f"std::array<{cpp_type(t['elementType'])}, {t['elementCount']}>"
-    raise ValueError(f"unsupported Slang type: {t.get('name', t.get('scalarType', kind))}")
+def matrix_layouts(binary):
+    """Slang JSON omits matrix order. Read decorations on the actual PushConstant type.
+
+    Index by byte offset (of element zero for arrays), not optional debug names.
+    Slang lowers arrays through single-member structs and transposes SPIR-V matrix
+    types, so SPIR-V RowMajor denotes column-major *Slang* storage and vice versa.
+    """
+    words = struct.unpack(f'<{len(binary) // 4}I', binary)
+    structs, arrays, pointers, decorations = {}, {}, {}, {}
+    root = None
+    pos = 5
+    while pos < len(words):
+        length, op = divmod(words[pos], 65536)
+        if not length or pos + length > len(words):
+            raise ValueError('invalid SPIR-V instruction length')
+        args = words[pos + 1:pos + length]
+        pos += length
+        if op == 28:  # OpTypeArray
+            arrays[args[0]] = args[1]
+        elif op == 30:  # OpTypeStruct
+            structs[args[0]] = args[1:]
+        elif op == 32 and args[1] == 9:  # OpTypePointer PushConstant
+            pointers[args[0]] = args[2]
+        elif op == 59 and args[2] == 9:  # OpVariable PushConstant
+            root = pointers[args[0]]
+        elif op == 72:  # OpMemberDecorate
+            decorations.setdefault(args[:2], {})[args[2]] = args[3:]
+
+    layouts = {}
+
+    def visit(type_id, base):
+        if type_id in arrays:
+            visit(arrays[type_id], base)
+        for index, member in enumerate(structs.get(type_id, ())):
+            info = decorations.get((type_id, index), {})
+            if 35 not in info:  # Offset
+                continue
+            offset = base + info[35][0]
+            if 7 in info:  # MatrixStride
+                if (4 in info) == (5 in info) or offset in layouts:
+                    raise ValueError(f'ambiguous matrix decoration at byte {offset}')
+                layouts[offset] = ('COLUMN_MAJOR' if 4 in info else 'ROW_MAJOR', info[7][0])
+            visit(member, offset)
+
+    visit(root, 0)
+    return layouts
 
 
-def push_layout(parameters):
+def align_up(size, alignment):
+    return (size + alignment - 1) // alignment * alignment
+
+
+@dataclass(frozen=True)
+class Layout:
+    cpp: str
+    size: int  # Slang excludes tail padding, including on the last array element.
+    alignment: int
+
+    @property
+    def stride(self):
+        return align_up(self.size, self.alignment)
+
+
+class Generator:
+    def __init__(self, matrices):
+        self.matrices = matrices
+        self.declarations = {}
+        self.active = set()
+
+    def field_type(self, t, path, offset):
+        kind = t['kind']
+        if kind == 'scalar' and t['scalarType'] in SCALARS:
+            size = 8 if t['scalarType'].endswith('64') else 4
+            return Layout(SCALARS[t['scalarType']], size, size)
+        if kind == 'pointer':
+            return Layout('::hatsune::DeviceAddress', 8, 8)
+        if kind == 'struct':
+            name = identifier(t['name'])
+            if name in RESOURCE_IDS:
+                # Slang JSON omits namespaces. Require the exact ID representation.
+                fields = t['fields']
+                if (len(fields) != 1 or fields[0]['name'] != 'value'
+                        or fields[0]['type'].get('scalarType') != 'uint64'
+                        or fields[0]['binding']['offset'] != 0 or fields[0]['binding']['size'] != 8):
+                    raise ValueError(f'{path}: unsupported Slang type: {name}')
+                return Layout(f'::hatsune::{name}', 8, 8)
+            if name in {'Params', 'shader_info', 'spirv', 'reflected_size', 'push_data_size',
+                        'source_entry', 'heap_bindings', 'thread_group_size', 'std'}:
+                raise ValueError(f'{path}: reserved generated name {name}')
+            return self.structure(t, name, path, offset)
+        if kind in ('vector', 'array') and t['elementCount'] > 0:
+            count = t['elementCount']
+            element = self.field_type(t['elementType'], path + '[]', offset)
+            if kind == 'array' and t.get('uniformStride') != element.stride:
+                raise ValueError(f'{path}: incompatible array stride, expected {element.stride}')
+            return Layout(f'std::array<{element.cpp}, {count}>',
+                          (count - 1) * element.stride + element.size, element.alignment)
+        if kind == 'matrix':
+            if offset not in self.matrices:
+                raise ValueError(f'{path}: missing SPIR-V matrix layout at byte {offset}')
+            order, stride = self.matrices[offset]
+            rows, cols = t['rowCount'], t['columnCount']
+            element = self.field_type(t['elementType'], path, offset)
+            if not (rows > 0 and cols > 0 and stride == element.size * (rows if order == 'COLUMN_MAJOR' else cols)):
+                raise ValueError(f'{path}: incompatible matrix stride {stride}')
+            cpp = f'::hatsune::ShaderMatrix<{element.cpp}, {rows}, {cols}, ::hatsune::MatrixLayout::{order}>'
+            return Layout(cpp, rows * cols * element.size, element.alignment)
+        raise ValueError(f"{path}: unsupported Slang type: {t.get('name', t.get('scalarType', kind))}")
+
+    def structure(self, t, name, path, base):
+        if name in self.active or not t['fields']:
+            raise ValueError(f'{path}: recursive or empty struct {name}')
+        self.active.add(name)
+        lines = [f'    struct {name}', '    {']
+        checks = []
+        names = set()
+        end, used, alignment = 0, 0, 1
+        for field in t['fields']:
+            member = identifier(field['name'])
+            where = f'{path}.{member}'
+            if member in names or member == name:
+                raise ValueError(f'{where}: conflicting member name')
+            names.add(member)
+            binding = field['binding']
+            offset = binding['offset']
+            layout = self.field_type(field['type'], where, base + offset)
+            if offset != align_up(end, layout.alignment) or binding['size'] != layout.size:
+                raise ValueError(f'{where}: incompatible C++ offset or size (including nested tail padding)')
+            if field['type']['kind'] == 'array' and binding.get('elementStride') != field['type']['uniformStride']:
+                raise ValueError(f'{where}: inconsistent array stride')
+            lines.append(f'        {layout.cpp} {member}{{}};')
+            checks.extend([
+                f'    static_assert(offsetof({name}, {member}) == {offset});',
+                f'    static_assert(sizeof({name}::{member}) == {layout.stride});',
+            ])
+            used = offset + layout.size
+            end = offset + layout.stride
+            alignment = max(alignment, layout.alignment)
+        result = Layout(name, used, alignment)
+        lines.extend(['    };',
+                      f'    static_assert(std::is_standard_layout_v<{name}> && std::is_trivially_copyable_v<{name}>);',
+                      f'    static_assert(sizeof({name}) == {result.stride} && alignof({name}) == {alignment});', *checks])
+        self.active.remove(name)
+        if self.declarations.setdefault(name, lines) != lines:
+            raise ValueError(f'{path}: conflicting definitions of {name}')
+        return result
+
+
+def push_layout(parameters, matrices=None):
     blocks = [p for p in parameters if p.get('binding', {}).get('kind') == 'pushConstantBuffer']
     if not blocks:
         return '    inline constexpr std::uint32_t push_data_size = 0;'
@@ -48,34 +189,20 @@ def push_layout(parameters):
     size = element['binding']['size']
     if element['type']['kind'] != 'struct' or not 0 < size <= 256 or size % 4:
         raise ValueError(f'expected a push-data struct with a 4-byte multiple size in [4, 256], got {size}')
-    lines = ['    struct Params', '    {']
-    checks = []
-    for field in element['type']['fields']:
-        name = identifier(field['name'])
-        binding = field['binding']
-        try:
-            field_type = cpp_type(field['type'])
-        except ValueError as error:
-            raise ValueError(f'Params.{name}: {error}') from error
-        lines.append(f'        {field_type} {name}{{}};')
-        checks.extend([
-            f"    static_assert(offsetof(Params, {name}) == {binding['offset']});",
-            f"    static_assert(sizeof(Params::{name}) == {binding['size']});",
-        ])
-    lines.extend(['    };', '    static_assert(std::is_standard_layout_v<Params> && std::is_trivially_copyable_v<Params>);'])
-    lines.extend(checks)
-    # Slang reports the last byte used, while C++ includes tail padding. All
-    # field offsets and widths must match, and only tail padding is permitted.
+    generator = Generator(matrices or {})
+    params = generator.structure(element['type'], 'Params', 'Params', 0)
+    if params.size != size:
+        raise ValueError(f'Params: inconsistent reflected size {size}, expected {params.size}')
+    lines = [line for declaration in generator.declarations.values() for line in declaration]
     lines.extend([
         f'    inline constexpr std::uint32_t reflected_size = {size};',
-        '    static_assert(sizeof(Params) == (reflected_size + alignof(Params) - 1) / alignof(Params) * alignof(Params));',
         '    inline constexpr std::uint32_t push_data_size = sizeof(Params);',
         '    static_assert(push_data_size <= ::hatsune::MAX_PUSH_DATA_SIZE);',
     ])
     return '\n'.join(lines)
 
 
-def layout_header(name, entry, reflection):
+def layout_header(name, entry, reflection, matrices=None):
     entries = reflection['entryPoints']
     if len(entries) != 1 or entries[0]['name'] != entry:
         raise ValueError(f'expected a single entry point named {entry}')
@@ -95,6 +222,7 @@ def layout_header(name, entry, reflection):
     return f'''// Generated from Slang reflection. Do not edit.
 #pragma once
 #include <hatsune/hatsune.hpp>
+#include <hatsune/shader_matrix.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -104,7 +232,7 @@ namespace hatsune::shaders::{identifier(name)}
 {{
     inline constexpr char source_entry[] = "{identifier(entry)}";
     inline constexpr std::array<std::uint32_t, {len(slots)}> heap_bindings{{{bindings}}};
-{groups}{push_layout(reflection.get('parameters', []))}
+{groups}{push_layout(reflection.get('parameters', []), matrices)}
 }}
 '''
 
@@ -140,11 +268,12 @@ def main():
     base = args.base
     try:
         reflection = json.loads(base.with_suffix('.json').read_text(encoding='utf-8'))
-        layout = layout_header(base.name, args.entry, reflection)
-        spirv = spirv_header(base.name, base.with_suffix('.spv').read_bytes())
+        binary = base.with_suffix('.spv').read_bytes()
+        spirv = spirv_header(base.name, binary)
+        layout = layout_header(base.name, args.entry, reflection, matrix_layouts(binary))
         base.with_suffix('.hpp').write_text(layout, encoding='utf-8')
         base.with_suffix('.spv.hpp').write_text(spirv, encoding='utf-8')
-    except (OSError, ValueError, TypeError, KeyError) as error:
+    except (OSError, ValueError, TypeError, KeyError, IndexError) as error:
         parser.error(f'{base.name} ({args.entry}): {error}')
 
 

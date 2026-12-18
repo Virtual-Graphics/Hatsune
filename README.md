@@ -60,9 +60,11 @@ recorder.push_data(fill::Params{.destination = output}); // output 是 BufferId
 recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
 ```
 
-`Params` 由单个全局 `[[vk::push_constant]] ConstantBuffer<T>` 生成。支持 32/64 位整数和浮点、向量、定长数组、设备指针、`BufferId`、`ImageViewId`、`SamplerId` 和 `TlasId`。生成的断言检查每个字段的偏移和宽度，并允许 C++ 结构体末尾的对齐填充。矩阵、自定义嵌套结构等尚不支持的类型会报错。无参数块时只有 `push_data_size = 0`，不生成 `Params`。`heap_bindings` 列出该入口使用的堆绑定编号，`source_entry` 是 Slang 入口名；`shader_info()` 使用 SPIR-V 的入口名 `main`。
+`Params` 由单个全局 `[[vk::push_constant]] ConstantBuffer<T>` 生成。支持 32/64 位整数和浮点、向量、浮点矩阵、嵌套结构、定长多维数组、设备指针、`BufferId`、`ImageViewId`、`SamplerId` 和 `TlasId`。生成器逐层验证偏移、大小和数组步长，允许 C++ 尾部对齐填充；如果 Slang 把下一个字段放进了嵌套结构的尾部填充，或布局无法确认，生成器会报错而不生成错误的 C++ 类型。无参数块时只有 `push_data_size = 0`，不生成 `Params`。`heap_bindings` 列出该入口使用的堆绑定编号，`source_entry` 是 Slang 入口名；`shader_info()` 使用 SPIR-V 的入口名 `main`。
 
-运行时编译与离线编译都使用标量布局、列主序。`PipelineManager` 会拒绝小于反射所需字节数的 Push Data 声明，并将声明大小纳入缓存键。热重载不能替代 C++ 重编译：改动字段类型或顺序后须重新构建宿主程序。
+运行时编译与离线编译都使用标量布局，矩阵默认列主序。`ShaderMatrix` 用 `matrix(row, column)` 访问，索引顺序和 Slang 的 `matrix[row][column]` 一致。Slang JSON 不含显式主序，生成器从对应 SPIR-V 参数块读取矩阵装饰，检查步长；无法取得装饰时不猜测。见[运行时与离线读回测试](tests/slang_layout/main.cpp)。
+
+`PipelineManager` 会拒绝小于反射所需字节数的 Push Data 声明，并将声明大小纳入缓存键。热重载不能替代 C++ 重编译：改动字段类型或顺序后须重新构建宿主程序。
 
 ### 无窗口光追示例
 
