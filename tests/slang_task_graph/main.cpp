@@ -40,6 +40,7 @@ auto run(hs::Device & device, [[maybe_unused]] bool inline_source = false) -> in
         .source = inline_source ? hs::ShaderSource{hs::ShaderCode{"#include \"fill.slang\"\n"}} : hs::ShaderSource{hs::ShaderFile{"fill.slang"}},
         .entry_point = address::source_entry,
         .defines = {{"USE_BINDLESS", use_id ? "1" : "0"}, {"USE_IMAGE", use_image ? "1" : "0"}},
+        .expected_push_layout = use_image ? image::push_layout : use_id ? bindless::push_layout : address::push_layout,
         .push_data_size = sizeof(Params),
     });
     if (result.is_err())

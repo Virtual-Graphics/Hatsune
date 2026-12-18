@@ -30,13 +30,13 @@ class Diagnostics(unittest.TestCase):
             codegen.push_layout([block(24, matrix)], {0: ('COLUMN_MAJOR', 12)})
 
     def test_array_stride(self):
-        array = {'kind': 'array', 'elementType': {'kind': 'pointer'}, 'uniformStride': 4, 'elementCount': 2}
+        array = {'kind': 'array', 'elementType': {'kind': 'pointer', 'valueType': 'uint'}, 'uniformStride': 4, 'elementCount': 2}
         with self.assertRaisesRegex(ValueError, 'incompatible array stride'):
             codegen.push_layout([block(16, array)])
 
     def test_nested_struct(self):
         inner = {'kind': 'struct', 'name': 'Nested', 'fields': [
-            {'name': 'addr', 'type': {'kind': 'pointer'}, 'binding': {'size': 8, 'offset': 0}}]}
+            {'name': 'addr', 'type': {'kind': 'pointer', 'valueType': 'uint'}, 'binding': {'size': 8, 'offset': 0}}]}
         data = block(16, inner)
         fields = data['type']['elementVarLayout']['type']['fields']
         fields[0]['binding']['size'] = 8
@@ -52,7 +52,7 @@ class Diagnostics(unittest.TestCase):
     def test_no_reuse_of_nested_tail_padding(self):
         scalar = {'kind': 'scalar', 'scalarType': 'float32'}
         inner = {'kind': 'struct', 'name': 'Item', 'fields': [
-            {'name': 'addr', 'type': {'kind': 'pointer'}, 'binding': {'size': 8, 'offset': 0}},
+            {'name': 'addr', 'type': {'kind': 'pointer', 'valueType': 'uint'}, 'binding': {'size': 8, 'offset': 0}},
             {'name': 'x', 'type': scalar, 'binding': {'size': 4, 'offset': 8}}]}
         data = block(16, inner)
         fields = data['type']['elementVarLayout']['type']['fields']
@@ -64,11 +64,11 @@ class Diagnostics(unittest.TestCase):
     def test_invalid_size(self):
         for size in [0, 3, 260]:
             with self.assertRaisesRegex(ValueError, 'push-data struct'):
-                codegen.push_layout([block(size, {'kind': 'pointer'})])
+                codegen.push_layout([block(size, {'kind': 'pointer', 'valueType': 'uint'})])
 
     def test_duplicate_blocks(self):
         with self.assertRaisesRegex(ValueError, 'at most one'):
-            codegen.push_layout([block(8, {'kind': 'pointer'})] * 2)
+            codegen.push_layout([block(8, {'kind': 'pointer', 'valueType': 'uint'})] * 2)
 
     def test_unmapped_descriptor(self):
         resource = {'name': 'unusedSet', 'binding': {'kind': 'descriptorTableSlot', 'index': 6, 'used': 1}}

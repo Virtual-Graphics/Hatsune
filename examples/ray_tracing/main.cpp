@@ -197,11 +197,15 @@ auto main(int argc, char ** argv) -> int
 #else
     auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
     auto const source = hs::ShaderFile{"triangle.slang"};
+    auto const stage = [&](char const * entry) {
+        return hs::ShaderCompileInfo{.source = source, .entry_point = entry, .expected_push_layout = hs::shaders::triangle_raygen::push_layout};
+    };
     if (query)
     {
         auto result = manager.add_compute_pipeline({
             .source = source,
             .entry_point = "query",
+            .expected_push_layout = hs::shaders::triangle_raygen::push_layout,
             .push_data_size = sizeof(Params),
         });
         if (result.is_err())
@@ -214,9 +218,9 @@ auto main(int argc, char ** argv) -> int
     else
     {
         auto result = manager.add_ray_tracing_pipeline({
-            .ray_gen_infos = {{.source = source, .entry_point = "raygen"}},
-            .closest_hit_infos = {{.source = source, .entry_point = "closestHit"}, {.source = source, .entry_point = "secondMaterial"}},
-            .miss_hit_infos = {{.source = source, .entry_point = "miss"}},
+            .ray_gen_infos = {stage("raygen")},
+            .closest_hit_infos = {stage("closestHit"), stage("secondMaterial")},
+            .miss_hit_infos = {stage("miss")},
             .shader_groups_infos = {groups.begin(), groups.end()},
             .max_ray_recursion_depth = 1,
             .push_data_size = sizeof(Params),

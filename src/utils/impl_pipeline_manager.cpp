@@ -80,6 +80,7 @@ namespace hatsune
         ret.enable_debug_info = src.enable_debug_info;
         ret.create_flags = src.create_flags;
         ret.required_subgroup_size = src.required_subgroup_size;
+        ret.expected_push_layout = src.expected_push_layout;
         return ret;
     }
 
@@ -656,6 +657,24 @@ namespace hatsune
         return reload;
     };
 
+    static auto layout_mismatch(std::string const & name, std::string const & expected, std::string const & actual) -> std::string
+    {
+        auto before = std::istringstream{expected};
+        auto after = std::istringstream{actual};
+        std::string stage, old_field, new_field;
+        std::getline(before, stage);
+        std::getline(after, new_field);
+        do
+        {
+            old_field.clear();
+            new_field.clear();
+            std::getline(before, old_field);
+            std::getline(after, new_field);
+        } while (before && after && old_field == new_field);
+        return std::format("{}[{}] incompatible Slang push-data layout; rebuild host parameters.\nOld: {}\nNew: {}",
+                           name, stage, old_field, new_field);
+    }
+
     // Both reload paths commit only after all of this pipeline's stages passed.
     // A registered null pipeline has no baseline until its first successful compile.
     template <typename State>
@@ -673,20 +692,7 @@ namespace hatsune
             auto const [old_stage, new_stage] = std::ranges::mismatch(state.push_layouts, next.push_layouts);
             if (old_stage == state.push_layouts.end() || new_stage == next.push_layouts.end())
                 return PipelineReloadError{"Incompatible shader stage count"};
-            auto before = std::istringstream{*old_stage};
-            auto after = std::istringstream{*new_stage};
-            std::string stage, old_field, new_field;
-            std::getline(before, stage);
-            std::getline(after, new_field);
-            do
-            {
-                old_field.clear();
-                new_field.clear();
-                std::getline(before, old_field);
-                std::getline(after, new_field);
-            } while (before && after && old_field == new_field);
-            return PipelineReloadError{std::format("{}[{}] incompatible Slang push-data layout; rebuild host parameters.\nOld: {}\nNew: {}",
-                                                   state.info.name, stage, old_field, new_field)};
+            return PipelineReloadError{layout_mismatch(state.info.name, *old_stage, *new_stage)};
         }
         *state.pipeline_ptr = std::move(*next.pipeline_ptr);
         state.push_layouts = std::move(next.push_layouts);
@@ -1452,7 +1458,7 @@ namespace hatsune
 
     static constexpr auto CACHE_FILE_MAGIC_NUMBER = std::bit_cast<uint64_t>(std::to_array("hsnpipe"));
     // Hatsune Slang-only cache.
-    static constexpr auto CACHE_FILE_VERSION = uint64_t{3};
+    static constexpr auto CACHE_FILE_VERSION = uint64_t{4};
     // Sanity limits for reading cache files, anything above is treated as a corrupt file.
     static constexpr auto CACHE_FILE_MAX_STRING_SIZE = uint64_t{1} << 26;
     static constexpr auto CACHE_FILE_MAX_SPIRV_SIZE = uint64_t{1} << 30;
@@ -1632,6 +1638,17 @@ namespace hatsune
 
     auto ImplPipelineManager::get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size, StageMetadata & metadata) -> Result<std::vector<u32>>
     {
+        // Do not include the host contract in the shader cache key. A cache hit
+        // must satisfy the calling stage's current expectations, just like fresh SPIR-V.
+        auto validate_layout = [&]() -> std::optional<std::string> {
+            if (!shader_info.expected_push_layout)
+                return {};
+            auto const expected = std::format("{} {}{}", shader_stage_abbrev(shader_stage),
+                                              shader_info.entry_point.value(), *shader_info.expected_push_layout);
+            if (metadata.push_layout != expected)
+                return layout_mismatch(debug_name_opt, expected, metadata.push_layout);
+            return {};
+        };
         tl_last_spirv_from_cache = false;
         std::vector<u32> spirv = {};
         {
@@ -1681,6 +1698,8 @@ namespace hatsune
                 {
                     metadata = std::move(cached);
                     tl_last_spirv_from_cache = true;
+                    if (auto error = validate_layout())
+                        return Result<std::vector<u32>>(*error);
                     return cache_ret;
                 }
             }
@@ -1691,7 +1710,9 @@ namespace hatsune
                 return Result<std::vector<u32>>(ret.message());
             }
 
-            spirv = ret.value();
+            if (auto error = validate_layout())
+                return Result<std::vector<u32>>(*error);
+            spirv = std::move(ret.value());
 
             if (this->info.spirv_cache_folder.has_value())
             {
@@ -1772,7 +1793,10 @@ namespace hatsune
         if (SLANG_FAILED(layout->getType()->getFullName(name.writeRef())) || !name)
             return false;
         out += std::format("\n{}@{}: ", path, offset);
-        out.append(static_cast<char const *>(name->getBufferPointer()), name->getBufferSize());
+        if (layout->getKind() == Kind::Array)
+            out += "array";
+        else
+            out.append(static_cast<char const *>(name->getBufferPointer()), name->getBufferSize());
         out += std::format("({}B)", layout->getSize(uniform));
         switch (layout->getKind())
         {

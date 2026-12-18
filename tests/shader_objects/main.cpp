@@ -51,13 +51,17 @@ auto main() -> int
 #else
     auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
     auto const source = hs::ShaderFile{"triangle.slang"};
+    namespace sample = hs::shaders::sample_color;
     auto raster_result = manager.add_raster_pipeline({
-        .vertex_shader_info = hs::ShaderCompileInfo{.source = source, .entry_point = "vertex"},
-        .fragment_shader_info = hs::ShaderCompileInfo{.source = source, .entry_point = "fragment"},
+        .vertex_shader_info = hs::ShaderCompileInfo{.source = source, .entry_point = "vertex", .expected_push_layout = sample::push_layout},
+        .fragment_shader_info = hs::ShaderCompileInfo{.source = source, .entry_point = "fragment", .expected_push_layout = sample::push_layout},
         .color_attachments = {{.format = hs::Format::R8G8B8A8_UNORM}},
         .push_data_size = sizeof(Params),
     });
-    auto compute_result = manager.add_compute_pipeline({.source = source, .entry_point = hs::shaders::sample_color::source_entry, .push_data_size = sizeof(Params)});
+    auto compute_result = manager.add_compute_pipeline({
+        .source = source, .entry_point = sample::source_entry,
+        .expected_push_layout = sample::push_layout, .push_data_size = sizeof(Params),
+    });
     if (raster_result.is_err() || compute_result.is_err())
     {
         std::cerr << raster_result.message() << compute_result.message() << '\n';

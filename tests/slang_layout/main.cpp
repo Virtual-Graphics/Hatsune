@@ -26,17 +26,36 @@ auto main() -> int
 #ifdef HATSUNE_OFFLINE
     auto pipeline = device.create_compute_pipeline({.shader_info = shader::shader_info(), .push_data_size = shader::push_data_size});
 #else
-    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
-    auto result = manager.add_compute_pipeline({
+    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}, .spirv_cache_folder = "layout-cache"});
+    auto info = hs::ComputePipelineCompileInfo{
         .source = hs::ShaderFile{"layout.slang"},
         .entry_point = shader::source_entry,
+        .expected_push_layout = shader::push_layout,
         .push_data_size = shader::push_data_size,
-    });
+    };
+    auto expect_mismatch = [&](std::string_view field) {
+        auto rejected = manager.add_compute_pipeline(info);
+        if (rejected.is_err() && rejected.message().contains("incompatible Slang push-data layout") && rejected.message().contains(field))
+            return true;
+        std::cerr << "Expected layout mismatch at " << field << ": " << rejected.message() << '\n';
+        return false;
+    };
+    // Same byte count as the generated header, but different matrix storage.
+    info.defines = {{"CHANGE_STORAGE", "1"}};
+    if (!expect_mismatch("Params.transform.rows@32"))
+        return 1;
+    info.defines.clear();
+    auto result = manager.add_compute_pipeline(info);
     if (result.is_err())
     {
         std::cerr << result.message() << '\n';
         return 1;
     }
+    // The same compiled stage is now cached. Simulate a stale host header.
+    auto & expected_layout = *info.expected_push_layout;
+    expected_layout.replace(expected_layout.find("hatsune.BufferId"), sizeof("hatsune.BufferId") - 1, "hatsune.SamplerId");
+    if (!expect_mismatch("Params.items[].buffer@128"))
+        return 1;
     auto const & pipeline = *result.value();
 #endif
     constexpr std::array expected{11u, 17u, 23u, 39u, 46u};

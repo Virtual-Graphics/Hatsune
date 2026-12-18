@@ -9,7 +9,11 @@ struct Item
 struct Transform
 {
     float2x3 implicitOrder;
+#if CHANGE_STORAGE
+    column_major float3x2 rows;
+#else
     row_major float3x2 rows;
+#endif
     column_major float2x3 columns[2];
 };
 

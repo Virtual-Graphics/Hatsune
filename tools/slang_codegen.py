@@ -118,7 +118,7 @@ class Generator:
                     raise ValueError(f'{path}: unsupported Slang type: {name}')
                 return Layout(f'::hatsune::{name}', 8, 8)
             if name in {'Params', 'shader_info', 'spirv', 'reflected_size', 'push_data_size',
-                        'source_entry', 'heap_bindings', 'thread_group_size', 'std'}:
+                        'source_entry', 'heap_bindings', 'thread_group_size', 'push_layout', 'std'}:
                 raise ValueError(f'{path}: reserved generated name {name}')
             return self.structure(t, name, path, offset)
         if kind in ('vector', 'array') and t['elementCount'] > 0:
@@ -179,10 +179,49 @@ class Generator:
         return result
 
 
+def describe_push_type(t, matrices, path, offset, size):
+    """The same field records as the runtime Slang reflection visitor.
+
+    Arrays are described structurally, independent of Slang's spelling of nested
+    dimensions. Pointer pointees are type names, never recursively traversed.
+    """
+    kind = t['kind']
+    scalars = {'uint32': 'uint', 'int32': 'int', 'float32': 'float',
+               'uint64': 'uint64_t', 'int64': 'int64_t', 'float64': 'double'}
+    suffix = ''
+    if kind == 'struct':
+        name = t.get('name', 'Params')
+        if name in RESOURCE_IDS:
+            name = 'hatsune.' + name
+        for field in t['fields']:
+            binding = field['binding']
+            suffix += describe_push_type(field['type'], matrices, path + '.' + field['name'],
+                                         offset + binding['offset'], binding['size'])
+    elif kind == 'array':
+        name = 'array'
+        count, stride = t['elementCount'], t['uniformStride']
+        suffix = f'[{count} stride={stride}]'
+        suffix += describe_push_type(t['elementType'], matrices, path + '[]', offset,
+                                     size - (count - 1) * stride)
+    elif kind == 'pointer':
+        name = f"Ptr<{t['valueType']}, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>"
+    elif kind == 'scalar':
+        name = scalars[t['scalarType']]
+    elif kind == 'vector':
+        name = f"vector<{scalars[t['elementType']['scalarType']]},{t['elementCount']}>"
+    elif kind == 'matrix':
+        rows, cols = t['rowCount'], t['columnCount']
+        name = f"matrix<{scalars[t['elementType']['scalarType']]},{rows},{cols}>"
+        suffix = f'[{rows}x{cols} {matrices[offset][0].lower()}]'
+    else:
+        raise ValueError(f'{path}: unsupported layout type {kind}')
+    return f'\n{path}@{offset}: {name}({size}B){suffix}'
+
+
 def push_layout(parameters, matrices=None):
     blocks = [p for p in parameters if p.get('binding', {}).get('kind') == 'pushConstantBuffer']
     if not blocks:
-        return '    inline constexpr std::uint32_t push_data_size = 0;'
+        return '    inline constexpr std::uint32_t push_data_size = 0;\n    inline constexpr char push_layout[] = "";'
     if len(blocks) != 1:
         raise ValueError('expected at most one push-data block')
     element = blocks[0]['type']['elementVarLayout']
@@ -193,7 +232,9 @@ def push_layout(parameters, matrices=None):
     params = generator.structure(element['type'], 'Params', 'Params', 0)
     if params.size != size:
         raise ValueError(f'Params: inconsistent reflected size {size}, expected {params.size}')
+    descriptor = describe_push_type(element['type'], generator.matrices, 'Params', 0, size)
     lines = [line for declaration in generator.declarations.values() for line in declaration]
+    lines.append(f'    inline constexpr char push_layout[] = {json.dumps(descriptor)};')
     lines.extend([
         f'    inline constexpr std::uint32_t reflected_size = {size};',
         '    inline constexpr std::uint32_t push_data_size = sizeof(Params);',

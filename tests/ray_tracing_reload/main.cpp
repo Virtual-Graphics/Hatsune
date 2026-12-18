@@ -29,7 +29,7 @@ auto main() -> int
     auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
     write_shader("39");
     auto result = manager.add_ray_tracing_pipeline({
-        .ray_gen_infos = {{.source = hs::ShaderFile{HATSUNE_RELOAD_PATH}, .entry_point = "raygen"}},
+        .ray_gen_infos = {{.source = hs::ShaderFile{HATSUNE_RELOAD_PATH}, .entry_point = "raygen", .expected_push_layout = hs::shaders::reload_marker::push_layout}},
         .shader_groups_infos = {{.type = hs::ShaderGroup::GENERAL, .general_shader_index = 0}},
         .max_ray_recursion_depth = 1,
         .push_data_size = sizeof(Params),

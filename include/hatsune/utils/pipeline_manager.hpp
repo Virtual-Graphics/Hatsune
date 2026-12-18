@@ -34,6 +34,8 @@ namespace hatsune
         std::optional<bool> enable_debug_info = {};
         std::optional<ShaderCreateFlags> create_flags = {};
         std::optional<u32> required_subgroup_size = {};
+        // Generated shader::push_layout. An empty string explicitly requires no push block.
+        std::optional<std::string> expected_push_layout = {};
     };
 
     struct RayTracingPipelineCompileInfo
@@ -58,6 +60,8 @@ namespace hatsune
         std::optional<bool> enable_debug_info = {};
         std::optional<ShaderCreateFlags> create_flags = {};
         std::optional<u32> required_subgroup_size = {};
+        // Generated shader::push_layout. An empty string explicitly requires no push block.
+        std::optional<std::string> expected_push_layout = {};
         u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         std::string name = {};
     };
