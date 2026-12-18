@@ -41,6 +41,20 @@ auto main() -> int
         !expect_error(manager.add_ray_tracing_pipeline({}), "does not support ray tracing pipelines"))
         return 1;
 
+    // A cache hit for the same shader with a larger host range must not bypass reflection.
+    auto cached = hs::PipelineManager({.device = device, .spirv_cache_folder = "diagnostic-cache"});
+    auto const params = hs::ShaderCode{R"(
+        struct Params { uint a; uint b; };
+        [[vk::push_constant]] ConstantBuffer<Params> params;
+        [shader("compute")] [numthreads(1, 1, 1)] void readParams() { if (params.b == 1) return; }
+    )"};
+    auto info = hs::ComputePipelineCompileInfo{.source = params, .entry_point = "readParams", .push_data_size = 8};
+    if (cached.add_compute_pipeline(info).is_err() || cached.add_compute_pipeline(info).is_err())
+        return 1;
+    info.push_data_size = 4;
+    if (!expect_error(cached.add_compute_pipeline(info), "Slang push data requires 8 bytes, declared 4"))
+        return 1;
+
     // An earlier diagnostic must not poison a subsequent valid compile on this thread.
     auto result = manager.add_compute_pipeline({.source = code, .entry_point = "compute"});
     if (result.is_err())

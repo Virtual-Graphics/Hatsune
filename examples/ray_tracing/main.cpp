@@ -1,6 +1,13 @@
 #include "triangle.hpp"
 
+#ifdef HATSUNE_OFFLINE
+#include <hatsune_shaders/triangle_raygen.spv.hpp>
+#include <hatsune_shaders/triangle_miss.spv.hpp>
+#include <hatsune_shaders/triangle_hit.spv.hpp>
+#include <hatsune_shaders/triangle_query.spv.hpp>
+#else
 #include <hatsune/utils/pipeline_manager.hpp>
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -133,11 +140,38 @@ auto main(int argc, char ** argv) -> int
     }
     auto device = instance.create_device(*selected);
     std::cout << "Device: " << device.properties().device_name << std::endl;
-    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
-    auto const source = hs::ShaderFile{"triangle.slang"};
     std::shared_ptr<hs::ComputePipeline> compute;
     std::shared_ptr<hs::RayTracingPipeline> pipeline;
     hs::RayTracingPipeline::SbtPair sbt = {};
+    // The default SBT packs miss before hit, regardless of declaration order.
+    constexpr std::array groups{
+        hs::RayTracingShaderGroupInfo{.type = hs::ShaderGroup::GENERAL, .general_shader_index = 0},
+        hs::RayTracingShaderGroupInfo{.type = hs::ShaderGroup::TRIANGLES_HIT_GROUP, .closest_hit_shader_index = 1},
+        hs::RayTracingShaderGroupInfo{.type = hs::ShaderGroup::GENERAL, .general_shader_index = 2},
+    };
+#ifdef HATSUNE_OFFLINE
+    if (query)
+    {
+        compute = std::make_shared<hs::ComputePipeline>(device.create_compute_pipeline({
+            .shader_info = hs::shaders::triangle_query::shader_info(),
+            .push_data_size = sizeof(Params),
+        }));
+    }
+    else
+    {
+        pipeline = std::make_shared<hs::RayTracingPipeline>(device.create_ray_tracing_pipeline({
+            .ray_gen_shaders = std::array{hs::shaders::triangle_raygen::shader_info()},
+            .closest_hit_shaders = std::array{hs::shaders::triangle_hit::shader_info()},
+            .miss_hit_shaders = std::array{hs::shaders::triangle_miss::shader_info()},
+            .shader_groups = groups,
+            .max_ray_recursion_depth = 1,
+            .push_data_size = sizeof(Params),
+            .name = "triangle",
+        }));
+    }
+#else
+    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
+    auto const source = hs::ShaderFile{"triangle.slang"};
     if (query)
     {
         auto result = manager.add_compute_pipeline({
@@ -154,16 +188,11 @@ auto main(int argc, char ** argv) -> int
     }
     else
     {
-        // Declare groups in stage order; the default SBT packs miss before hit.
         auto result = manager.add_ray_tracing_pipeline({
             .ray_gen_infos = {{.source = source, .entry_point = "raygen"}},
             .closest_hit_infos = {{.source = source, .entry_point = "closestHit"}},
             .miss_hit_infos = {{.source = source, .entry_point = "miss"}},
-            .shader_groups_infos = {
-                {.type = hs::ShaderGroup::GENERAL, .general_shader_index = 0},
-                {.type = hs::ShaderGroup::TRIANGLES_HIT_GROUP, .closest_hit_shader_index = 1},
-                {.type = hs::ShaderGroup::GENERAL, .general_shader_index = 2},
-            },
+            .shader_groups_infos = {groups.begin(), groups.end()},
             .max_ray_recursion_depth = 1,
             .push_data_size = sizeof(Params),
             .name = "triangle",
@@ -174,8 +203,10 @@ auto main(int argc, char ** argv) -> int
             return 1;
         }
         pipeline = result.value();
-        sbt = pipeline->create_default_sbt();
     }
+#endif
+    if (pipeline)
+        sbt = pipeline->create_default_sbt();
 
     auto const vertices = upload_triangle(device, 0.f);
     auto const triangles = triangle_geometry(device.device_address(vertices).value());

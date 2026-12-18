@@ -23,6 +23,8 @@ Hatsune 基于 [Daxa](UPSTREAM.md) 演进。构建方法和示例见 [README](RE
 
 Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline`、着色器组与 SBT。两条路径共享资源堆和 Push Data。[离屏回归](tests/shader_objects/main.cpp) 覆盖 Vertex、Fragment、Compute 三个阶段和小容量堆；独立光追与图回放测试覆盖 TraceRays 和 Compute Ray Query。Mesh、曲面细分尚未做 GPU 回归。后续补充多材质命中组、间接发射与管线热重载后的 SBT 重建测试。
 
-## 5. Slang 成为布局的唯一来源
+## 5. 已跑通：Slang 反射与离线着色器
 
-现有反射检查入口名和阶段，尚未生成宿主类型。下一阶段由 Slang Reflection 生成 C++ 参数、布局断言和资源元数据，逐步淘汰共享 `.inl` 宏。区分开发期运行时编译、热重载和发布期离线产物，并校验两种模式的布局与结果一致。
+- `hatsune_compile_shader` 调用 `slangc`，用反射 JSON 生成 C++ 参数、布局断言、堆绑定和线程组元数据，提供可选的内嵌 SPIR-V 头。示例和测试不再手写图形与光追的 `Params`。
+- 运行时 `PipelineManager` 校验阶段和 Push Data 所需范围，缓存键包含声明大小。离线版本直接使用核心 API，不链接 Slang；两种模式共用绘制、TraceRays、Ray Query 和图回放逻辑。
+- 后续工作：完善矩阵和嵌套用户结构布局、检测热重载时同尺寸但不兼容的布局修改，逐步替代 TaskGraph 的共享 `.inl` 和 `src/backend/` 私有镜像声明。

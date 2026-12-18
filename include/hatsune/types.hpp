@@ -366,7 +366,9 @@ namespace hatsune
         auto operator=(SmallString const & other) -> SmallString & = default;
         [[nodiscard]] auto view() const -> std::string_view
         {
-            return {this->m_data.data(), static_cast<usize>(this->m_size)};
+            // FixedList counts the terminator; a string_view excludes it.
+            auto const size = static_cast<usize>(this->m_size);
+            return {this->m_data.data(), size && this->m_data[size - 1] == '\0' ? size - 1 : size};
         }
         [[nodiscard]] auto c_str() const -> char const *
         {

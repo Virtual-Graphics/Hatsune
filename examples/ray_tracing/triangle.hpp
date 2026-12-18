@@ -1,17 +1,15 @@
 #pragma once
 
 #include <hatsune/hatsune.hpp>
+#include <hatsune_shaders/triangle_raygen.hpp>
 
 #include <array>
 #include <memory>
 
 namespace hs = hatsune;
 
-struct Params
-{
-    hs::TlasId tlas;
-    hs::DeviceAddress results;
-};
+using Params = hs::shaders::triangle_raygen::Params;
+static_assert(hs::shaders::triangle_raygen::heap_bindings == std::array{5u});
 
 // Both paths use exactly the same geometry description, shaders and ray coordinates.
 struct Triangle

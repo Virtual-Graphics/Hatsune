@@ -1,19 +1,20 @@
 #include <hatsune/hatsune.hpp>
+#ifdef HATSUNE_OFFLINE
+#include <hatsune_shaders/sample_color.spv.hpp>
+#include <hatsune_shaders/triangle_vertex.spv.hpp>
+#include <hatsune_shaders/triangle_fragment.spv.hpp>
+#else
 #include <hatsune/utils/pipeline_manager.hpp>
+#include <hatsune_shaders/sample_color.hpp>
+#endif
 
 #include <iostream>
 
 namespace hs = hatsune;
 
-struct Params
-{
-    hs::ImageViewId color;
-    hs::SamplerId filter;
-    hs::ImageViewId storage;
-    hs::BufferId result;
-    hs::u32 marker;
-    hs::u32 bias;
-};
+using Params = hs::shaders::sample_color::Params;
+static_assert(hs::shaders::sample_color::heap_bindings == std::array{1u, 2u, 3u, 4u});
+static_assert(hs::shaders::sample_color::thread_group_size == std::array{1u, 1u, 1u});
 
 auto main() -> int
 {
@@ -29,20 +30,35 @@ auto main() -> int
         return 77;
     auto device = instance.create_device(*selected);
     std::cout << "Device: " << device.properties().device_name << std::endl;
+#ifdef HATSUNE_OFFLINE
+    auto raster = device.create_raster_pipeline({
+        .vertex_shader_info = hs::shaders::triangle_vertex::shader_info(),
+        .fragment_shader_info = hs::shaders::triangle_fragment::shader_info(),
+        .color_attachments = {{.format = hs::Format::R8G8B8A8_UNORM}},
+        .push_data_size = sizeof(Params),
+    });
+    auto compute = device.create_compute_pipeline({
+        .shader_info = hs::shaders::sample_color::shader_info(),
+        .push_data_size = sizeof(Params),
+    });
+#else
     auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
     auto const source = hs::ShaderFile{"triangle.slang"};
-    auto raster = manager.add_raster_pipeline({
+    auto raster_result = manager.add_raster_pipeline({
         .vertex_shader_info = hs::ShaderCompileInfo{.source = source, .entry_point = "vertex"},
         .fragment_shader_info = hs::ShaderCompileInfo{.source = source, .entry_point = "fragment"},
         .color_attachments = {{.format = hs::Format::R8G8B8A8_UNORM}},
         .push_data_size = sizeof(Params),
     });
-    auto compute = manager.add_compute_pipeline({.source = source, .entry_point = "sampleColor", .push_data_size = sizeof(Params)});
-    if (raster.is_err() || compute.is_err())
+    auto compute_result = manager.add_compute_pipeline({.source = source, .entry_point = hs::shaders::sample_color::source_entry, .push_data_size = sizeof(Params)});
+    if (raster_result.is_err() || compute_result.is_err())
     {
-        std::cerr << raster.message() << compute.message() << '\n';
+        std::cerr << raster_result.message() << compute_result.message() << '\n';
         return 1;
     }
+    auto & raster = *raster_result.value();
+    auto & compute = *compute_result.value();
+#endif
     auto const color = device.create_image({
         .size = {4, 4, 1},
         .usage = hs::ImageUsageFlagBits::COLOR_ATTACHMENT | hs::ImageUsageFlagBits::SHADER_SAMPLED,
@@ -63,12 +79,12 @@ auto main() -> int
         .color_attachments = {{.image_view = color.default_view()}},
         .render_area = {.width = 4, .height = 4},
     });
-    render.set_pipeline(*raster.value());
+    render.set_pipeline(raster);
     render.push_data(params);
     render.draw({.vertex_count = 3});
     recorder = std::move(render).end_renderpass();
     recorder.pipeline_barrier({.src_access = hs::AccessConsts::COLOR_ATTACHMENT_OUTPUT_WRITE, .dst_access = hs::AccessConsts::COMPUTE_SHADER_READ});
-    recorder.set_pipeline(*compute.value());
+    recorder.set_pipeline(compute);
     recorder.push_data(params);
     recorder.dispatch({1, 1, 1});
     recorder.pipeline_barrier({.src_access = hs::AccessConsts::COMPUTE_SHADER_WRITE, .dst_access = hs::AccessConsts::TRANSFER_READ});

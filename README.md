@@ -12,7 +12,7 @@ Graphics 和 Compute 使用 **Shader Object**，Ray Tracing 使用专用 `VkPipe
 
 ## 构建与运行
 
-在仓库根目录运行。需要 CMake 3.28+、Ninja、C++23 编译器、含以上扩展头文件的 Vulkan 1.4 SDK 和 `vk_mem_alloc.h`。默认还需要提供 `slang::slang` 的 Slang CMake 包。Linux 下先加载 Vulkan SDK 环境，确认 `VULKAN_SDK` 已设置。开发环境使用 GCC 16、Vulkan SDK 1.4.357.1 和 Slang 2026.13.1。
+在仓库根目录运行。需要 CMake 3.28+、Ninja、C++23 编译器、含以上扩展头文件的 Vulkan 1.4 SDK 和 `vk_mem_alloc.h`。默认构建还需要提供 `slang::slang` 的 Slang CMake 包、`slangc` 和 Python 3.9+（仅在构建期使用标准库生成头文件）。Linux 下先加载 Vulkan SDK 环境，确认 `VULKAN_SDK` 已设置。开发环境使用 GCC 16、Vulkan SDK 1.4.357.1 和 Slang 2026.13.1。
 
 ```sh
 cmake --preset hatsune
@@ -34,6 +34,35 @@ recorder.dispatch({1, 1, 1});
 ```
 
 [离屏回归](tests/shader_objects/main.cpp) 用三角形填满颜色附件，通过独立图像视图和采样器读出 `39`，再通过存储图像写入 `46`，同时验证 `BufferId` 到设备地址的映射。
+
+### 从 Slang 生成 C++ 类型和离线 SPIR-V
+
+在 `add_subdirectory(Hatsune)` 之后，可以对同一个目标多次调用 `hatsune_compile_shader`，每个入口给一个唯一的 `NAME`：
+
+```cmake
+target_link_libraries(my_app PRIVATE hatsune::core)
+hatsune_compile_shader(my_app NAME fill SOURCE fill.slang ENTRY fill
+    DEFINES USE_BINDLESS=1 INCLUDE_DIRECTORIES shaders)
+```
+
+`SOURCE` 相对调用者的源码目录。`slangc` 编译 SPIR-V 1.6 并输出反射和 include 依赖；[生成器](tools/slang_codegen.py) 在构建目录生成两份头文件。只需要宿主布局时包含 `<hatsune_shaders/fill.hpp>`；离线版本包含 `<hatsune_shaders/fill.spv.hpp>`，它同时提供布局和内嵌字节码。以 [fill.slang](tests/slang_task_graph/fill.slang) 为例：
+
+```cpp
+#include <hatsune_shaders/fill.spv.hpp>
+namespace fill = hatsune::shaders::fill;
+
+auto pipeline = device.create_compute_pipeline({
+    .shader_info = fill::shader_info(),
+    .push_data_size = fill::push_data_size,
+});
+recorder.set_pipeline(pipeline);
+recorder.push_data(fill::Params{.destination = output}); // output 是 BufferId
+recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
+```
+
+`Params` 由单个全局 `[[vk::push_constant]] ConstantBuffer<T>` 生成。支持 32/64 位整数和浮点、向量、定长数组、设备指针、`BufferId`、`ImageViewId`、`SamplerId` 和 `TlasId`。生成的断言检查每个字段的偏移和宽度，并允许 C++ 结构体末尾的对齐填充。矩阵、自定义嵌套结构等尚不支持的类型会报错。无参数块时只有 `push_data_size = 0`，不生成 `Params`。`heap_bindings` 列出该入口使用的堆绑定编号，`source_entry` 是 Slang 入口名；`shader_info()` 使用 SPIR-V 的入口名 `main`。
+
+运行时编译与离线编译都使用标量布局、列主序。`PipelineManager` 会拒绝小于反射所需字节数的 Push Data 声明，并将声明大小纳入缓存键。热重载不能替代 C++ 重编译：改动字段类型或顺序后须重新构建宿主程序。
 
 ### 无窗口光追示例
 
@@ -59,7 +88,8 @@ RayQuery: hit=39 miss=7
 光追始终是核心 API 的一部分，不需要打开编译选项。示例分别通过 `Instance::try_choose_device()` 请求 `RAY_TRACING_PIPELINE` 或 `RAY_QUERY`，不要求两者同时存在。找不到满足条件的设备时返回 `77`，CTest 将对应测试标为跳过。无 GPU 时可以单独运行 CPU 测试。
 
 ```sh
-ctest --preset hatsune -LE gpu  # 只验证 SBT 布局与记录选择
+ctest --preset hatsune -LE gpu  # SBT 和代码生成的 CPU 测试
+ctest --preset hatsune -L offline -V  # 不加载运行时 Slang 编译器
 ctest --preset hatsune -L rt -V # 显式命令与 TaskGraph 光追回归
 VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 ctest --preset hatsune -V
 ```
@@ -92,12 +122,21 @@ target_link_libraries(my_app PRIVATE hatsune::task_graph hatsune::shader_manager
 
 后两个目标分别依赖 `hatsune::core`，彼此独立。`HATSUNE_BUILD_TASK_GRAPH` 和 `HATSUNE_BUILD_SHADER_MANAGER` 默认开启。`HATSUNE_BUILD_TESTS`、`HATSUNE_BUILD_EXAMPLES` 仅在顶层构建时默认开启。开启测试时，光追回归会复用示例程序，即使关闭了独立示例目标的构建。
 
-生产环境可以关闭 `HATSUNE_BUILD_SHADER_MANAGER`，仅使用预编译的 SPIR-V，不链接 Slang 编译器。下面的配置同时关闭 TaskGraph，仅保留核心库与 CPU 测试：
+`HATSUNE_BUILD_OFFLINE` 控制示例和测试的离线版本，默认跟随首次配置的 `HATSUNE_BUILD_SHADER_MANAGER`。单独打开离线版本可在没有 Slang 运行库依赖的情况下运行同样的场景。离线光追程序名为 `hatsune_ray_tracing_offline`，命令行参数与运行时版本相同。
+
+```sh
+cmake -S . -B build/offline -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DHATSUNE_BUILD_SHADER_MANAGER=OFF -DHATSUNE_BUILD_OFFLINE=ON
+cmake --build build/offline -j3
+ctest --test-dir build/offline -L offline --output-on-failure
+```
+
+仅使用核心库与 SBT CPU 测试时无需 Slang 或 Python：
 
 ```sh
 cmake -S . -B build/core-only -G Ninja \
   -DHATSUNE_BUILD_SHADER_MANAGER=OFF -DHATSUNE_BUILD_TASK_GRAPH=OFF \
-  -DHATSUNE_BUILD_EXAMPLES=OFF -DHATSUNE_BUILD_TESTS=ON
+  -DHATSUNE_BUILD_OFFLINE=OFF -DHATSUNE_BUILD_EXAMPLES=OFF -DHATSUNE_BUILD_TESTS=ON
 cmake --build build/core-only -j3
 ctest --test-dir build/core-only --output-on-failure
 ```

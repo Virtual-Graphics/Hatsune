@@ -956,8 +956,8 @@ namespace hatsune
 
         if (rt_active_stages.size() > 1 && this->current_parallel_info && this->current_parallel_info->blocking_parallel_for)
         {
-            struct RtState { ImplPipelineManager * impl; std::vector<RtStageWork> * work; std::string const * name; };
-            RtState rs{this, &rt_active_stages, &pipe_result.info.name};
+            struct RtState { ImplPipelineManager * impl; std::vector<RtStageWork> * work; std::string const * name; u32 push_data_size; };
+            RtState rs{this, &rt_active_stages, &pipe_result.info.name, a_info.push_data_size};
             this->current_parallel_info->blocking_parallel_for(
                 this->current_parallel_info->user_data,
                 static_cast<u32>(rt_active_stages.size()), &rs,
@@ -966,7 +966,7 @@ namespace hatsune
                     auto & s = *static_cast<RtState *>(ud);
                     auto & w = (*s.work)[i];
                     auto const t0 = std::chrono::steady_clock::now();
-                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.name, w.stage, w.hotload_files);
+                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.name, w.stage, s.push_data_size, w.hotload_files);
                     bool const from_cache = ImplPipelineManager::tl_last_spirv_from_cache;
                     auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                     auto * completed = s.impl->current_completed_stages;
@@ -995,7 +995,7 @@ namespace hatsune
             for (auto & w : rt_active_stages)
             {
                 auto const t0 = std::chrono::steady_clock::now();
-                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, w.hotload_files);
+                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, a_info.push_data_size, w.hotload_files);
                 bool const from_cache = tl_last_spirv_from_cache;
                 auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                 if (from_cache && current_stage_cache_hits) { ++(*current_stage_cache_hits); }
@@ -1074,7 +1074,7 @@ namespace hatsune
             .last_hotload_time = std::chrono::file_clock::now(),
             .observed_hotload_files = {},
         };
-        auto spirv_result = get_spirv(to_shader_compile_info(pipe_result.info), pipe_result.info.name, ShaderStage::COMP, pipe_result.observed_hotload_files);
+        auto spirv_result = get_spirv(to_shader_compile_info(pipe_result.info), pipe_result.info.name, ShaderStage::COMP, a_info.push_data_size, pipe_result.observed_hotload_files);
         if (spirv_result.is_err())
         {
             if (this->info.register_null_pipelines_when_first_compile_fails)
@@ -1159,8 +1159,8 @@ namespace hatsune
 
         if (raster_active_stages.size() > 1 && this->current_parallel_info && this->current_parallel_info->blocking_parallel_for)
         {
-            struct StState { ImplPipelineManager * impl; std::vector<RasterStageWork> * work; std::string const * pipe_name; };
-            StState ss{this, &raster_active_stages, &pipe_result.info.name};
+            struct StState { ImplPipelineManager * impl; std::vector<RasterStageWork> * work; std::string const * pipe_name; u32 push_data_size; };
+            StState ss{this, &raster_active_stages, &pipe_result.info.name, a_info.push_data_size};
             this->current_parallel_info->blocking_parallel_for(
                 this->current_parallel_info->user_data,
                 static_cast<u32>(raster_active_stages.size()), &ss,
@@ -1169,7 +1169,7 @@ namespace hatsune
                     auto & s = *static_cast<StState *>(ud);
                     auto & w = (*s.work)[i];
                     auto const t0 = std::chrono::steady_clock::now();
-                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.pipe_name, w.stage, w.hotload_files);
+                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.pipe_name, w.stage, s.push_data_size, w.hotload_files);
                     bool const from_cache = ImplPipelineManager::tl_last_spirv_from_cache;
                     auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                     auto * completed = s.impl->current_completed_stages;
@@ -1196,7 +1196,7 @@ namespace hatsune
             for (auto & w : raster_active_stages)
             {
                 auto const t0 = std::chrono::steady_clock::now();
-                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, w.hotload_files);
+                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, a_info.push_data_size, w.hotload_files);
                 bool const from_cache = tl_last_spirv_from_cache;
                 auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                 if (from_cache && current_stage_cache_hits) { ++(*current_stage_cache_hits); }
@@ -1442,7 +1442,7 @@ namespace hatsune
         return true;
     }
 
-    auto ImplPipelineManager::hash_shader_info(std::string const & source_string, ShaderCompileInfo const & compile_options, ImplPipelineManager::ShaderStage shader_stage) -> uint64_t
+    auto ImplPipelineManager::hash_shader_info(std::string const & source_string, ShaderCompileInfo const & compile_options, ImplPipelineManager::ShaderStage shader_stage, u32 push_data_size) -> uint64_t
     {
         auto result = uint64_t{};
 
@@ -1480,12 +1480,14 @@ namespace hatsune
         result = hash_combine(result, hash_shader_compile_options(compile_options));
         result = hash_combine(result, std::hash<uint32_t>{}(static_cast<uint32_t>(shader_stage)));
 
-        return result;
+        // Cached SPIR-V bypasses Slang reflection. A smaller host range must be
+        // validated independently even when the shader itself has not changed.
+        return hash_combine(result, push_data_size);
     }
 
     static constexpr auto CACHE_FILE_MAGIC_NUMBER = std::bit_cast<uint64_t>(std::to_array("hsnpipe"));
     // Hatsune Slang-only cache.
-    static constexpr auto CACHE_FILE_VERSION = uint64_t{1};
+    static constexpr auto CACHE_FILE_VERSION = uint64_t{2};
     // Sanity limits for reading cache files, anything above is treated as a corrupt file.
     static constexpr auto CACHE_FILE_MAX_STRING_SIZE = uint64_t{1} << 26;
     static constexpr auto CACHE_FILE_MAX_SPIRV_SIZE = uint64_t{1} << 30;
@@ -1655,7 +1657,7 @@ namespace hatsune
         return Result<std::vector<u32>>(std::string_view{"no cache found"});
     }
 
-    auto ImplPipelineManager::get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
+    auto ImplPipelineManager::get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
     {
         tl_last_spirv_from_cache = false;
         std::vector<u32> spirv = {};
@@ -1697,7 +1699,7 @@ namespace hatsune
             uint64_t shader_info_hash = {};
             if (this->info.spirv_cache_folder.has_value())
             {
-                shader_info_hash = hash_shader_info(code.string, shader_info, shader_stage);
+                shader_info_hash = hash_shader_info(code.string, shader_info, shader_stage, push_data_size);
                 ShaderFileTimeSet cached_files;
                 auto cache_ret = try_load_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash, cached_files);
                 if (cache_ret.is_ok())
@@ -1707,7 +1709,7 @@ namespace hatsune
                     return cache_ret;
                 }
             }
-            auto ret = get_spirv_slang(shader_info, shader_stage, code, dependencies);
+            auto ret = get_spirv_slang(shader_info, shader_stage, push_data_size, code, dependencies);
 
             if (ret.is_err())
             {
@@ -1834,7 +1836,7 @@ namespace hatsune
         return Result<std::filesystem::path>(std::string_view(error_msg));
     }
 
-    auto ImplPipelineManager::get_spirv_slang(ShaderCompileInfo const & shader_info, ShaderStage shader_stage, ShaderCode const & code, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
+    auto ImplPipelineManager::get_spirv_slang(ShaderCompileInfo const & shader_info, ShaderStage shader_stage, u32 push_data_size, ShaderCode const & code, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
     {
         // IGlobalSession is NOT thread-safe: concurrent compile() calls on sessions derived
         // from a shared global session race on its internal type registry and module cache.
@@ -1963,6 +1965,24 @@ namespace hatsune
         if (entry_point_index == -1)
         {
             return Result<std::vector<u32>>(error_message_prefix + "Failed to find entry point '" + shader_info.entry_point.value() + "' in module");
+        }
+
+        bool found_push_data = false;
+        for (unsigned i = 0; i < spReflection_GetParameterCount(refl); ++i)
+        {
+            auto * parameter = spReflection_GetParameterByIndex(refl, i);
+            auto * layout = spReflectionVariableLayout_GetTypeLayout(parameter);
+            if (spReflectionTypeLayout_GetParameterCategory(layout) != SLANG_PARAMETER_CATEGORY_PUSH_CONSTANT_BUFFER)
+                continue;
+            if (found_push_data)
+                return Result<std::vector<u32>>(error_message_prefix + "Expected at most one push-data block");
+            found_push_data = true;
+            auto * element = spReflectionTypeLayout_GetElementTypeLayout(layout);
+            if (!element)
+                return Result<std::vector<u32>>(error_message_prefix + "Missing push-data layout");
+            auto const size = spReflectionTypeLayout_GetSize(element, SLANG_PARAMETER_CATEGORY_UNIFORM);
+            if (size > push_data_size)
+                return Result<std::vector<u32>>(error_message_prefix + std::format("Slang push data requires {} bytes, declared {}", size, push_data_size));
         }
 
         auto spirv_code = Slang::ComPtr<slang::IBlob>{};
