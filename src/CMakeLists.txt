@@ -19,7 +19,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 add_library(hatsune_core STATIC
-    cpp_wrapper.cpp
     impl_command_recorder.cpp
     impl_core.cpp
     impl_dependencies.cpp
@@ -32,6 +31,8 @@ add_library(hatsune_core STATIC
     impl_swapchain.cpp
     impl_sync.cpp
     impl_timeline_query.cpp
+    impl_types.cpp
+    impl_result.cpp
 )
 add_library(hatsune::core ALIAS hatsune_core)
 target_compile_features(hatsune_core PUBLIC cxx_std_23)

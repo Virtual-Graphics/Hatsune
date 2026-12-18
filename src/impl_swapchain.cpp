@@ -61,14 +61,14 @@ namespace hatsune
             for (;;)
             {
                 u32 count = 0;
-                check_result(static_cast<daxa_Result>(query(physical, surface, &count, nullptr)), "failed to query surface capabilities");
+                check_result(static_cast<BackendResult>(query(physical, surface, &count, nullptr)), "failed to query surface capabilities");
                 if (!count)
                     return {};
                 values.resize(count);
                 auto const result = query(physical, surface, &count, values.data());
                 if (result == VK_INCOMPLETE)
                     continue;
-                check_result(static_cast<daxa_Result>(result), "failed to enumerate surface capabilities");
+                check_result(static_cast<BackendResult>(result), "failed to enumerate surface capabilities");
                 values.resize(count);
                 return values;
             }
@@ -85,14 +85,14 @@ namespace hatsune
             auto const status = vkGetPhysicalDeviceSurfaceSupportKHR(physical, family, surface, &supported);
             if (status == VK_ERROR_SURFACE_LOST_KHR)
                 return std::nullopt;
-            check_result(static_cast<daxa_Result>(status), "failed to query presentation support");
+            check_result(static_cast<BackendResult>(status), "failed to query presentation support");
             if (!supported)
                 return std::nullopt;
 
             auto const result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface, &caps);
             if (result == VK_ERROR_SURFACE_LOST_KHR)
                 return std::nullopt;
-            check_result(static_cast<daxa_Result>(result), "failed to query surface capabilities");
+            check_result(static_cast<BackendResult>(result), "failed to query surface capabilities");
             SurfaceInfo info;
             info.supported_usage = {caps.supportedUsageFlags};
             for (auto const & format : enumerate_surface<VkSurfaceFormatKHR>(physical, surface, vkGetPhysicalDeviceSurfaceFormatsKHR))
@@ -115,7 +115,7 @@ namespace hatsune
         auto const result = create_surface(instance, window, surface);
         if (result == VK_ERROR_EXTENSION_NOT_PRESENT || result == VK_ERROR_SURFACE_LOST_KHR)
             return std::nullopt;
-        check_result(static_cast<daxa_Result>(result), "failed to create surface");
+        check_result(static_cast<BackendResult>(result), "failed to create surface");
         defer { vkDestroySurfaceKHR(instance, surface, nullptr); };
         VkSurfaceCapabilitiesKHR caps{};
         return surface_info(*object, surface, type, caps);
@@ -135,7 +135,7 @@ namespace hatsune
     auto Device::create_swapchain(SwapchainInfo const & info) -> Swapchain
     {
         if (info.max_allowed_frames_in_flight == 0)
-            check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "a swapchain needs at least one frame in flight");
+            check_result(BackendResult::RANGE_OUT_OF_BOUNDS, "a swapchain needs at least one frame in flight");
         Swapchain result;
         result.object = new ImplSwapchain{};
         auto & impl = *result.object;
@@ -143,7 +143,7 @@ namespace hatsune
         object->inc_child_refcnt();
         impl.info = info;
         auto const status = create_surface(object->instance->vk_instance, info.native_window_info, impl.vk_surface);
-        check_result(static_cast<daxa_Result>(status), "failed to create swapchain surface");
+        check_result(static_cast<BackendResult>(status), "failed to create swapchain surface");
         check_result(impl.recreate(), "failed to create swapchain");
         impl.gpu_frame_timeline = create_timeline_semaphore({.name = std::format("{} frame timeline", info.name.view())});
         return result;
@@ -151,7 +151,7 @@ namespace hatsune
 
     void Swapchain::resize()
     {
-        check_result(object->recreate(), "failed to resize swapchain", {DAXA_RESULT_SUCCESS, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
+        check_result(object->recreate(), "failed to resize swapchain", {BackendResult::SUCCESS, BackendResult::ERROR_OUT_OF_DATE_KHR});
     }
 
     void Swapchain::set_present_mode(PresentMode mode)
@@ -165,7 +165,7 @@ namespace hatsune
         auto const next = current_cpu_timeline_value() + 1;
         auto const limit = object->info.max_allowed_frames_in_flight;
         if (next > limit && !object->gpu_frame_timeline.wait_for_value(next - limit))
-            check_result(DAXA_RESULT_TIMEOUT, "failed to wait for next frame");
+            check_result(BackendResult::TIMEOUT, "failed to wait for next frame");
     }
 
     auto Swapchain::acquire_next_image() -> ImageId
@@ -179,7 +179,7 @@ namespace hatsune
         if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR || result == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT)
             return {};
         // SUBOPTIMAL still acquires an image and signals its semaphore.
-        check_result(static_cast<daxa_Result>(result), "failed to acquire image", {DAXA_RESULT_SUCCESS, DAXA_RESULT_SUBOPTIMAL_KHR});
+        check_result(static_cast<BackendResult>(result), "failed to acquire image", {BackendResult::SUCCESS, BackendResult::SUBOPTIMAL_KHR});
         object->acquire_semaphore_index = acquire_index;
         ++object->cpu_frame_timeline;
         return object->images[object->current_image_index];
@@ -205,37 +205,38 @@ namespace hatsune
         if (result == VK_TIMEOUT || result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR ||
             result == VK_ERROR_SURFACE_LOST_KHR || result == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT)
             return false;
-        check_result(static_cast<daxa_Result>(result), "failed to wait for present");
+        check_result(static_cast<BackendResult>(result), "failed to wait for present");
         return true;
     }
 } // namespace hatsune
 
-auto ImplSwapchain::recreate() -> daxa_Result
+auto ImplSwapchain::recreate() -> BackendResult
 {
     HATSUNE_PROFILE_SCOPE(__FUNCTION__);
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
 
     // Drain outstanding presents before reading the new window extent. The compositor
     // can still apply resize events while we wait for the old swapchain to become idle.
     if (vk_swapchain)
     {
-        result = daxa_dvc_wait_idle(device);
-        _DAXA_RETURN_IF_ERROR(result, result)
+        result = device->wait_idle();
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
     VkSurfaceCapabilitiesKHR surface_capabilities{};
     auto const surface = surface_info(*device, vk_surface, info.queue_type, surface_capabilities);
     if (!surface)
-        return DAXA_RESULT_ERROR_QUEUE_DOES_NOT_SUPPORT_SURFACE;
+        return BackendResult::ERROR_QUEUE_DOES_NOT_SUPPORT_SURFACE;
     if (!std::ranges::contains(surface->present_modes, info.present_mode))
-        return DAXA_RESULT_DEVICE_SURFACE_UNSUPPORTED_PRESENT_MODE;
+        return BackendResult::DEVICE_SURFACE_UNSUPPORTED_PRESENT_MODE;
     auto const format = surface->choose_format(std::span{&info.surface_format, 1});
     if (!format)
-        return DAXA_RESULT_NO_SUITABLE_FORMAT_FOUND;
+        return BackendResult::NO_SUITABLE_FORMAT_FOUND;
     info.surface_format = *format;
 
     ImageUsageFlags const usage = info.image_usage | ImageUsageFlagBits::COLOR_ATTACHMENT;
     if ((surface->supported_usage & usage) != usage)
-        return DAXA_RESULT_ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR;
+        return BackendResult::ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR;
 
     surface_extent.width = surface_capabilities.currentExtent.width;
     surface_extent.height = surface_capabilities.currentExtent.height;
@@ -296,17 +297,18 @@ auto ImplSwapchain::recreate() -> daxa_Result
 
     {
         HATSUNE_PROFILE_SCOPE("vkCreateSwapchainKHR");
-        result = static_cast<daxa_Result>(vkCreateSwapchainKHR(
+        result = static_cast<BackendResult>(vkCreateSwapchainKHR(
             this->device->vk_device,
             &swapchain_create_info,
             nullptr,
             &this->vk_swapchain));
     }
-    _DAXA_RETURN_IF_ERROR(result, result)
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             if (this->vk_swapchain)
             {
@@ -317,7 +319,7 @@ auto ImplSwapchain::recreate() -> daxa_Result
             {
                 if (!image.is_empty())
                 {
-                    [[maybe_unused]] auto _ignore = daxa_dvc_destroy_image(this->device, static_cast<daxa_ImageId>(image));
+                    [[maybe_unused]] auto _ignore = device->release(image);
                 }
             }
             this->images.clear();
@@ -326,12 +328,14 @@ auto ImplSwapchain::recreate() -> daxa_Result
 
     u32 image_count = 0;
     std::vector<VkImage> swapchain_images = {};
-    result = static_cast<daxa_Result>(vkGetSwapchainImagesKHR(this->device->vk_device, vk_swapchain, &image_count, nullptr));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    result = static_cast<BackendResult>(vkGetSwapchainImagesKHR(this->device->vk_device, vk_swapchain, &image_count, nullptr));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     swapchain_images.resize(image_count);
-    result = static_cast<daxa_Result>(vkGetSwapchainImagesKHR(this->device->vk_device, vk_swapchain, &image_count, swapchain_images.data()));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    result = static_cast<BackendResult>(vkGetSwapchainImagesKHR(this->device->vk_device, vk_swapchain, &image_count, swapchain_images.data()));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     this->images.resize(image_count);
     current_image_index = 0;
@@ -346,7 +350,8 @@ auto ImplSwapchain::recreate() -> daxa_Result
         };
         ImageId id = {};
         result = this->device->new_swapchain_image(swapchain_images[i], static_cast<VkFormat>(info.surface_format.format), i, usage, image_info, &id);
-        _DAXA_RETURN_IF_ERROR(result, result)
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         this->images[i] = id;
     }
@@ -372,7 +377,7 @@ auto ImplSwapchain::recreate() -> daxa_Result
         this->device->vkSetDebugUtilsObjectNameEXT(this->device->vk_device, &swapchain_name_info);
     }
 
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
 void ImplSwapchain::partial_cleanup()
@@ -381,7 +386,7 @@ void ImplSwapchain::partial_cleanup()
     {
         // TODO:    Add special function that only swapchains can call do destroy these images.
         //          Make it fully illegal to destroy swapchain images from user side!
-        [[maybe_unused]] auto _ignore = daxa_dvc_destroy_image(this->device, static_cast<daxa_ImageId>(image));
+        [[maybe_unused]] auto _ignore = device->release(image);
     }
     this->images.clear();
 }
@@ -392,7 +397,7 @@ void ImplSwapchain::full_cleanup()
     if (this->vk_swapchain != VK_NULL_HANDLE)
     {
         // Due to wsi limitations we need to wait idle before destroying the swapchain.
-        [[maybe_unused]] auto const result = daxa_dvc_wait_idle(device);
+        [[maybe_unused]] auto const result = device->wait_idle();
         vkDestroySwapchainKHR(this->device->vk_device, this->vk_swapchain, nullptr);
     }
     if (this->vk_surface != VK_NULL_HANDLE)

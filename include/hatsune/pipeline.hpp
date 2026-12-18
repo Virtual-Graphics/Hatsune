@@ -33,7 +33,7 @@ namespace hatsune
         u32 const * byte_code = {};
         u32 byte_code_size = {};
         ShaderCreateFlags create_flags = {};
-        Optional<u32> required_subgroup_size = {};
+        std::optional<u32> required_subgroup_size = {};
         SmallString entry_point = "main";
     };
 
@@ -198,16 +198,16 @@ namespace hatsune
         f32 depth_bias_clamp = 0.0f;
         f32 depth_bias_slope_factor = 0.0f;
         f32 line_width = 1.0f;
-        Optional<ConservativeRasterInfo> conservative_raster_info = {};
-        Optional<LineRasterInfo> line_raster_info = {};
+        std::optional<ConservativeRasterInfo> conservative_raster_info = {};
+        std::optional<LineRasterInfo> line_raster_info = {};
         // When left as none, the pipeline will use the current msaa value of the command recorder.
-        Optional<RasterizationSamples> static_state_sample_count = {};
+        std::optional<RasterizationSamples> static_state_sample_count = {};
     };
 
     struct RenderAttachment
     {
         Format format = {};
-        Optional<BlendInfo> blend = {};
+        std::optional<BlendInfo> blend = {};
     };
 
     struct TesselationInfo
@@ -218,15 +218,15 @@ namespace hatsune
 
     struct RasterPipelineInfo
     {
-        Optional<ShaderInfo> mesh_shader_info = {};
-        Optional<ShaderInfo> vertex_shader_info = {};
-        Optional<ShaderInfo> tesselation_control_shader_info = {};
-        Optional<ShaderInfo> tesselation_evaluation_shader_info = {};
-        Optional<ShaderInfo> fragment_shader_info = {};
-        Optional<ShaderInfo> task_shader_info = {};
+        std::optional<ShaderInfo> mesh_shader_info = {};
+        std::optional<ShaderInfo> vertex_shader_info = {};
+        std::optional<ShaderInfo> tesselation_control_shader_info = {};
+        std::optional<ShaderInfo> tesselation_evaluation_shader_info = {};
+        std::optional<ShaderInfo> fragment_shader_info = {};
+        std::optional<ShaderInfo> task_shader_info = {};
         FixedList<RenderAttachment, 8> color_attachments = {};
-        Optional<DepthTestInfo> depth_test = {};
-        Optional<TesselationInfo> tesselation = {};
+        std::optional<DepthTestInfo> depth_test = {};
+        std::optional<TesselationInfo> tesselation = {};
         RasterizerInfo raster = {};
         u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         SmallString name = {};

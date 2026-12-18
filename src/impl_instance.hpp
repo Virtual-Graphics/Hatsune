@@ -20,5 +20,5 @@ struct hatsune::ImplInstance final : ImplHandle
 
     static void zero_ref_callback(ImplHandle const * handle);
 
-    auto initialize_physical_devices() -> daxa_Result;
+    auto initialize_physical_devices() -> BackendResult;
 };

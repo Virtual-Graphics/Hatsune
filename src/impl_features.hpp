@@ -5,7 +5,6 @@
 #include <hatsune/device.hpp>
 
 
-#include "backend/device.h"
 #include <vulkan/vulkan_core.h>
 
 // Adding a new vulkan feature bool to hatsune:
@@ -33,8 +32,7 @@
 //   - declare the capability once in hatsune/device.hpp.
 //
 // 5. When adding new functions using a new hatsune feature make sure to check if the feature flag is set.
-//   - also consider adding a new daxa_Result code
-//   - if you add a new daxa_Result code, update the print function in cpp_wrapper
+//   - also consider adding a new BackendResult code
 
 namespace hatsune
 {
@@ -104,7 +102,7 @@ namespace hatsune
         u32 extension_name_list_size = {};
         std::array<bool, COUNT> extensions_present = {};
 
-        auto initialize(VkPhysicalDevice physical_device) -> daxa_Result;
+        auto initialize(VkPhysicalDevice physical_device) -> BackendResult;
     };
 
     /// WARNING: DO NOT MOVE THIS STRUCT IN MEMORY, MUST NOT CHANGE ADDRESS!

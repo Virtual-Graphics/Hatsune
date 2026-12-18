@@ -6,16 +6,18 @@
 
 namespace hatsune
 {
-    auto PhysicalDeviceExtensionsStruct::initialize(VkPhysicalDevice physical_device) -> daxa_Result
+    auto PhysicalDeviceExtensionsStruct::initialize(VkPhysicalDevice physical_device) -> BackendResult
     {
         std::vector<VkExtensionProperties> device_extensions = {};
         uint32_t device_extension_count = {};
-        auto result = static_cast<daxa_Result>(vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, nullptr));
-        _DAXA_RETURN_IF_ERROR(result, result);
+        auto result = static_cast<BackendResult>(vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, nullptr));
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         device_extensions.resize(device_extension_count);
-        result = static_cast<daxa_Result>(vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, device_extensions.data()));
-        _DAXA_RETURN_IF_ERROR(result, result);
+        result = static_cast<BackendResult>(vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, device_extensions.data()));
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         for (u32 i = 0; i < device_extensions.size(); ++i)
         {
@@ -29,7 +31,7 @@ namespace hatsune
             }
         }
 
-        return DAXA_RESULT_SUCCESS;
+        return BackendResult::SUCCESS;
     }
 
     void PhysicalDeviceFeaturesStruct::initialize(PhysicalDeviceExtensionsStruct const & extensions)

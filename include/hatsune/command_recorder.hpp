@@ -108,14 +108,14 @@ namespace hatsune
         AttachmentLoadOp load_op = AttachmentLoadOp::DONT_CARE;
         AttachmentStoreOp store_op = AttachmentStoreOp::STORE;
         ClearValue clear_value = {};
-        Optional<AttachmentResolveInfo> resolve = {};
+        std::optional<AttachmentResolveInfo> resolve = {};
     };
 
     struct RenderPassBeginInfo
     {
         FixedList<RenderAttachmentInfo, 8> color_attachments = {};
-        Optional<RenderAttachmentInfo> depth_attachment = {};
-        Optional<RenderAttachmentInfo> stencil_attachment = {};
+        std::optional<RenderAttachmentInfo> depth_attachment = {};
+        std::optional<RenderAttachmentInfo> stencil_attachment = {};
         Rect2D render_area = {};
     };
 

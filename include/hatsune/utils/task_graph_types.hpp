@@ -513,15 +513,15 @@ namespace hatsune
         {
             return this->device.info(this->get(tresource).id);
         }
-        auto image_view_info(TaskImageIndexOrView auto timage, u32 mip_index = 0u) const -> Optional<ImageViewInfo>
+        auto image_view_info(TaskImageIndexOrView auto timage, u32 mip_index = 0u) const -> std::optional<ImageViewInfo>
         {
             return this->device.image_view_info(view(timage, mip_index));
         }
-        auto device_address(TaskBufferBlasOrTlasIndexOrView auto tresource) const -> Optional<DeviceAddress>
+        auto device_address(TaskBufferBlasOrTlasIndexOrView auto tresource) const -> std::optional<DeviceAddress>
         {
             return this->device.device_address(this->get(tresource).id);
         }
-        auto host_address(TaskBufferIndexOrView auto tbuffer) const -> Optional<std::byte *>
+        auto host_address(TaskBufferIndexOrView auto tbuffer) const -> std::optional<std::byte *>
         {
             return this->device.buffer_host_address(this->get(tbuffer).id);
         }

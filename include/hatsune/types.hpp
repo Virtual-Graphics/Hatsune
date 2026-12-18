@@ -8,6 +8,7 @@
 #include <concepts>
 #include <span>
 #include <variant>
+#include <optional>
 #include <limits>
 #include <utility>
 
@@ -79,63 +80,6 @@ namespace hatsune
     extern template struct ManagedPtr<ImplBinarySemaphore>;
     extern template struct ManagedPtr<ImplTimelineSemaphore>;
     extern template struct ManagedPtr<ImplEvent>;
-
-    struct NoneT
-    {
-    };
-#if defined(None)
-#undef None
-#endif
-    static inline constexpr NoneT None = NoneT{};
-
-    template <typename T>
-    struct Optional
-    {
-      private:
-        T m_value = {};
-        bool m_has_value = {};
-
-      public:
-        Optional() : m_value{}, m_has_value{false} {}
-        Optional(Optional<T> const &) = default;
-        Optional(T const & v) : m_value{v}, m_has_value{true} {}
-        Optional(NoneT const &) : m_value{}, m_has_value{} {}
-        auto operator=(Optional<T> const &) -> Optional<T>& = default;
-        auto operator=(T const & v) -> Optional<T>&
-        {
-            this->m_value = v;
-            this->m_has_value = true;
-            return *this;
-        }
-       auto operator=(NoneT const &) -> Optional<T> &
-        {
-            this->m_value = {};
-            this->m_has_value = {};
-            return *this;
-        }
-
-        [[nodiscard]] auto has_value() const -> bool
-        {
-            return this->m_has_value;
-        }
-
-        [[nodiscard]] auto value() -> T &
-        {
-            HATSUNE_ASSERT(has_value(), "ATTEMPTED TO READ VALUE OF NULL OPTIONAL");
-            return this->m_value;
-        }
-
-        [[nodiscard]] auto value() const -> T const &
-        {
-            HATSUNE_ASSERT(has_value(), "ATTEMPTED TO READ VALUE OF NULL OPTIONAL");
-            return this->m_value;
-        }
-
-        [[nodiscard]] auto value_or(T const & v) const -> T const &
-        {
-            return has_value() ? value() : v;
-        }
-    };
 
     /// NOTE: We never need more then 255 elements in a fixed list.
     using FixedListSizeT = u8;

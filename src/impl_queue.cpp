@@ -10,10 +10,10 @@ namespace hatsune
     {
         auto const type = static_cast<u32>(queue.type);
         if (type >= queue_families.size() || queue.index >= queue_families[type].queue_count)
-            check_result(DAXA_RESULT_ERROR_INVALID_QUEUE, "queue is not available on this device");
+            check_result(BackendResult::ERROR_INVALID_QUEUE, "queue is not available on this device");
         auto & result = queues[queue_to_queue_index(queue)];
         if (!result.vk_queue)
-            check_result(DAXA_RESULT_ERROR_INVALID_QUEUE, "queue is not initialized");
+            check_result(BackendResult::ERROR_INVALID_QUEUE, "queue is not initialized");
         return result;
     }
 
@@ -21,7 +21,7 @@ namespace hatsune
     {
         auto const type = static_cast<u32>(queue_type);
         if (type >= object->queue_families.size())
-            check_result(DAXA_RESULT_ERROR_INVALID_QUEUE_TYPE, "invalid queue type");
+            check_result(BackendResult::ERROR_INVALID_QUEUE_TYPE, "invalid queue type");
         return object->queue_families[type].queue_count;
     }
 
@@ -29,7 +29,7 @@ namespace hatsune
     {
         auto & target = object->get_queue(queue);
         std::unique_lock lock{target.mtx};
-        check_result(static_cast<daxa_Result>(vkQueueWaitIdle(target.vk_queue)), "failed to wait for queue idle");
+        check_result(static_cast<BackendResult>(vkQueueWaitIdle(target.vk_queue)), "failed to wait for queue idle");
     }
 
     auto Device::latest_submit_index() const -> u64
@@ -42,19 +42,19 @@ namespace hatsune
         return object->get_queue(queue).latest_pending_submit_timeline_value.load();
     }
 
-    auto ImplDevice::oldest_pending_submit_index(u64 & index) -> daxa_Result
+    auto ImplDevice::oldest_pending_submit_index(u64 & index) -> BackendResult
     {
         index = std::numeric_limits<u64>::max();
         for (auto & queue : queues)
         {
             std::optional<u64> pending;
             auto const result = queue.get_oldest_pending_submit(vk_device, pending);
-            if (result != DAXA_RESULT_SUCCESS)
+            if (result != BackendResult::SUCCESS)
                 return result;
             if (pending)
                 index = std::min(index, *pending);
         }
-        return DAXA_RESULT_SUCCESS;
+        return BackendResult::SUCCESS;
     }
 
     auto Device::oldest_pending_submit_index() const -> u64
@@ -74,9 +74,9 @@ namespace hatsune
             .pSemaphores = &queue.gpu_queue_local_timeline,
             .pValues = &info.queue_submit_index,
         };
-        auto const result = static_cast<daxa_Result>(vkWaitSemaphores(object->vk_device, &wait, info.timeout));
-        check_result(result, "failed to wait for queue submission", {DAXA_RESULT_SUCCESS, DAXA_RESULT_TIMEOUT});
-        return result == DAXA_RESULT_SUCCESS;
+        auto const result = static_cast<BackendResult>(vkWaitSemaphores(object->vk_device, &wait, info.timeout));
+        check_result(result, "failed to wait for queue submission", {BackendResult::SUCCESS, BackendResult::TIMEOUT});
+        return result == BackendResult::SUCCESS;
     }
 
     namespace
@@ -93,18 +93,18 @@ namespace hatsune
 
         void validate_resources(Device const & device, ImplTransientCommandArena const & arena)
         {
-            auto check = [&](auto const & ids, daxa_Result error)
+            auto check = [&](auto const & ids, BackendResult error)
             {
                 for (auto id : ids)
                     if (!device.is_id_valid(id))
                         check_result(error, "command list references a destroyed resource");
             };
-            check(arena.used_buffers, DAXA_RESULT_COMMAND_REFERENCES_INVALID_BUFFER_ID);
-            check(arena.used_images, DAXA_RESULT_COMMAND_REFERENCES_INVALID_IMAGE_ID);
-            check(arena.used_image_views, DAXA_RESULT_COMMAND_REFERENCES_INVALID_IMAGE_VIEW_ID);
-            check(arena.used_samplers, DAXA_RESULT_COMMAND_REFERENCES_INVALID_SAMPLER_ID);
-            check(arena.used_tlass, DAXA_RESULT_INVALID_TLAS_ID);
-            check(arena.used_blass, DAXA_RESULT_INVALID_BLAS_ID);
+            check(arena.used_buffers, BackendResult::COMMAND_REFERENCES_INVALID_BUFFER_ID);
+            check(arena.used_images, BackendResult::COMMAND_REFERENCES_INVALID_IMAGE_ID);
+            check(arena.used_image_views, BackendResult::COMMAND_REFERENCES_INVALID_IMAGE_VIEW_ID);
+            check(arena.used_samplers, BackendResult::COMMAND_REFERENCES_INVALID_SAMPLER_ID);
+            check(arena.used_tlass, BackendResult::INVALID_TLAS_ID);
+            check(arena.used_blass, BackendResult::INVALID_BLAS_ID);
         }
 
         void retire_resources(Device & device, ImplTransientCommandArena & arena)
@@ -133,7 +133,7 @@ namespace hatsune
         {
             auto const * impl = checked_handle(object, list);
             if (impl->info.queue_type != info.queue.type)
-                check_result(DAXA_RESULT_ERROR_CMD_LIST_SUBMIT_QUEUE_TYPE_MISMATCH, "command list recorded for a different queue type");
+                check_result(BackendResult::ERROR_CMD_LIST_SUBMIT_QUEUE_TYPE_MISMATCH, "command list recorded for a different queue type");
             validate_resources(*this, *impl->command_arena);
             commands.push_back({
                 .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
@@ -168,7 +168,7 @@ namespace hatsune
             .signalSemaphoreInfoCount = static_cast<u32>(signals.size()),
             .pSignalSemaphoreInfos = signals.data(),
         };
-        check_result(static_cast<daxa_Result>(vkQueueSubmit2(queue.vk_queue, 1, &submit, VK_NULL_HANDLE)), "failed to submit commands");
+        check_result(static_cast<BackendResult>(vkQueueSubmit2(queue.vk_queue, 1, &submit, VK_NULL_HANDLE)), "failed to submit commands");
         return index;
     }
 
@@ -176,7 +176,7 @@ namespace hatsune
     {
         auto * swapchain = checked_handle(object, info.swapchain);
         if (info.queue.type != swapchain->info.queue_type)
-            check_result(DAXA_RESULT_ERROR_PRESENT_QUEUE_TYPE_MISMATCH, "swapchain was created for a different queue type");
+            check_result(BackendResult::ERROR_PRESENT_QUEUE_TYPE_MISMATCH, "swapchain was created for a different queue type");
         auto & queue = object->get_queue(info.queue);
         std::vector<VkSemaphore> waits;
         waits.reserve(info.wait_binary_semaphores.size());
@@ -200,14 +200,14 @@ namespace hatsune
             .pSwapchains = &swapchain->vk_swapchain,
             .pImageIndices = &swapchain->current_image_index,
         };
-        auto const result = static_cast<daxa_Result>(vkQueuePresentKHR(queue.vk_queue, &present));
+        auto const result = static_cast<BackendResult>(vkQueuePresentKHR(queue.vk_queue, &present));
         if (use_id)
         {
             // Never reuse an ID, but only allow waits for frames that reached the presentation engine.
             swapchain->present_id_counter = id;
-            if (result == DAXA_RESULT_SUCCESS || result == DAXA_RESULT_SUBOPTIMAL_KHR)
+            if (result == BackendResult::SUCCESS || result == BackendResult::SUBOPTIMAL_KHR)
                 swapchain->valid_present_id = id;
         }
-        check_result(result, "failed to present frame", {DAXA_RESULT_SUCCESS, DAXA_RESULT_SUBOPTIMAL_KHR, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
+        check_result(result, "failed to present frame", {BackendResult::SUCCESS, BackendResult::SUBOPTIMAL_KHR, BackendResult::ERROR_OUT_OF_DATE_KHR});
     }
 } // namespace hatsune

@@ -8,276 +8,275 @@
 // --- Begin Helpers ---
 
 // clang-format off
-auto daxa_format_info(VkFormat format) -> daxa_FormatInfo
+auto hatsune::format_info(Format format) -> FormatInfo
 {
-    switch (format)
+    switch (static_cast<VkFormat>(format))
     {
     // --- Undefined ---
-    case VK_FORMAT_UNDEFINED:                       return daxa_FormatInfo{0, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
+    case VK_FORMAT_UNDEFINED:                       return FormatInfo{0, 0, 0, FormatFlags::NONE};
     // --- 8-bit packed ---
-    case VK_FORMAT_R4G4_UNORM_PACK8:                return daxa_FormatInfo{2, 4, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
+    case VK_FORMAT_R4G4_UNORM_PACK8:                return FormatInfo{2, 4, 8, FormatFlags::NORM};
     // --- 16-bit packed ---
-    case VK_FORMAT_R4G4B4A4_UNORM_PACK16:           return daxa_FormatInfo{4, 4, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_B4G4R4A4_UNORM_PACK16:           return daxa_FormatInfo{4, 4, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R5G6B5_UNORM_PACK16:             return daxa_FormatInfo{3, 0, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_B5G6R5_UNORM_PACK16:             return daxa_FormatInfo{3, 0, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R5G5B5A1_UNORM_PACK16:           return daxa_FormatInfo{4, 0, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_B5G5R5A1_UNORM_PACK16:           return daxa_FormatInfo{4, 0, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_A1R5G5B5_UNORM_PACK16:           return daxa_FormatInfo{4, 0, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
+    case VK_FORMAT_R4G4B4A4_UNORM_PACK16:           return FormatInfo{4, 4, 16, FormatFlags::NORM};
+    case VK_FORMAT_B4G4R4A4_UNORM_PACK16:           return FormatInfo{4, 4, 16, FormatFlags::NORM};
+    case VK_FORMAT_R5G6B5_UNORM_PACK16:             return FormatInfo{3, 0, 16, FormatFlags::NORM};
+    case VK_FORMAT_B5G6R5_UNORM_PACK16:             return FormatInfo{3, 0, 16, FormatFlags::NORM};
+    case VK_FORMAT_R5G5B5A1_UNORM_PACK16:           return FormatInfo{4, 0, 16, FormatFlags::NORM};
+    case VK_FORMAT_B5G5R5A1_UNORM_PACK16:           return FormatInfo{4, 0, 16, FormatFlags::NORM};
+    case VK_FORMAT_A1R5G5B5_UNORM_PACK16:           return FormatInfo{4, 0, 16, FormatFlags::NORM};
     // --- R8 ---
-    case VK_FORMAT_R8_UNORM:                        return daxa_FormatInfo{1, 8, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R8_SNORM:                        return daxa_FormatInfo{1, 8, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8_USCALED:                      return daxa_FormatInfo{1, 8, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_R8_SSCALED:                      return daxa_FormatInfo{1, 8, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8_UINT:                         return daxa_FormatInfo{1, 8, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R8_SINT:                         return daxa_FormatInfo{1, 8, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8_SRGB:                         return daxa_FormatInfo{1, 8, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_R8_UNORM:                        return FormatInfo{1, 8, 8, FormatFlags::NORM};
+    case VK_FORMAT_R8_SNORM:                        return FormatInfo{1, 8, 8, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_R8_USCALED:                      return FormatInfo{1, 8, 8, FormatFlags::SCALED};
+    case VK_FORMAT_R8_SSCALED:                      return FormatInfo{1, 8, 8, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_R8_UINT:                         return FormatInfo{1, 8, 8, FormatFlags::NONE};
+    case VK_FORMAT_R8_SINT:                         return FormatInfo{1, 8, 8, FormatFlags::SIGNED};
+    case VK_FORMAT_R8_SRGB:                         return FormatInfo{1, 8, 8, FormatFlags::SRGB};
     // --- R8G8 ---
-    case VK_FORMAT_R8G8_UNORM:                      return daxa_FormatInfo{2, 8, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R8G8_SNORM:                      return daxa_FormatInfo{2, 8, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8_USCALED:                    return daxa_FormatInfo{2, 8, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_R8G8_SSCALED:                    return daxa_FormatInfo{2, 8, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8_UINT:                       return daxa_FormatInfo{2, 8, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R8G8_SINT:                       return daxa_FormatInfo{2, 8, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8_SRGB:                       return daxa_FormatInfo{2, 8, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_R8G8_UNORM:                      return FormatInfo{2, 8, 16, FormatFlags::NORM};
+    case VK_FORMAT_R8G8_SNORM:                      return FormatInfo{2, 8, 16, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8_USCALED:                    return FormatInfo{2, 8, 16, FormatFlags::SCALED};
+    case VK_FORMAT_R8G8_SSCALED:                    return FormatInfo{2, 8, 16, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8_UINT:                       return FormatInfo{2, 8, 16, FormatFlags::NONE};
+    case VK_FORMAT_R8G8_SINT:                       return FormatInfo{2, 8, 16, FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8_SRGB:                       return FormatInfo{2, 8, 16, FormatFlags::SRGB};
     // --- R8G8B8 ---
-    case VK_FORMAT_R8G8B8_UNORM:                    return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R8G8B8_SNORM:                    return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8B8_USCALED:                  return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_R8G8B8_SSCALED:                  return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8B8_UINT:                     return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R8G8B8_SINT:                     return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8B8_SRGB:                     return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_R8G8B8_UNORM:                    return FormatInfo{3, 8, 24, FormatFlags::NORM};
+    case VK_FORMAT_R8G8B8_SNORM:                    return FormatInfo{3, 8, 24, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8B8_USCALED:                  return FormatInfo{3, 8, 24, FormatFlags::SCALED};
+    case VK_FORMAT_R8G8B8_SSCALED:                  return FormatInfo{3, 8, 24, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8B8_UINT:                     return FormatInfo{3, 8, 24, FormatFlags::NONE};
+    case VK_FORMAT_R8G8B8_SINT:                     return FormatInfo{3, 8, 24, FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8B8_SRGB:                     return FormatInfo{3, 8, 24, FormatFlags::SRGB};
     // --- B8G8R8 ---
-    case VK_FORMAT_B8G8R8_UNORM:                    return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_B8G8R8_SNORM:                    return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_B8G8R8_USCALED:                  return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_B8G8R8_SSCALED:                  return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_B8G8R8_UINT:                     return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_B8G8R8_SINT:                     return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_B8G8R8_SRGB:                     return daxa_FormatInfo{3, 8, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_B8G8R8_UNORM:                    return FormatInfo{3, 8, 24, FormatFlags::NORM};
+    case VK_FORMAT_B8G8R8_SNORM:                    return FormatInfo{3, 8, 24, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_B8G8R8_USCALED:                  return FormatInfo{3, 8, 24, FormatFlags::SCALED};
+    case VK_FORMAT_B8G8R8_SSCALED:                  return FormatInfo{3, 8, 24, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_B8G8R8_UINT:                     return FormatInfo{3, 8, 24, FormatFlags::NONE};
+    case VK_FORMAT_B8G8R8_SINT:                     return FormatInfo{3, 8, 24, FormatFlags::SIGNED};
+    case VK_FORMAT_B8G8R8_SRGB:                     return FormatInfo{3, 8, 24, FormatFlags::SRGB};
     // --- R8G8B8A8 ---
-    case VK_FORMAT_R8G8B8A8_UNORM:                  return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R8G8B8A8_SNORM:                  return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8B8A8_USCALED:                return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_R8G8B8A8_SSCALED:                return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8B8A8_UINT:                   return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R8G8B8A8_SINT:                   return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R8G8B8A8_SRGB:                   return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_R8G8B8A8_UNORM:                  return FormatInfo{4, 8, 32, FormatFlags::NORM};
+    case VK_FORMAT_R8G8B8A8_SNORM:                  return FormatInfo{4, 8, 32, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8B8A8_USCALED:                return FormatInfo{4, 8, 32, FormatFlags::SCALED};
+    case VK_FORMAT_R8G8B8A8_SSCALED:                return FormatInfo{4, 8, 32, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8B8A8_UINT:                   return FormatInfo{4, 8, 32, FormatFlags::NONE};
+    case VK_FORMAT_R8G8B8A8_SINT:                   return FormatInfo{4, 8, 32, FormatFlags::SIGNED};
+    case VK_FORMAT_R8G8B8A8_SRGB:                   return FormatInfo{4, 8, 32, FormatFlags::SRGB};
     // --- B8G8R8A8 ---
-    case VK_FORMAT_B8G8R8A8_UNORM:                  return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_B8G8R8A8_SNORM:                  return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_B8G8R8A8_USCALED:                return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_B8G8R8A8_SSCALED:                return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_B8G8R8A8_UINT:                   return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_B8G8R8A8_SINT:                   return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_B8G8R8A8_SRGB:                   return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_B8G8R8A8_UNORM:                  return FormatInfo{4, 8, 32, FormatFlags::NORM};
+    case VK_FORMAT_B8G8R8A8_SNORM:                  return FormatInfo{4, 8, 32, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_B8G8R8A8_USCALED:                return FormatInfo{4, 8, 32, FormatFlags::SCALED};
+    case VK_FORMAT_B8G8R8A8_SSCALED:                return FormatInfo{4, 8, 32, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_B8G8R8A8_UINT:                   return FormatInfo{4, 8, 32, FormatFlags::NONE};
+    case VK_FORMAT_B8G8R8A8_SINT:                   return FormatInfo{4, 8, 32, FormatFlags::SIGNED};
+    case VK_FORMAT_B8G8R8A8_SRGB:                   return FormatInfo{4, 8, 32, FormatFlags::SRGB};
     // --- A8B8G8R8 packed ---
-    case VK_FORMAT_A8B8G8R8_UNORM_PACK32:           return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_A8B8G8R8_SNORM_PACK32:           return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_A8B8G8R8_USCALED_PACK32:         return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_A8B8G8R8_SSCALED_PACK32:         return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_A8B8G8R8_UINT_PACK32:            return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_A8B8G8R8_SINT_PACK32:            return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_A8B8G8R8_SRGB_PACK32:            return daxa_FormatInfo{4, 8, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_A8B8G8R8_UNORM_PACK32:           return FormatInfo{4, 8, 32, FormatFlags::NORM};
+    case VK_FORMAT_A8B8G8R8_SNORM_PACK32:           return FormatInfo{4, 8, 32, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_A8B8G8R8_USCALED_PACK32:         return FormatInfo{4, 8, 32, FormatFlags::SCALED};
+    case VK_FORMAT_A8B8G8R8_SSCALED_PACK32:         return FormatInfo{4, 8, 32, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_A8B8G8R8_UINT_PACK32:            return FormatInfo{4, 8, 32, FormatFlags::NONE};
+    case VK_FORMAT_A8B8G8R8_SINT_PACK32:            return FormatInfo{4, 8, 32, FormatFlags::SIGNED};
+    case VK_FORMAT_A8B8G8R8_SRGB_PACK32:            return FormatInfo{4, 8, 32, FormatFlags::SRGB};
     // --- A2R10G10B10 / A2B10G10R10 packed ---
-    case VK_FORMAT_A2R10G10B10_UNORM_PACK32:        return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_A2R10G10B10_SNORM_PACK32:        return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_A2R10G10B10_USCALED_PACK32:      return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_A2R10G10B10_SSCALED_PACK32:      return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_A2R10G10B10_UINT_PACK32:         return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_A2R10G10B10_SINT_PACK32:         return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_A2B10G10R10_UNORM_PACK32:        return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_A2B10G10R10_SNORM_PACK32:        return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_A2B10G10R10_USCALED_PACK32:      return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_A2B10G10R10_SSCALED_PACK32:      return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_A2B10G10R10_UINT_PACK32:         return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_A2B10G10R10_SINT_PACK32:         return daxa_FormatInfo{4, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_A2R10G10B10_UNORM_PACK32:        return FormatInfo{4, 0, 32, FormatFlags::NORM};
+    case VK_FORMAT_A2R10G10B10_SNORM_PACK32:        return FormatInfo{4, 0, 32, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_A2R10G10B10_USCALED_PACK32:      return FormatInfo{4, 0, 32, FormatFlags::SCALED};
+    case VK_FORMAT_A2R10G10B10_SSCALED_PACK32:      return FormatInfo{4, 0, 32, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_A2R10G10B10_UINT_PACK32:         return FormatInfo{4, 0, 32, FormatFlags::NONE};
+    case VK_FORMAT_A2R10G10B10_SINT_PACK32:         return FormatInfo{4, 0, 32, FormatFlags::SIGNED};
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32:        return FormatInfo{4, 0, 32, FormatFlags::NORM};
+    case VK_FORMAT_A2B10G10R10_SNORM_PACK32:        return FormatInfo{4, 0, 32, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_A2B10G10R10_USCALED_PACK32:      return FormatInfo{4, 0, 32, FormatFlags::SCALED};
+    case VK_FORMAT_A2B10G10R10_SSCALED_PACK32:      return FormatInfo{4, 0, 32, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_A2B10G10R10_UINT_PACK32:         return FormatInfo{4, 0, 32, FormatFlags::NONE};
+    case VK_FORMAT_A2B10G10R10_SINT_PACK32:         return FormatInfo{4, 0, 32, FormatFlags::SIGNED};
     // --- R16 ---
-    case VK_FORMAT_R16_UNORM:                       return daxa_FormatInfo{1, 16, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R16_SNORM:                       return daxa_FormatInfo{1, 16, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16_USCALED:                     return daxa_FormatInfo{1, 16, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_R16_SSCALED:                     return daxa_FormatInfo{1, 16, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16_UINT:                        return daxa_FormatInfo{1, 16, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R16_SINT:                        return daxa_FormatInfo{1, 16, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16_SFLOAT:                      return daxa_FormatInfo{1, 16, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R16_UNORM:                       return FormatInfo{1, 16, 16, FormatFlags::NORM};
+    case VK_FORMAT_R16_SNORM:                       return FormatInfo{1, 16, 16, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_R16_USCALED:                     return FormatInfo{1, 16, 16, FormatFlags::SCALED};
+    case VK_FORMAT_R16_SSCALED:                     return FormatInfo{1, 16, 16, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_R16_UINT:                        return FormatInfo{1, 16, 16, FormatFlags::NONE};
+    case VK_FORMAT_R16_SINT:                        return FormatInfo{1, 16, 16, FormatFlags::SIGNED};
+    case VK_FORMAT_R16_SFLOAT:                      return FormatInfo{1, 16, 16, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R16G16 ---
-    case VK_FORMAT_R16G16_UNORM:                    return daxa_FormatInfo{2, 16, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R16G16_SNORM:                    return daxa_FormatInfo{2, 16, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16_USCALED:                  return daxa_FormatInfo{2, 16, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_R16G16_SSCALED:                  return daxa_FormatInfo{2, 16, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16_UINT:                     return daxa_FormatInfo{2, 16, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R16G16_SINT:                     return daxa_FormatInfo{2, 16, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16_SFLOAT:                   return daxa_FormatInfo{2, 16, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R16G16_UNORM:                    return FormatInfo{2, 16, 32, FormatFlags::NORM};
+    case VK_FORMAT_R16G16_SNORM:                    return FormatInfo{2, 16, 32, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16_USCALED:                  return FormatInfo{2, 16, 32, FormatFlags::SCALED};
+    case VK_FORMAT_R16G16_SSCALED:                  return FormatInfo{2, 16, 32, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16_UINT:                     return FormatInfo{2, 16, 32, FormatFlags::NONE};
+    case VK_FORMAT_R16G16_SINT:                     return FormatInfo{2, 16, 32, FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16_SFLOAT:                   return FormatInfo{2, 16, 32, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R16G16B16 ---
-    case VK_FORMAT_R16G16B16_UNORM:                 return daxa_FormatInfo{3, 16, 48, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R16G16B16_SNORM:                 return daxa_FormatInfo{3, 16, 48, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16B16_USCALED:               return daxa_FormatInfo{3, 16, 48, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_R16G16B16_SSCALED:               return daxa_FormatInfo{3, 16, 48, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16B16_UINT:                  return daxa_FormatInfo{3, 16, 48, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R16G16B16_SINT:                  return daxa_FormatInfo{3, 16, 48, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16B16_SFLOAT:                return daxa_FormatInfo{3, 16, 48, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R16G16B16_UNORM:                 return FormatInfo{3, 16, 48, FormatFlags::NORM};
+    case VK_FORMAT_R16G16B16_SNORM:                 return FormatInfo{3, 16, 48, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16B16_USCALED:               return FormatInfo{3, 16, 48, FormatFlags::SCALED};
+    case VK_FORMAT_R16G16B16_SSCALED:               return FormatInfo{3, 16, 48, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16B16_UINT:                  return FormatInfo{3, 16, 48, FormatFlags::NONE};
+    case VK_FORMAT_R16G16B16_SINT:                  return FormatInfo{3, 16, 48, FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16B16_SFLOAT:                return FormatInfo{3, 16, 48, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R16G16B16A16 ---
-    case VK_FORMAT_R16G16B16A16_UNORM:              return daxa_FormatInfo{4, 16, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_R16G16B16A16_SNORM:              return daxa_FormatInfo{4, 16, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16B16A16_USCALED:            return daxa_FormatInfo{4, 16, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED)};
-    case VK_FORMAT_R16G16B16A16_SSCALED:            return daxa_FormatInfo{4, 16, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SCALED | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16B16A16_UINT:               return daxa_FormatInfo{4, 16, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R16G16B16A16_SINT:               return daxa_FormatInfo{4, 16, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R16G16B16A16_SFLOAT:             return daxa_FormatInfo{4, 16, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R16G16B16A16_UNORM:              return FormatInfo{4, 16, 64, FormatFlags::NORM};
+    case VK_FORMAT_R16G16B16A16_SNORM:              return FormatInfo{4, 16, 64, FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16B16A16_USCALED:            return FormatInfo{4, 16, 64, FormatFlags::SCALED};
+    case VK_FORMAT_R16G16B16A16_SSCALED:            return FormatInfo{4, 16, 64, FormatFlags::SCALED | FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16B16A16_UINT:               return FormatInfo{4, 16, 64, FormatFlags::NONE};
+    case VK_FORMAT_R16G16B16A16_SINT:               return FormatInfo{4, 16, 64, FormatFlags::SIGNED};
+    case VK_FORMAT_R16G16B16A16_SFLOAT:             return FormatInfo{4, 16, 64, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R32 ---
-    case VK_FORMAT_R32_UINT:                        return daxa_FormatInfo{1, 32, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R32_SINT:                        return daxa_FormatInfo{1, 32, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R32_SFLOAT:                      return daxa_FormatInfo{1, 32, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R32_UINT:                        return FormatInfo{1, 32, 32, FormatFlags::NONE};
+    case VK_FORMAT_R32_SINT:                        return FormatInfo{1, 32, 32, FormatFlags::SIGNED};
+    case VK_FORMAT_R32_SFLOAT:                      return FormatInfo{1, 32, 32, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R32G32 ---
-    case VK_FORMAT_R32G32_UINT:                     return daxa_FormatInfo{2, 32, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R32G32_SINT:                     return daxa_FormatInfo{2, 32, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R32G32_SFLOAT:                   return daxa_FormatInfo{2, 32, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R32G32_UINT:                     return FormatInfo{2, 32, 64, FormatFlags::NONE};
+    case VK_FORMAT_R32G32_SINT:                     return FormatInfo{2, 32, 64, FormatFlags::SIGNED};
+    case VK_FORMAT_R32G32_SFLOAT:                   return FormatInfo{2, 32, 64, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R32G32B32 ---
-    case VK_FORMAT_R32G32B32_UINT:                  return daxa_FormatInfo{3, 32, 96, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R32G32B32_SINT:                  return daxa_FormatInfo{3, 32, 96, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R32G32B32_SFLOAT:                return daxa_FormatInfo{3, 32, 96, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R32G32B32_UINT:                  return FormatInfo{3, 32, 96, FormatFlags::NONE};
+    case VK_FORMAT_R32G32B32_SINT:                  return FormatInfo{3, 32, 96, FormatFlags::SIGNED};
+    case VK_FORMAT_R32G32B32_SFLOAT:                return FormatInfo{3, 32, 96, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R32G32B32A32 ---
-    case VK_FORMAT_R32G32B32A32_UINT:               return daxa_FormatInfo{4, 32, 128, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R32G32B32A32_SINT:               return daxa_FormatInfo{4, 32, 128, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R32G32B32A32_SFLOAT:             return daxa_FormatInfo{4, 32, 128, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R32G32B32A32_UINT:               return FormatInfo{4, 32, 128, FormatFlags::NONE};
+    case VK_FORMAT_R32G32B32A32_SINT:               return FormatInfo{4, 32, 128, FormatFlags::SIGNED};
+    case VK_FORMAT_R32G32B32A32_SFLOAT:             return FormatInfo{4, 32, 128, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R64 ---
-    case VK_FORMAT_R64_UINT:                        return daxa_FormatInfo{1, 64, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R64_SINT:                        return daxa_FormatInfo{1, 64, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R64_SFLOAT:                      return daxa_FormatInfo{1, 64, 64, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R64_UINT:                        return FormatInfo{1, 64, 64, FormatFlags::NONE};
+    case VK_FORMAT_R64_SINT:                        return FormatInfo{1, 64, 64, FormatFlags::SIGNED};
+    case VK_FORMAT_R64_SFLOAT:                      return FormatInfo{1, 64, 64, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R64G64 ---
-    case VK_FORMAT_R64G64_UINT:                     return daxa_FormatInfo{2, 64, 128, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R64G64_SINT:                     return daxa_FormatInfo{2, 64, 128, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R64G64_SFLOAT:                   return daxa_FormatInfo{2, 64, 128, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R64G64_UINT:                     return FormatInfo{2, 64, 128, FormatFlags::NONE};
+    case VK_FORMAT_R64G64_SINT:                     return FormatInfo{2, 64, 128, FormatFlags::SIGNED};
+    case VK_FORMAT_R64G64_SFLOAT:                   return FormatInfo{2, 64, 128, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R64G64B64 (element_bits overflows u8; stored as 0) ---
-    case VK_FORMAT_R64G64B64_UINT:                  return daxa_FormatInfo{3, 64, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R64G64B64_SINT:                  return daxa_FormatInfo{3, 64, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R64G64B64_SFLOAT:                return daxa_FormatInfo{3, 64, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R64G64B64_UINT:                  return FormatInfo{3, 64, 0, FormatFlags::NONE};
+    case VK_FORMAT_R64G64B64_SINT:                  return FormatInfo{3, 64, 0, FormatFlags::SIGNED};
+    case VK_FORMAT_R64G64B64_SFLOAT:                return FormatInfo{3, 64, 0, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- R64G64B64A64 ---
-    case VK_FORMAT_R64G64B64A64_UINT:               return daxa_FormatInfo{4, 64, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_R64G64B64A64_SINT:               return daxa_FormatInfo{4, 64, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_R64G64B64A64_SFLOAT:             return daxa_FormatInfo{4, 64, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_R64G64B64A64_UINT:               return FormatInfo{4, 64, 0, FormatFlags::NONE};
+    case VK_FORMAT_R64G64B64A64_SINT:               return FormatInfo{4, 64, 0, FormatFlags::SIGNED};
+    case VK_FORMAT_R64G64B64A64_SFLOAT:             return FormatInfo{4, 64, 0, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- Special packed ---
-    case VK_FORMAT_B10G11R11_UFLOAT_PACK32:         return daxa_FormatInfo{3, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_E5B9G9R9_UFLOAT_PACK32:          return daxa_FormatInfo{3, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_B10G11R11_UFLOAT_PACK32:         return FormatInfo{3, 0, 32, FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_E5B9G9R9_UFLOAT_PACK32:          return FormatInfo{3, 0, 32, FormatFlags::FLOAT | FormatFlags::SIGNED};
     // --- Depth/stencil ---
-    case VK_FORMAT_D16_UNORM:                       return daxa_FormatInfo{1, 16, 16, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_DEPTH | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_X8_D24_UNORM_PACK32:             return daxa_FormatInfo{1, 24, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_DEPTH | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_D32_SFLOAT:                      return daxa_FormatInfo{1, 32, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_DEPTH | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_S8_UINT:                         return daxa_FormatInfo{1, 8, 8, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_STENCIL | DAXA_FORMAT_FLAG_NONE)};
-    case VK_FORMAT_D16_UNORM_S8_UINT:               return daxa_FormatInfo{2, 0, 24, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_DEPTH | DAXA_FORMAT_FLAG_STENCIL)};
-    case VK_FORMAT_D24_UNORM_S8_UINT:               return daxa_FormatInfo{2, 0, 32, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_DEPTH | DAXA_FORMAT_FLAG_STENCIL)};
-    case VK_FORMAT_D32_SFLOAT_S8_UINT:              return daxa_FormatInfo{2, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_DEPTH | DAXA_FORMAT_FLAG_STENCIL)};
+    case VK_FORMAT_D16_UNORM:                       return FormatInfo{1, 16, 16, FormatFlags::DEPTH | FormatFlags::NORM};
+    case VK_FORMAT_X8_D24_UNORM_PACK32:             return FormatInfo{1, 24, 32, FormatFlags::DEPTH | FormatFlags::NORM};
+    case VK_FORMAT_D32_SFLOAT:                      return FormatInfo{1, 32, 32, FormatFlags::DEPTH | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_S8_UINT:                         return FormatInfo{1, 8, 8, FormatFlags::STENCIL | FormatFlags::NONE};
+    case VK_FORMAT_D16_UNORM_S8_UINT:               return FormatInfo{2, 0, 24, FormatFlags::DEPTH | FormatFlags::STENCIL};
+    case VK_FORMAT_D24_UNORM_S8_UINT:               return FormatInfo{2, 0, 32, FormatFlags::DEPTH | FormatFlags::STENCIL};
+    case VK_FORMAT_D32_SFLOAT_S8_UINT:              return FormatInfo{2, 0, 0, FormatFlags::DEPTH | FormatFlags::STENCIL};
     // --- Block-compressed (BCn) ---
-    case VK_FORMAT_BC1_RGB_UNORM_BLOCK:             return daxa_FormatInfo{3, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_BC1_RGB_SRGB_BLOCK:              return daxa_FormatInfo{3, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_BC1_RGBA_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_BC1_RGBA_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_BC2_UNORM_BLOCK:                 return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_BC2_SRGB_BLOCK:                  return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_BC3_UNORM_BLOCK:                 return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_BC3_SRGB_BLOCK:                  return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_BC4_UNORM_BLOCK:                 return daxa_FormatInfo{1, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_BC4_SNORM_BLOCK:                 return daxa_FormatInfo{1, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_BC5_UNORM_BLOCK:                 return daxa_FormatInfo{2, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_BC5_SNORM_BLOCK:                 return daxa_FormatInfo{2, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_BC6H_UFLOAT_BLOCK:               return daxa_FormatInfo{3, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_BC6H_SFLOAT_BLOCK:               return daxa_FormatInfo{3, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_BC7_UNORM_BLOCK:                 return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_BC7_SRGB_BLOCK:                  return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_BC1_RGB_UNORM_BLOCK:             return FormatInfo{3, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_BC1_RGB_SRGB_BLOCK:              return FormatInfo{3, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_BC1_RGBA_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_BC1_RGBA_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_BC2_UNORM_BLOCK:                 return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_BC2_SRGB_BLOCK:                  return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_BC3_UNORM_BLOCK:                 return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_BC3_SRGB_BLOCK:                  return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_BC4_UNORM_BLOCK:                 return FormatInfo{1, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_BC4_SNORM_BLOCK:                 return FormatInfo{1, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_BC5_UNORM_BLOCK:                 return FormatInfo{2, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_BC5_SNORM_BLOCK:                 return FormatInfo{2, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_BC6H_UFLOAT_BLOCK:               return FormatInfo{3, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_BC6H_SFLOAT_BLOCK:               return FormatInfo{3, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_BC7_UNORM_BLOCK:                 return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_BC7_SRGB_BLOCK:                  return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
     // --- ETC2 / EAC ---
-    case VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK:         return daxa_FormatInfo{3, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK:          return daxa_FormatInfo{3, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK:       return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK:        return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK:       return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK:        return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_EAC_R11_UNORM_BLOCK:             return daxa_FormatInfo{1, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_EAC_R11_SNORM_BLOCK:             return daxa_FormatInfo{1, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_EAC_R11G11_UNORM_BLOCK:          return daxa_FormatInfo{2, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_EAC_R11G11_SNORM_BLOCK:          return daxa_FormatInfo{2, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SIGNED)};
+    case VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK:         return FormatInfo{3, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK:          return FormatInfo{3, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK:       return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK:        return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK:       return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK:        return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_EAC_R11_UNORM_BLOCK:             return FormatInfo{1, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_EAC_R11_SNORM_BLOCK:             return FormatInfo{1, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM | FormatFlags::SIGNED};
+    case VK_FORMAT_EAC_R11G11_UNORM_BLOCK:          return FormatInfo{2, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_EAC_R11G11_SNORM_BLOCK:          return FormatInfo{2, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM | FormatFlags::SIGNED};
     // --- ASTC (all blocks, UNORM/SRGB/SFLOAT) ---
-    case VK_FORMAT_ASTC_4x4_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_4x4_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_5x4_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_5x4_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_5x5_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_5x5_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_6x5_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_6x5_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_6x6_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_6x6_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_8x5_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_8x5_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_8x6_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_8x6_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_8x8_UNORM_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_8x8_SRGB_BLOCK:             return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_10x5_UNORM_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_10x5_SRGB_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_10x6_UNORM_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_10x6_SRGB_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_10x8_UNORM_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_10x8_SRGB_BLOCK:            return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_10x10_UNORM_BLOCK:          return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_10x10_SRGB_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_12x10_UNORM_BLOCK:          return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_12x10_SRGB_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
-    case VK_FORMAT_ASTC_12x12_UNORM_BLOCK:          return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_NORM)};
-    case VK_FORMAT_ASTC_12x12_SRGB_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_SRGB)};
+    case VK_FORMAT_ASTC_4x4_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_4x4_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_5x4_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_5x4_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_5x5_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_5x5_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_6x5_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_6x5_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_6x6_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_6x6_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_8x5_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_8x5_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_8x6_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_8x6_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_8x8_UNORM_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_8x8_SRGB_BLOCK:             return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_10x5_UNORM_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_10x5_SRGB_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_10x6_UNORM_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_10x6_SRGB_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_10x8_UNORM_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_10x8_SRGB_BLOCK:            return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_10x10_UNORM_BLOCK:          return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_10x10_SRGB_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_12x10_UNORM_BLOCK:          return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_12x10_SRGB_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
+    case VK_FORMAT_ASTC_12x12_UNORM_BLOCK:          return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::NORM};
+    case VK_FORMAT_ASTC_12x12_SRGB_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::SRGB};
     // --- ASTC HDR (SFLOAT) ---
-    case VK_FORMAT_ASTC_4x4_SFLOAT_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_5x4_SFLOAT_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_5x5_SFLOAT_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_6x5_SFLOAT_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_6x6_SFLOAT_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_8x5_SFLOAT_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_8x6_SFLOAT_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_8x8_SFLOAT_BLOCK:           return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_10x5_SFLOAT_BLOCK:          return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_10x6_SFLOAT_BLOCK:          return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_10x8_SFLOAT_BLOCK:          return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_10x10_SFLOAT_BLOCK:         return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_12x10_SFLOAT_BLOCK:         return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    case VK_FORMAT_ASTC_12x12_SFLOAT_BLOCK:         return daxa_FormatInfo{4, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_COMPRESSED | DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_SIGNED)};
-    default: return daxa_FormatInfo{0, 0, 0, static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_NONE)};
+    case VK_FORMAT_ASTC_4x4_SFLOAT_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_5x4_SFLOAT_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_5x5_SFLOAT_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_6x5_SFLOAT_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_6x6_SFLOAT_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_8x5_SFLOAT_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_8x6_SFLOAT_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_8x8_SFLOAT_BLOCK:           return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_10x5_SFLOAT_BLOCK:          return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_10x6_SFLOAT_BLOCK:          return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_10x8_SFLOAT_BLOCK:          return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_10x10_SFLOAT_BLOCK:         return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_12x10_SFLOAT_BLOCK:         return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    case VK_FORMAT_ASTC_12x12_SFLOAT_BLOCK:         return FormatInfo{4, 0, 0, FormatFlags::COMPRESSED | FormatFlags::FLOAT | FormatFlags::SIGNED};
+    default: return FormatInfo{0, 0, 0, FormatFlags::NONE};
     }
 }
 // clang-format on
 
-auto daxa_is_format_depth(VkFormat format) -> daxa_Bool8
+auto hatsune::is_format_depth(Format format) -> bool
 {
-    return (daxa_format_info(format).flags & DAXA_FORMAT_FLAG_DEPTH) != DAXA_FORMAT_FLAG_NONE;
+    return (format_info(format).flags & FormatFlags::DEPTH) != FormatFlags::NONE;
 }
 
-auto daxa_is_format_stencil(VkFormat format) -> daxa_Bool8
+auto hatsune::is_format_stencil(Format format) -> bool
 {
-    return (daxa_format_info(format).flags & DAXA_FORMAT_FLAG_STENCIL) != DAXA_FORMAT_FLAG_NONE;
+    return (format_info(format).flags & FormatFlags::STENCIL) != FormatFlags::NONE;
 }
 
-auto daxa_is_format_depth_stencil(VkFormat format) -> daxa_Bool8
+auto hatsune::is_format_depth_stencil(Format format) -> bool
 {
-    return (daxa_format_info(format).flags & (DAXA_FORMAT_FLAG_DEPTH | DAXA_FORMAT_FLAG_STENCIL)) != DAXA_FORMAT_FLAG_NONE;
+    return (format_info(format).flags & (FormatFlags::DEPTH | FormatFlags::STENCIL)) != FormatFlags::NONE;
 }
 
-auto daxa_is_format_float(VkFormat format) -> daxa_Bool8
+auto hatsune::is_format_float(Format format) -> bool
 {
-    return (daxa_format_info(format).flags & DAXA_FORMAT_FLAG_FLOAT) != DAXA_FORMAT_FLAG_NONE;
+    return (format_info(format).flags & FormatFlags::FLOAT) != FormatFlags::NONE;
 }
 
-auto daxa_is_format_int(VkFormat format) -> daxa_Bool8
+auto hatsune::is_format_int(Format format) -> bool
 {
-    daxa_FormatFlags const flags = daxa_format_info(format).flags;
-    daxa_FormatFlags const non_int = static_cast<daxa_FormatFlags>(DAXA_FORMAT_FLAG_FLOAT | DAXA_FORMAT_FLAG_NORM | DAXA_FORMAT_FLAG_SRGB | DAXA_FORMAT_FLAG_SCALED);
-    return (flags & non_int) == DAXA_FORMAT_FLAG_NONE && flags != DAXA_FORMAT_FLAG_NONE;
+    FormatFlags const flags = format_info(format).flags;
+    FormatFlags const non_int = FormatFlags::FLOAT | FormatFlags::NORM | FormatFlags::SRGB | FormatFlags::SCALED;
+    return (flags & non_int) == FormatFlags::NONE && flags != FormatFlags::NONE;
 }
 
 auto infer_aspect_from_format(Format format) -> VkImageAspectFlags
 {
-    VkFormat const vk_fmt = std::bit_cast<VkFormat>(format);
-    if (daxa_is_format_depth_stencil(vk_fmt))
+    if (is_format_depth_stencil(format))
     {
-        return (daxa_is_format_depth(vk_fmt) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u) | (daxa_is_format_stencil(vk_fmt) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+        return (is_format_depth(format) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u) | (is_format_stencil(format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
     }
     return VK_IMAGE_ASPECT_COLOR_BIT;
 }
@@ -318,7 +317,7 @@ AccelerationStructureBuildBatch::AccelerationStructureBuildBatch(ImplDevice cons
     auto append = [&](auto const & build, auto src, auto dst, auto entries, VkAccelerationStructureTypeKHR type)
     {
         if (entries.empty() || (type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR && entries.size() != 1))
-            check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "expected one instance geometry per TLAS and at least one geometry per BLAS");
+            check_result(BackendResult::RANGE_OUT_OF_BOUNDS, "expected one instance geometry per TLAS and at least one geometry per BLAS");
         auto const start = geometries.size();
         for (auto const & entry : entries)
         {
@@ -421,7 +420,7 @@ auto ImplHandle::impl_inc_child_refcnt([[maybe_unused]] char const * callsite) c
     return std::atomic_ref{this->child_ref_count}.fetch_add(1, std::memory_order::relaxed);
 }
 
-auto ImplHandle::impl_dec_child_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_Instance /*unused*/, [[maybe_unused]] char const * callsite) const -> u64
+auto ImplHandle::impl_dec_child_refcnt(void (*zero_ref_callback)(ImplHandle const *), ImplInstance * /*unused*/, [[maybe_unused]] char const * callsite) const -> u64
 {
     // Child count first, so it is never observed larger than the owning count.
     auto const prev_child_refs = std::atomic_ref{this->child_ref_count}.fetch_sub(1, std::memory_order::relaxed);
@@ -446,7 +445,7 @@ auto Device::create_memory(MemoryBlockInfo const & info) -> MemoryBlock
 {
     auto const & req = info.requirements;
     if (req.memory_type_bits == 0)
-        check_result(DAXA_RESULT_ERROR_ZERO_REQUIRED_MEMORY_TYPE_BITS, "no compatible memory type");
+        check_result(BackendResult::ERROR_ZERO_REQUIRED_MEMORY_TYPE_BITS, "no compatible memory type");
     VkMemoryRequirements const requirements{req.size, req.alignment, req.memory_type_bits};
     VmaAllocationCreateInfo create{
         .flags = info.flags.data,
@@ -465,7 +464,7 @@ auto Device::create_memory(MemoryBlockInfo const & info) -> MemoryBlock
     auto impl = std::make_unique<ImplMemoryBlock>();
     impl->device = object;
     impl->info = info;
-    check_result(static_cast<daxa_Result>(vmaAllocateMemory(object->vma_allocator, &requirements, &create, &impl->allocation, &impl->alloc_info)),
+    check_result(static_cast<BackendResult>(vmaAllocateMemory(object->vma_allocator, &requirements, &create, &impl->allocation, &impl->alloc_info)),
                  "failed to allocate memory block");
     object->inc_child_refcnt();
     MemoryBlock block;

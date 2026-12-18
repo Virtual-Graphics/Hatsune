@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <vector>
 
-static auto initialize_instance(ImplInstance & ret) -> daxa_Result
+static auto initialize_instance(ImplInstance & ret) -> BackendResult
 {
     std::vector<char const *> explicit_extensions{};
     if ((ret.info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
@@ -27,18 +27,20 @@ static auto initialize_instance(ImplInstance & ret) -> daxa_Result
     // Check existence of extensions:
     std::vector<VkExtensionProperties> instance_extensions = {};
     uint32_t instance_extension_count = {};
-    daxa_Result result;
+    BackendResult result;
     {
         HATSUNE_PROFILE_SCOPE("vkEnumerateInstanceExtensionProperties");
-        result = static_cast<daxa_Result>(vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, nullptr));
-        _DAXA_RETURN_IF_ERROR(result, result);
+        result = static_cast<BackendResult>(vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, nullptr));
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
 
     instance_extensions.resize(instance_extension_count);
     {
         HATSUNE_PROFILE_SCOPE("vkEnumerateInstanceExtensionProperties");
-        result = static_cast<daxa_Result>(vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, instance_extensions.data()));
-        _DAXA_RETURN_IF_ERROR(result, result);
+        result = static_cast<BackendResult>(vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, instance_extensions.data()));
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
 
     std::vector<char const *> enabled_extensions{};
@@ -57,7 +59,7 @@ static auto initialize_instance(ImplInstance & ret) -> daxa_Result
         }
         if (!found)
         {
-            return DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
+            return BackendResult::ERROR_EXTENSION_NOT_PRESENT;
         }
         enabled_extensions.push_back(req_ext);
     }
@@ -99,18 +101,20 @@ static auto initialize_instance(ImplInstance & ret) -> daxa_Result
     };
     {
         HATSUNE_PROFILE_SCOPE("vkCreateInstance");
-        result = static_cast<daxa_Result>(vkCreateInstance(&instance_ci, nullptr, &ret.vk_instance));
+        result = static_cast<BackendResult>(vkCreateInstance(&instance_ci, nullptr, &ret.vk_instance));
     }
-    _DAXA_RETURN_IF_ERROR(result, result);
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     result = ret.initialize_physical_devices();
-    if (result != DAXA_RESULT_SUCCESS)
+    if (result != BackendResult::SUCCESS)
     {
         vkDestroyInstance(ret.vk_instance, nullptr);
     }
-    _DAXA_RETURN_IF_ERROR(result, result);
+    if (result != BackendResult::SUCCESS)
+        return result;
 
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
 namespace hatsune
@@ -126,19 +130,21 @@ namespace hatsune
     }
 }
 
-auto ImplInstance::initialize_physical_devices() -> daxa_Result
+auto ImplInstance::initialize_physical_devices() -> BackendResult
 {
     HATSUNE_PROFILE_SCOPE(__FUNCTION__);
     u32 device_count = {};
-    daxa_Result result = static_cast<daxa_Result>(vkEnumeratePhysicalDevices(this->vk_instance, &device_count, nullptr));
-    _DAXA_RETURN_IF_ERROR(result, result);
+    BackendResult result = static_cast<BackendResult>(vkEnumeratePhysicalDevices(this->vk_instance, &device_count, nullptr));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     std::vector<VkPhysicalDevice> vk_physical_devices = {};
     this->device_internals.resize(device_count);
     this->device_properties.resize(device_count);
     vk_physical_devices.resize(device_count);
-    result = static_cast<daxa_Result>(vkEnumeratePhysicalDevices(this->vk_instance, &device_count, vk_physical_devices.data()));
-    _DAXA_RETURN_IF_ERROR(result, result);
+    result = static_cast<BackendResult>(vkEnumeratePhysicalDevices(this->vk_instance, &device_count, vk_physical_devices.data()));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     for (u32 i = 0; i < device_count; ++i)
     {
@@ -149,7 +155,8 @@ auto ImplInstance::initialize_physical_devices() -> daxa_Result
 
         // Init extensions:
         result = internals.extensions.initialize(internals.vk_handle);
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         // Init features:
         internals.features.initialize(internals.extensions);
@@ -159,7 +166,7 @@ auto ImplInstance::initialize_physical_devices() -> daxa_Result
         properties = query_device_properties(internals.features, internals.vk_handle);
     }
 
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
 auto hatsune::Instance::try_choose_device(ImplicitFeatureFlags required, DeviceInfo base) const -> std::optional<DeviceInfo>
@@ -176,7 +183,7 @@ auto hatsune::Instance::try_choose_device(ImplicitFeatureFlags required, DeviceI
         }
         base.physical_device_index = i;
         DescriptorHeapLayout layout = {};
-        if (layout.plan(object, base) != DAXA_RESULT_SUCCESS)
+        if (layout.plan(object, base) != BackendResult::SUCCESS)
             continue;
         return base;
     }
@@ -187,12 +194,12 @@ auto Instance::create_device(DeviceInfo const & info) -> Device
 {
     auto const index = info.physical_device_index;
     if (index >= object->device_properties.size())
-        check_result(DAXA_RESULT_ERROR_INVALID_DEVICE_INDEX, "invalid physical device index");
+        check_result(BackendResult::ERROR_INVALID_DEVICE_INDEX, "invalid physical device index");
     auto const & properties = object->device_properties[index];
     if (properties.missing_required_feature != MissingRequiredVkFeature::NONE)
-        check_result(DAXA_RESULT_ERROR_DEVICE_NOT_SUPPORTED, "missing required device feature");
+        check_result(BackendResult::ERROR_DEVICE_NOT_SUPPORTED, "missing required device feature");
     if ((info.explicit_features & properties.explicit_features) != info.explicit_features)
-        check_result(DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT, "unsupported explicit device feature");
+        check_result(BackendResult::ERROR_FEATURE_NOT_PRESENT, "unsupported explicit device feature");
 
     auto storage = std::make_unique<ImplDevice>();
     check_result(ImplDevice::initialize(object, info, object->device_internals[index], properties, storage.get()), "failed to create device");
@@ -218,3 +225,16 @@ void ImplInstance::zero_ref_callback(ImplHandle const * handle)
     vkDestroyInstance(self->vk_instance, nullptr);
     delete self;
 }
+
+namespace hatsune
+{
+    auto Instance::choose_device(ImplicitFeatureFlags required, DeviceInfo const & base) const -> DeviceInfo
+    {
+        auto selected = try_choose_device(required, base);
+        if (!selected)
+        {
+            check_result(BackendResult::ERROR_NO_SUITABLE_DEVICE_FOUND, "No Vulkan 1.4 device satisfies the required features and limits");
+        }
+        return *selected;
+    }
+} // namespace hatsune

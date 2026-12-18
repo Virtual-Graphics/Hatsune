@@ -20,9 +20,9 @@ namespace hatsune
 
     struct ImplBufferSlot
     {
-        daxa_BufferInfo info = {};
+        BufferInfo info = {};
         VmaAllocation vma_allocation = {};
-        daxa_MemoryBlock opt_memory_block = {};
+        ImplMemoryBlock * opt_memory_block = {};
 
         static constexpr inline bool HAS_HOT_DATA = true;
         struct HotData
@@ -41,7 +41,7 @@ namespace hatsune
 
     struct ImplImageViewSlot
     {
-        daxa_ImageViewInfo info = {};
+        ImageViewInfo info = {};
         VkImageView vk_image_view = {};
 
         static constexpr inline bool HAS_HOT_DATA = false;
@@ -51,9 +51,9 @@ namespace hatsune
     struct ImplImageSlot
     {
         ImplImageViewSlot view_slot = {};
-        daxa_ImageInfo info = {};
+        ImageInfo info = {};
         VmaAllocation vma_allocation = {};
-        daxa_MemoryBlock opt_memory_block = {};
+        ImplMemoryBlock * opt_memory_block = {};
         i32 swapchain_image_index = NOT_OWNED_BY_SWAPCHAIN;
         VkImageAspectFlags aspect_flags = {}; // Inferred from format.
         VkImage vk_image = {};
@@ -64,7 +64,7 @@ namespace hatsune
 
     struct ImplSamplerSlot
     {
-        daxa_SamplerInfo info = {};
+        SamplerInfo info = {};
         VkSampler vk_sampler = {};
 
         static constexpr inline bool HAS_HOT_DATA = false;
@@ -73,9 +73,10 @@ namespace hatsune
         };
     };
 
-    struct ImplTlasSlot
+    template <typename Info>
+    struct ImplAccelerationStructureSlot
     {
-        daxa_TlasInfo info = {};
+        Info info = {};
         VkBuffer vk_buffer = {};
         BufferId buffer_id = {};
         u64 offset = {};
@@ -89,21 +90,8 @@ namespace hatsune
         };
     };
 
-    struct ImplBlasSlot
-    {
-        daxa_BlasInfo info = {};
-        VkBuffer vk_buffer = {};
-        BufferId buffer_id = {};
-        u64 offset = {};
-        bool owns_buffer = {};
-
-        static constexpr inline bool HAS_HOT_DATA = true;
-        struct HotData
-        {
-            VkAccelerationStructureKHR vk_acceleration_structure = {};
-            VkDeviceAddress device_address = {};
-        };
-    };
+    using ImplBlasSlot = ImplAccelerationStructureSlot<BlasInfo>;
+    using ImplTlasSlot = ImplAccelerationStructureSlot<TlasInfo>;
 
     enum struct TryDecRefcntResult
     {
@@ -421,7 +409,7 @@ namespace hatsune
         u64 sampler_end = 0;
         bool has_as = false;
 
-        auto plan(daxa_Instance instance, DeviceInfo const & info) -> daxa_Result;
+        auto plan(ImplInstance * instance, DeviceInfo const & info) -> BackendResult;
     };
 
     struct GPUShaderResourceTable
@@ -451,15 +439,15 @@ namespace hatsune
         DescriptorHeapLayout::Mappings mappings = {};
         VkShaderDescriptorSetAndBindingMappingInfoEXT shader_mapping = {};
 
-        auto initialize(daxa_Device owner, DescriptorHeapLayout const & layout) -> daxa_Result;
+        auto initialize(ImplDevice * owner, DescriptorHeapLayout const & layout) -> BackendResult;
         void cleanup();
         void bind(VkCommandBuffer commands) const;
-        auto write_buffer(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result;
-        auto write_image(u32 index, VkImageViewCreateInfo const & view, ImageUsageFlags usage) const -> daxa_Result;
-        auto write_sampler(u32 index, VkSamplerCreateInfo const & sampler) const -> daxa_Result;
-        auto write_tlas(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result;
+        auto write_buffer(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> BackendResult;
+        auto write_image(u32 index, VkImageViewCreateInfo const & view, ImageUsageFlags usage) const -> BackendResult;
+        auto write_sampler(u32 index, VkSamplerCreateInfo const & sampler) const -> BackendResult;
+        auto write_tlas(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> BackendResult;
 
       private:
-        auto write(u32 binding, u32 index, VkDescriptorType type, VkResourceDescriptorDataEXT data) const -> daxa_Result;
+        auto write(u32 binding, u32 index, VkDescriptorType type, VkResourceDescriptorDataEXT data) const -> BackendResult;
     };
 } // namespace hatsune

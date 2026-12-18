@@ -10,7 +10,7 @@
 auto Device::create_timeline_query_pool(TimelineQueryPoolInfo const & info) -> TimelineQueryPool
 {
     if (info.query_count == 0)
-        check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "timestamp pool must contain at least one query");
+        check_result(BackendResult::RANGE_OUT_OF_BOUNDS, "timestamp pool must contain at least one query");
     auto impl = std::make_unique<ImplTimelineQueryPool>();
     impl->device = object;
     impl->info = info;
@@ -19,7 +19,7 @@ auto Device::create_timeline_query_pool(TimelineQueryPoolInfo const & info) -> T
         .queryType = VK_QUERY_TYPE_TIMESTAMP,
         .queryCount = info.query_count,
     };
-    check_result(static_cast<daxa_Result>(vkCreateQueryPool(object->vk_device, &create, nullptr, &impl->vk_timeline_query_pool)), "failed to create timestamp pool");
+    check_result(static_cast<BackendResult>(vkCreateQueryPool(object->vk_device, &create, nullptr, &impl->vk_timeline_query_pool)), "failed to create timestamp pool");
     vkResetQueryPool(object->vk_device, impl->vk_timeline_query_pool, 0, info.query_count);
     object->name_object(VK_OBJECT_TYPE_QUERY_POOL, std::bit_cast<u64>(impl->vk_timeline_query_pool), info.name);
     object->inc_child_refcnt();
@@ -35,12 +35,12 @@ auto TimelineQueryPool::get_query_results(u32 start_index, u32 count) const -> s
     if (count == 0)
         return {};
     if (start_index >= info().query_count || count > info().query_count - start_index)
-        check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "timestamp query range exceeds pool size");
+        check_result(BackendResult::RANGE_OUT_OF_BOUNDS, "timestamp query range exceeds pool size");
     std::vector<u64> results(usize{count} * 2);
     auto const result = vkGetQueryPoolResults(object->device->vk_device, object->vk_timeline_query_pool,
                                               start_index, count, results.size() * sizeof(u64), results.data(), 2 * sizeof(u64),
                                               VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
-    check_result(static_cast<daxa_Result>(result), "failed to read timestamps", {DAXA_RESULT_SUCCESS, DAXA_RESULT_NOT_READY});
+    check_result(static_cast<BackendResult>(result), "failed to read timestamps", {BackendResult::SUCCESS, BackendResult::NOT_READY});
     return results;
 }
 

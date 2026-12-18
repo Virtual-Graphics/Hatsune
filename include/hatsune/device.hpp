@@ -333,7 +333,7 @@ namespace hatsune
 
     struct MemoryToImageCopyInfo
     {
-        MemoryImageCopyFlagBits flags = {};
+        MemoryImageCopyFlags flags = {};
         std::byte const* memory_ptr = {};
         ImageId image = {};
         ImageArraySlice image_slice = {};
@@ -343,7 +343,7 @@ namespace hatsune
 
     struct ImageToMemoryCopyInfo
     {
-        MemoryImageCopyFlagBits flags = {};
+        MemoryImageCopyFlags flags = {};
         ImageId image = {};
         ImageArraySlice image_slice = {};
         Offset3D image_offset = {};
@@ -499,7 +499,7 @@ namespace hatsune
         // NOTE: All tlas are aliased allocations into buffers
     };
 
-    struct MemoryBLockDeviceMemorySizePair
+    struct MemoryBlockDeviceMemorySizePair
     {
         MemoryBlock handle = {};
         u64 memory_size = {};
@@ -513,31 +513,11 @@ namespace hatsune
         u64 total_aliased_tlas_device_memory_use = {};
         u64 total_aliased_blas_device_memory_use = {};
         u64 total_memory_block_device_memory_use = {};
-        u32 buffer_count = {};
-        u32 image_count = {};
-        u32 tlas_count = {};
-        u32 blas_count = {};
-        u32 memory_block_count = {};
-        BufferIdDeviceMemorySizePair * buffer_list = {};
-        ImageIdDeviceMemorySizePair * image_list = {};
-        TlasIdDeviceMemorySizePair * tlas_list = {};
-        BlasIdDeviceMemorySizePair * blas_list = {};
-        MemoryBLockDeviceMemorySizePair * memory_block_list = {};
-    };
-
-    struct DeviceMemoryReportConvenient
-    {
-        u64 total_device_memory_use = {};
-        u64 total_buffer_device_memory_use = {};
-        u64 total_image_device_memory_use = {};
-        u64 total_aliased_tlas_device_memory_use = {};
-        u64 total_aliased_blas_device_memory_use = {};
-        u64 total_memory_block_device_memory_use = {};
         std::vector<BufferIdDeviceMemorySizePair> buffer_list = {};
         std::vector<ImageIdDeviceMemorySizePair> image_list = {};
         std::vector<TlasIdDeviceMemorySizePair> tlas_list = {};
         std::vector<BlasIdDeviceMemorySizePair> blas_list = {};
-        std::vector<MemoryBLockDeviceMemorySizePair> memory_block_list = {};
+        std::vector<MemoryBlockDeviceMemorySizePair> memory_block_list = {};
     };
 
     struct BufferOffsetPair
@@ -567,10 +547,8 @@ namespace hatsune
         [[nodiscard]] auto as_build_sizes(TlasBuildInfo const & info) { return tlas_build_sizes(info); }
         [[nodiscard]] auto as_build_sizes(BlasBuildInfo const & info) { return blas_build_sizes(info); }
 
-        /// WARNING: THIS FUNCTION IS VERY SLOW, ONLY CALL IT FOR DEBUGGING PURPOSES!
-        void device_memory_report(DeviceMemoryReport & out_report) const;
-
-        [[nodiscard]] auto device_memory_report_convenient() const -> DeviceMemoryReportConvenient;
+        /// Debug snapshot. Externally synchronize with resource creation and destruction.
+        [[nodiscard]] auto device_memory_report() const -> DeviceMemoryReport;
         [[nodiscard]] auto buffer_memory_requirements(BufferInfo const & info) const -> MemoryRequirements;
         [[nodiscard]] auto image_memory_requirements(ImageInfo const & info) const -> MemoryRequirements;
         [[nodiscard]] auto memory_requirements(BufferInfo const & info) const { return buffer_memory_requirements(info); }
@@ -633,12 +611,12 @@ namespace hatsune
         ///         This is also the case for gpu resources (buffer, image(view), sampler, as).
         /// @param id of the object.
         /// @return a value copy of the info. Returns nullopt when the id is invalid.
-        [[nodiscard]] auto buffer_info(BufferId buffer) const -> Optional<BufferInfo>;
-        [[nodiscard]] auto image_info(ImageId image) const -> Optional<ImageInfo>;
-        [[nodiscard]] auto image_view_info(ImageViewId image_view) const -> Optional<ImageViewInfo>;
-        [[nodiscard]] auto sampler_info(SamplerId sampler) const -> Optional<SamplerInfo>;
-        [[nodiscard]] auto tlas_info(TlasId tlas) const -> Optional<TlasInfo>;
-        [[nodiscard]] auto blas_info(BlasId blas) const -> Optional<BlasInfo>;
+        [[nodiscard]] auto buffer_info(BufferId buffer) const -> std::optional<BufferInfo>;
+        [[nodiscard]] auto image_info(ImageId image) const -> std::optional<ImageInfo>;
+        [[nodiscard]] auto image_view_info(ImageViewId image_view) const -> std::optional<ImageViewInfo>;
+        [[nodiscard]] auto sampler_info(SamplerId sampler) const -> std::optional<SamplerInfo>;
+        [[nodiscard]] auto tlas_info(TlasId tlas) const -> std::optional<TlasInfo>;
+        [[nodiscard]] auto blas_info(BlasId blas) const -> std::optional<BlasInfo>;
         [[nodiscard]] auto info(BufferId buffer) const { return buffer_info(buffer); }
         [[nodiscard]] auto info(ImageId image) const { return image_info(image); }
         [[nodiscard]] auto info(ImageViewId image_view) const { return image_view_info(image_view); }
@@ -663,19 +641,19 @@ namespace hatsune
         [[nodiscard]] auto is_id_valid(TlasId tlas) const { return is_tlas_id_valid(tlas); }
         [[nodiscard]] auto is_id_valid(BlasId blas) const { return is_blas_id_valid(blas); }
 
-        [[nodiscard]] auto buffer_device_address(BufferId buffer) const -> Optional<DeviceAddress>;
-        [[nodiscard]] auto blas_device_address(BlasId blas) const -> Optional<DeviceAddress>;
-        [[nodiscard]] auto tlas_device_address(TlasId tlas) const -> Optional<DeviceAddress>;
+        [[nodiscard]] auto buffer_device_address(BufferId buffer) const -> std::optional<DeviceAddress>;
+        [[nodiscard]] auto blas_device_address(BlasId blas) const -> std::optional<DeviceAddress>;
+        [[nodiscard]] auto tlas_device_address(TlasId tlas) const -> std::optional<DeviceAddress>;
         [[nodiscard]] auto device_address(BufferId buffer) const { return buffer_device_address(buffer); }
         [[nodiscard]] auto device_address(BlasId blas) const { return blas_device_address(blas); }
         [[nodiscard]] auto device_address(TlasId tlas) const { return tlas_device_address(tlas); }
 
-        /// WARNING: THIS FUNCTION IS VERY SLOW, ONLY CALL IT FOR DEBUGGING PURPOSES!
-        [[nodiscard]] auto buffer_device_address_to_buffer(DeviceAddress address) -> Optional<BufferOffsetPair>;
+        /// Debug snapshot. Externally synchronize with resource creation and destruction.
+        [[nodiscard]] auto buffer_device_address_to_buffer(DeviceAddress address) -> std::optional<BufferOffsetPair>;
 
-        [[nodiscard]] auto buffer_host_address(BufferId buffer) const -> Optional<std::byte *>;
+        [[nodiscard]] auto buffer_host_address(BufferId buffer) const -> std::optional<std::byte *>;
         template <typename T>
-        [[nodiscard]] auto buffer_host_address_as(BufferId buffer) const -> Optional<T *>
+        [[nodiscard]] auto buffer_host_address_as(BufferId buffer) const -> std::optional<T *>
         {
             auto opt = buffer_host_address(buffer);
             if (opt.has_value())

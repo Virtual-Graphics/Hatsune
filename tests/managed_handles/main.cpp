@@ -55,6 +55,22 @@ auto main() -> int
     timeline.signal_value(23);
     auto recorder = device.create_command_recorder({.name = "recorder"});
     auto const buffer = device.create_buffer_from_memory_block({.buffer_info = {.size = 64}, .memory_block = memory});
+    {
+        auto const report = device.device_memory_report();
+        if (report.buffer_list.size() != 1 || report.buffer_list.front().buffer != buffer || !report.buffer_list.front().block_allocated ||
+            report.memory_block_list.size() != 1 || report.memory_block_list.front().handle.get() != memory.get() ||
+            report.total_device_memory_use != report.memory_block_list.front().memory_size)
+            return 1;
+        auto const address = device.buffer_device_address(buffer);
+        if (!address)
+            return 1;
+        auto const found = device.buffer_device_address_to_buffer(*address + 23);
+        if (!found || found->buffer != buffer || found->offset != 23 || !device.inc_refcnt(buffer))
+            return 1;
+        device.destroy(buffer);
+        if (!device.buffer_info(buffer) || device.buffer_info(buffer)->memory_flags != memory.info().flags)
+            return 1;
+    }
     recorder.reset_timestamps({.query_pool = queries, .start_index = 1, .count = 1});
     recorder.write_timestamp({.query_pool = queries, .pipeline_stage = hs::PipelineStageFlagBits::TOP_OF_PIPE, .query_index = 1});
     recorder.clear_buffer({.buffer = buffer, .size = 64, .clear_value = 39});
@@ -91,6 +107,10 @@ auto main() -> int
         return 1;
     device.collect_garbage();
     if (device.is_id_valid(buffer) || !timeline.wait_for_value(39, 0) || timeline.value() != 39)
+        return 1;
+
+    if (device.buffer_info(buffer) || device.buffer_device_address(buffer) || device.inc_refcnt(buffer) ||
+        !device.device_memory_report().memory_block_list.empty())
         return 1;
 
     // A single batch larger than the submission path's stack storage.

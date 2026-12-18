@@ -64,14 +64,14 @@ namespace hatsune
 
     struct RasterPipelineCompileInfo
     {
-        Optional<ShaderCompileInfo> mesh_shader_info = {};
-        Optional<ShaderCompileInfo> vertex_shader_info = {};
-        Optional<ShaderCompileInfo> tesselation_control_shader_info = {};
-        Optional<ShaderCompileInfo> tesselation_evaluation_shader_info = {};
-        Optional<ShaderCompileInfo> fragment_shader_info = {};
-        Optional<ShaderCompileInfo> task_shader_info = {};
+        std::optional<ShaderCompileInfo> mesh_shader_info = {};
+        std::optional<ShaderCompileInfo> vertex_shader_info = {};
+        std::optional<ShaderCompileInfo> tesselation_control_shader_info = {};
+        std::optional<ShaderCompileInfo> tesselation_evaluation_shader_info = {};
+        std::optional<ShaderCompileInfo> fragment_shader_info = {};
+        std::optional<ShaderCompileInfo> task_shader_info = {};
         std::vector<RenderAttachment> color_attachments = {};
-        Optional<DepthTestInfo> depth_test = {};
+        std::optional<DepthTestInfo> depth_test = {};
         RasterizerInfo raster = {};
         TesselationInfo tesselation = {};
         u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;

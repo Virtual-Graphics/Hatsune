@@ -21,7 +21,7 @@ namespace hatsune
                 type.initialValue = info.initial_value;
             }
             VkSemaphoreCreateInfo const create{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type};
-            check_result(static_cast<daxa_Result>(vkCreateSemaphore(device->vk_device, &create, nullptr, &impl->vk_semaphore)), "failed to create semaphore");
+            check_result(static_cast<BackendResult>(vkCreateSemaphore(device->vk_device, &create, nullptr, &impl->vk_semaphore)), "failed to create semaphore");
             device->name_object(VK_OBJECT_TYPE_SEMAPHORE, std::bit_cast<u64>(impl->vk_semaphore), info.name);
             device->inc_child_refcnt();
             return impl.release();
@@ -53,7 +53,7 @@ namespace hatsune
     auto TimelineSemaphore::value() const -> u64
     {
         u64 current = {};
-        check_result(static_cast<daxa_Result>(vkGetSemaphoreCounterValue(object->device->vk_device, object->vk_semaphore, &current)), "failed to query timeline");
+        check_result(static_cast<BackendResult>(vkGetSemaphoreCounterValue(object->device->vk_device, object->vk_semaphore, &current)), "failed to query timeline");
         return current;
     }
 
@@ -64,7 +64,7 @@ namespace hatsune
             .semaphore = object->vk_semaphore,
             .value = value,
         };
-        check_result(static_cast<daxa_Result>(vkSignalSemaphore(object->device->vk_device, &signal)), "failed to signal timeline");
+        check_result(static_cast<BackendResult>(vkSignalSemaphore(object->device->vk_device, &signal)), "failed to signal timeline");
     }
 
     auto TimelineSemaphore::wait_for_value(u64 value, u64 timeout_nanos) -> bool
@@ -75,9 +75,9 @@ namespace hatsune
             .pSemaphores = &object->vk_semaphore,
             .pValues = &value,
         };
-        auto const result = static_cast<daxa_Result>(vkWaitSemaphores(object->device->vk_device, &wait, timeout_nanos));
-        check_result(result, "failed to wait for timeline", {DAXA_RESULT_SUCCESS, DAXA_RESULT_TIMEOUT});
-        return result == DAXA_RESULT_SUCCESS;
+        auto const result = static_cast<BackendResult>(vkWaitSemaphores(object->device->vk_device, &wait, timeout_nanos));
+        check_result(result, "failed to wait for timeline", {BackendResult::SUCCESS, BackendResult::TIMEOUT});
+        return result == BackendResult::SUCCESS;
     }
 
     auto Device::create_event(EventInfo const & info) -> Event
@@ -89,7 +89,7 @@ namespace hatsune
             .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO,
             .flags = VK_EVENT_CREATE_DEVICE_ONLY_BIT,
         };
-        check_result(static_cast<daxa_Result>(vkCreateEvent(object->vk_device, &create, nullptr, &impl->vk_event)), "failed to create event");
+        check_result(static_cast<BackendResult>(vkCreateEvent(object->vk_device, &create, nullptr, &impl->vk_event)), "failed to create event");
         object->name_object(VK_OBJECT_TYPE_EVENT, std::bit_cast<u64>(impl->vk_event), info.name);
         object->inc_child_refcnt();
         Event event;

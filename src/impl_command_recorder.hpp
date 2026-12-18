@@ -49,12 +49,12 @@ struct ImplTransientCommandArenas
         }
     }
 
-    auto get_arena(VkDevice vk_device, QueueType queue_type, u32 queue_type_index, ImplTransientCommandArena*& out, std::unique_lock<std::mutex>* lock = {}) -> daxa_Result
+    auto get_arena(VkDevice vk_device, QueueType queue_type, u32 queue_type_index, ImplTransientCommandArena*& out, std::unique_lock<std::mutex>* lock = {}) -> BackendResult
     {
         std::unique_lock<std::mutex> local_lock = lock == nullptr ? std::unique_lock(mtx) : std::unique_lock<std::mutex>{};
 
         out = {};
-        daxa_Result result = DAXA_RESULT_SUCCESS;
+        BackendResult result = BackendResult::SUCCESS;
         std::deque<u32>& available_command_pools = available_arenas[static_cast<u32>(queue_type)];
 
         if (available_command_pools.size() == 0)
@@ -62,14 +62,15 @@ struct ImplTransientCommandArenas
             // Get new Pool in array
             if (transient_command_arenas.second >= MAX_COMMAND_POOLS)
             {
-                result = DAXA_RESULT_ERROR_EXCEEDED_MAX_COMMAND_POOLS;
+                result = BackendResult::ERROR_EXCEEDED_MAX_COMMAND_POOLS;
             }
-            _DAXA_RETURN_IF_ERROR(result, result);
+            if (result != BackendResult::SUCCESS)
+                return result;
             u32 const command_arena_index = transient_command_arenas.second++;
             ImplTransientCommandArena& transient_cmd_arena = transient_command_arenas.first[command_arena_index];
             defer
             {
-                if (result != DAXA_RESULT_SUCCESS)
+                if (result != BackendResult::SUCCESS)
                 {
                     --transient_command_arenas.second;
                 }
@@ -82,11 +83,12 @@ struct ImplTransientCommandArenas
                 .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
                 .queueFamilyIndex = queue_type_index,
             };
-            result = static_cast<daxa_Result>(vkCreateCommandPool(vk_device, &vk_command_pool_create_info, nullptr, &transient_cmd_arena.vk_command_pool));
-            _DAXA_RETURN_IF_ERROR(result, result);
+            result = static_cast<BackendResult>(vkCreateCommandPool(vk_device, &vk_command_pool_create_info, nullptr, &transient_cmd_arena.vk_command_pool));
+            if (result != BackendResult::SUCCESS)
+                return result;
             defer
             {
-                if (result != DAXA_RESULT_SUCCESS)
+                if (result != BackendResult::SUCCESS)
                 {
                     vkDestroyCommandPool(vk_device, transient_cmd_arena.vk_command_pool, nullptr);
                 }
@@ -100,8 +102,9 @@ struct ImplTransientCommandArenas
                 .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
                 .commandBufferCount = 1u,
             };
-            result = static_cast<daxa_Result>(vkAllocateCommandBuffers(vk_device, &vk_command_buffer_allocate_info, &transient_cmd_arena.vk_command_buffer));
-            _DAXA_RETURN_IF_ERROR(result, result);
+            result = static_cast<BackendResult>(vkAllocateCommandBuffers(vk_device, &vk_command_buffer_allocate_info, &transient_cmd_arena.vk_command_buffer));
+            if (result != BackendResult::SUCCESS)
+                return result;
 
             transient_cmd_arena.queue_type = queue_type;
             transient_cmd_arena.vk_queue_type_index = queue_type_index;
@@ -118,15 +121,16 @@ struct ImplTransientCommandArenas
         return result;
     }
 
-    auto retire_arena(VkDevice vk_device, ImplTransientCommandArena * cmd_arena, std::unique_lock<std::mutex>* lock = {}) -> daxa_Result
+    auto retire_arena(VkDevice vk_device, ImplTransientCommandArena * cmd_arena, std::unique_lock<std::mutex>* lock = {}) -> BackendResult
     {
         std::unique_lock<std::mutex> local_lock = lock == nullptr ? std::unique_lock(mtx) : std::unique_lock<std::mutex>{};
-        daxa_Result result = DAXA_RESULT_SUCCESS;
+        BackendResult result = BackendResult::SUCCESS;
 
         u32 const cmd_arena_index = static_cast<u32>(cmd_arena - transient_command_arenas.first.data());
 
-        result = static_cast<daxa_Result>(vkResetCommandPool(vk_device, cmd_arena->vk_command_pool, {}));
-        _DAXA_RETURN_IF_ERROR(result, result);
+        result = static_cast<BackendResult>(vkResetCommandPool(vk_device, cmd_arena->vk_command_pool, {}));
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         cmd_arena->used_buffers.clear();
         cmd_arena->used_images.clear();

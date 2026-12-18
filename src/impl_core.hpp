@@ -30,10 +30,8 @@
 #if HATSUNE_BUILT_WITH_X11
 #include <X11/Xlib.h>
 #define VK_USE_PLATFORM_XLIB_KHR
-// NOTE(grundlett): Cope due to X11 defines
-#ifdef None
+// Xlib macros collide with Slang enum members.
 #undef None
-#endif
 #endif
 #if HATSUNE_BUILT_WITH_WAYLAND
 // NOTE(grundlett) Somehow the Vulkan SDK may not include these
@@ -46,20 +44,12 @@
 #include <hatsune/hatsune.hpp>
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
-#include "backend/hatsune.h"
+
+#include "impl_result.hpp"
 
 using namespace hatsune;
 
 // --- Begin Helpers ---
-
-void check_result(daxa_Result result, char const * message,
-                  std::initializer_list<daxa_Result> allowed_codes = {DAXA_RESULT_SUCCESS});
-
-template <typename TO_T, typename FROM_T>
-auto rc_cast(FROM_T const * ptr)
-{
-    return reinterpret_cast<TO_T>(const_cast<FROM_T *>(ptr));
-}
 
 template <typename TO_T, typename FROM_T>
 auto r_cast(FROM_T * ptr)
@@ -75,17 +65,7 @@ auto make_subresource_layers(ImageArraySlice const & slice, VkImageAspectFlags a
 
 inline auto infer_aspect_from_format(VkFormat format) -> VkImageAspectFlags
 {
-    return infer_aspect_from_format(*r_cast<Format const *>(&format));
-}
-
-inline auto make_subresource_range(daxa_ImageMipArraySlice const & slice, VkImageAspectFlags aspect) -> VkImageSubresourceRange
-{
-    return make_subresource_range(*r_cast<ImageMipArraySlice const *>(&slice), aspect);
-}
-
-inline auto make_subresource_layers(daxa_ImageArraySlice const & slice, VkImageAspectFlags aspect) -> VkImageSubresourceLayers
-{
-    return make_subresource_layers(*r_cast<ImageArraySlice const *>(&slice), aspect);
+    return infer_aspect_from_format(static_cast<Format>(format));
 }
 
 // Owns all arrays referenced by the Vulkan build descriptions for the duration of a call.
@@ -114,7 +94,7 @@ namespace hatsune
     {
         auto * impl = handle.get();
         if (!impl || impl->device != device)
-            check_result(DAXA_RESULT_ERROR_INVALID_POINTER_PARAMETER, "handle is empty or belongs to another device");
+            check_result(BackendResult::ERROR_INVALID_POINTER_PARAMETER, "handle is empty or belongs to another device");
         return impl;
     }
 
@@ -134,7 +114,7 @@ namespace hatsune
         auto dec_refcnt(void (*zero_ref_callback)(ImplHandle const *), ImplInstance const * instance) const -> u64;
         auto get_refcnt() const -> u64;
         auto impl_inc_child_refcnt(char const * callsite) const -> u64;
-        auto impl_dec_child_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_Instance instance, char const * callsite) const -> u64;
+        auto impl_dec_child_refcnt(void (*zero_ref_callback)(ImplHandle const *), ImplInstance * instance, char const * callsite) const -> u64;
         auto get_child_refcnt() const -> u64;
     };
 } // namespace hatsune
@@ -172,29 +152,11 @@ deferrer<F> operator*(defer_dummy, F f) { return {f}; }
 #endif // defer
 
 #if defined(_MSC_VER)
-#define _DAXA_DEBUG_BREAK __debugbreak();
+#define HATSUNE_DEBUG_BREAK __debugbreak();
 #else
-#define _DAXA_DEBUG_BREAK
+#define HATSUNE_DEBUG_BREAK
 #endif
 
-constexpr bool is_daxa_result_success(daxa_Result v)
-{
-    return v == DAXA_RESULT_SUCCESS;
-}
-
-#define _DAXA_RETURN_IF_ERROR(V, RET) \
-    if (!is_daxa_result_success(V))   \
-    {                                 \
-        _DAXA_DEBUG_BREAK             \
-        return RET;                   \
-    }
-
-#define _DAXA_DEFER_ON_ERROR(V)
-
-
-///
-/// Daxa Implementation Core Library
-///
 
 #include <functional>
 

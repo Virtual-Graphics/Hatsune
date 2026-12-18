@@ -1,9 +1,0 @@
-#ifndef __DAXA_H__
-#define __DAXA_H__
-
-#include "types.h"
-#include "sync.h"
-#include "gpu_resources.h"
-#include "device.h"
-
-#endif // #ifndef __DAXA_H__

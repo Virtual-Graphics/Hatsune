@@ -55,25 +55,25 @@ namespace hatsune
         }
     }
 
-    auto DescriptorHeapLayout::plan(daxa_Instance instance, DeviceInfo const & info) -> daxa_Result
+    auto DescriptorHeapLayout::plan(ImplInstance * instance, DeviceInfo const & info) -> BackendResult
     {
         auto const index = info.physical_device_index;
         auto const physical_device = instance->device_internals[index].vk_handle;
         has_as = (instance->device_properties[index].implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) != ImplicitFeatureFlagBits::NONE;
         auto const valid_count = [](u32 count) { return count > 0 && count <= GpuResourcePool<>::MAX_RESOURCE_COUNT; };
         if (!valid_count(info.max_allowed_buffers))
-            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_BUFFER_COUNT;
+            return BackendResult::DEVICE_DOES_NOT_SUPPORT_BUFFER_COUNT;
         if (!valid_count(info.max_allowed_images))
-            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_IMAGE_COUNT;
+            return BackendResult::DEVICE_DOES_NOT_SUPPORT_IMAGE_COUNT;
         if (!valid_count(info.max_allowed_samplers))
-            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_SAMPLER_COUNT;
+            return BackendResult::DEVICE_DOES_NOT_SUPPORT_SAMPLER_COUNT;
         if (has_as && !valid_count(info.max_allowed_acceleration_structures))
-            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_ACCELERATION_STRUCTURE_COUNT;
+            return BackendResult::DEVICE_DOES_NOT_SUPPORT_ACCELERATION_STRUCTURE_COUNT;
 
         VkPhysicalDeviceProperties2 properties{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &props};
         vkGetPhysicalDeviceProperties2(physical_device, &properties);
         if (props.maxPushDataSize < hatsune::MAX_PUSH_DATA_SIZE)
-            return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
+            return BackendResult::ERROR_FEATURE_NOT_PRESENT;
 
         // Keep the Slang set/binding decorations as a portable SPIR-V ABI. They are
         // mapped at shader creation, never backed by a VkDescriptorSet or a layout.
@@ -104,21 +104,21 @@ namespace hatsune
             auto const descriptor_size = r_cast<PFN_vkGetPhysicalDeviceDescriptorSizeEXT>(
                 vkGetInstanceProcAddr(instance->vk_instance, "vkGetPhysicalDeviceDescriptorSizeEXT"));
             if (!descriptor_size)
-                return DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
+                return BackendResult::ERROR_EXTENSION_NOT_PRESENT;
             auto const size = descriptor_size(physical_device, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
             map(HATSUNE_ACCELERATION_STRUCTURE_BINDING, resource_end, info.max_allowed_acceleration_structures, size,
                 props.bufferDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT);
         }
         resource_end = align_up(resource_end, std::max(props.bufferDescriptorAlignment, props.imageDescriptorAlignment));
         if (resource_end > UINT32_MAX || resource_end + props.minResourceHeapReservedRange > props.maxResourceHeapSize)
-            return DAXA_RESULT_ERROR_OUT_OF_DEVICE_MEMORY;
+            return BackendResult::ERROR_OUT_OF_DEVICE_MEMORY;
         if (sampler_end > UINT32_MAX || sampler_end + props.minSamplerHeapReservedRange > props.maxSamplerHeapSize)
-            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_SAMPLER_COUNT;
+            return BackendResult::DEVICE_DOES_NOT_SUPPORT_SAMPLER_COUNT;
 
-        return DAXA_RESULT_SUCCESS;
+        return BackendResult::SUCCESS;
     }
 
-    auto GPUShaderResourceTable::initialize(daxa_Device owner, DescriptorHeapLayout const & layout) -> daxa_Result
+    auto GPUShaderResourceTable::initialize(ImplDevice * owner, DescriptorHeapLayout const & layout) -> BackendResult
     {
         device = owner->vk_device;
         allocator = owner->vma_allocator;
@@ -128,7 +128,7 @@ namespace hatsune
         bind_samplers = r_cast<PFN_vkCmdBindSamplerHeapEXT>(vkGetDeviceProcAddr(device, "vkCmdBindSamplerHeapEXT"));
         push_data = r_cast<PFN_vkCmdPushDataEXT>(vkGetDeviceProcAddr(device, "vkCmdPushDataEXT"));
         if (!write_resources || !write_samplers || !bind_resources || !bind_samplers || !push_data)
-            return DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
+            return BackendResult::ERROR_EXTENSION_NOT_PRESENT;
 
         auto const & info = owner->info;
         auto const & props = layout.props;
@@ -140,7 +140,7 @@ namespace hatsune
         };
 
         // The driver owns the tail of each heap; no resource ID can address it.
-        auto allocate = [&](Heap & heap, u64 end, u64 reserved, u64 alignment) -> daxa_Result
+        auto allocate = [&](Heap & heap, u64 end, u64 reserved, u64 alignment) -> BackendResult
         {
             VkBufferCreateInfo const buffer{
                 .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -158,7 +158,7 @@ namespace hatsune
             VmaAllocationInfo allocation = {};
             auto result = vmaCreateBuffer(allocator, &buffer, &memory, &heap.buffer, &heap.allocation, &allocation);
             if (result != VK_SUCCESS)
-                return static_cast<daxa_Result>(result);
+                return static_cast<BackendResult>(result);
             VkBufferDeviceAddressInfo const address_info{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = heap.buffer};
             auto const address = vkGetBufferDeviceAddress(device, &address_info);
             auto const base = align_up(address, alignment);
@@ -166,12 +166,14 @@ namespace hatsune
             heap.binding.heapRange = {base, end + reserved};
             heap.binding.reservedRangeOffset = end;
             heap.binding.reservedRangeSize = reserved;
-            return DAXA_RESULT_SUCCESS;
+            return BackendResult::SUCCESS;
         };
         auto result = allocate(resources, layout.resource_end, props.minResourceHeapReservedRange, props.resourceHeapAlignment);
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
         result = allocate(samplers, layout.sampler_end, props.minSamplerHeapReservedRange, props.samplerHeapAlignment);
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         auto init_slots = [](auto & pool, u32 count)
         {
@@ -197,45 +199,46 @@ namespace hatsune
         bind_samplers(commands, &samplers.binding);
     }
 
-    auto GPUShaderResourceTable::write(u32 binding, u32 index, VkDescriptorType type, VkResourceDescriptorDataEXT data) const -> daxa_Result
+    auto GPUShaderResourceTable::write(u32 binding, u32 index, VkDescriptorType type, VkResourceDescriptorDataEXT data) const -> BackendResult
     {
         auto const & region = mappings[binding].sourceData.constantOffset;
         auto const offset = region.heapOffset + static_cast<u64>(index) * region.heapArrayStride;
         VkHostAddressRangeEXT const dst{resources.mapped + offset, region.heapArrayStride};
         VkResourceDescriptorInfoEXT const descriptor{.sType = VK_STRUCTURE_TYPE_RESOURCE_DESCRIPTOR_INFO_EXT, .type = type, .data = data};
-        return static_cast<daxa_Result>(write_resources(device, 1, &descriptor, &dst));
+        return static_cast<BackendResult>(write_resources(device, 1, &descriptor, &dst));
     }
 
-    auto GPUShaderResourceTable::write_buffer(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result
+    auto GPUShaderResourceTable::write_buffer(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> BackendResult
     {
         VkDeviceAddressRangeEXT const range{address, size};
         return write(HATSUNE_STORAGE_BUFFER_BINDING, index, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, {.pAddressRange = &range});
     }
 
-    auto GPUShaderResourceTable::write_tlas(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result
+    auto GPUShaderResourceTable::write_tlas(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> BackendResult
     {
         VkDeviceAddressRangeEXT const range{address, size};
         return write(HATSUNE_ACCELERATION_STRUCTURE_BINDING, index, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, {.pAddressRange = &range});
     }
 
-    auto GPUShaderResourceTable::write_image(u32 index, VkImageViewCreateInfo const & view, ImageUsageFlags usage) const -> daxa_Result
+    auto GPUShaderResourceTable::write_image(u32 index, VkImageViewCreateInfo const & view, ImageUsageFlags usage) const -> BackendResult
     {
         VkImageDescriptorInfoEXT const image{.sType = VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT, .pView = &view, .layout = VK_IMAGE_LAYOUT_GENERAL};
         if ((usage & ImageUsageFlagBits::SHADER_STORAGE) != ImageUsageFlagBits::NONE)
         {
             auto result = write(HATSUNE_STORAGE_IMAGE_BINDING, index, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, {.pImage = &image});
-            _DAXA_RETURN_IF_ERROR(result, result);
+            if (result != BackendResult::SUCCESS)
+                return result;
         }
         if ((usage & ImageUsageFlagBits::SHADER_SAMPLED) != ImageUsageFlagBits::NONE)
             return write(HATSUNE_SAMPLED_IMAGE_BINDING, index, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, {.pImage = &image});
-        return DAXA_RESULT_SUCCESS;
+        return BackendResult::SUCCESS;
     }
 
-    auto GPUShaderResourceTable::write_sampler(u32 index, VkSamplerCreateInfo const & sampler) const -> daxa_Result
+    auto GPUShaderResourceTable::write_sampler(u32 index, VkSamplerCreateInfo const & sampler) const -> BackendResult
     {
         auto const stride = mappings[HATSUNE_SAMPLER_BINDING].sourceData.constantOffset.heapArrayStride;
         VkHostAddressRangeEXT const dst{samplers.mapped + static_cast<u64>(index) * stride, stride};
-        return static_cast<daxa_Result>(write_samplers(device, 1, &sampler, &dst));
+        return static_cast<BackendResult>(write_samplers(device, 1, &sampler, &dst));
     }
 
     void GPUShaderResourceTable::cleanup()
@@ -257,7 +260,7 @@ namespace hatsune
                         bool const non_zero_refcount = GpuResourcePool<>::get_refcnt(sro.version_refcnt_of_slot(resource_i)) != 0;
                         if (non_zero_refcount)
                         {
-                            ret += std::format("debug name : \"{}\"", r_cast<SmallString const *>(&slot.info.name)->view());
+                            ret += std::format("debug name : \"{}\"", slot.info.name.view());
                             ret += "\n";
                         }
                     }

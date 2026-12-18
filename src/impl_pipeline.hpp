@@ -15,7 +15,7 @@ namespace hatsune
 
     struct ImplPipeline : ImplHandle
     {
-        daxa_Device device = {};
+        ImplDevice * device = {};
         VkPipeline vk_pipeline = {};
         std::array<VkShaderEXT, 6> shader_objects = {};
 

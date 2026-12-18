@@ -14,7 +14,7 @@
 static auto recording(ImplCommandRecorder * self) -> ImplCommandRecorder *
 {
     if (!self || !self->command_arena)
-        check_result(DAXA_RESULT_ERROR_CMD_LIST_ALREADY_COMPLETED, "command recorder is empty or has been completed");
+        check_result(BackendResult::ERROR_CMD_LIST_ALREADY_COMPLETED, "command recorder is empty or has been completed");
     return self;
 }
 
@@ -22,19 +22,19 @@ static void flush_barriers(ImplCommandRecorder * self);
 
 // DO NOT VALIDATE RENDER PASS COMMANDS
 // VALIDATING THE START OF A RENDERPASS SHOULD ALWAYS BE ENOUGH!
-auto validate_queue_type(QueueType recorder_qf, QueueType command_qf) -> daxa_Result
+auto validate_queue_type(QueueType recorder_qf, QueueType command_qf) -> BackendResult
 {
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
     bool const main_on_transfer = command_qf == QueueType::MAIN && recorder_qf == QueueType::TRANSFER;
     bool const comp_on_transfer = command_qf == QueueType::COMPUTE && recorder_qf == QueueType::TRANSFER;
     bool const main_on_comp = command_qf == QueueType::MAIN && recorder_qf == QueueType::COMPUTE;
-    result = main_on_transfer ? DAXA_RESULT_ERROR_MAIN_TYPE_CMD_ON_TRANSFER_QUEUE_RECORDER : result;
-    result = comp_on_transfer ? DAXA_RESULT_ERROR_COMPUTE_TYPE_CMD_ON_TRANSFER_QUEUE_RECORDER : result;
-    result = main_on_comp ? DAXA_RESULT_ERROR_MAIN_TYPE_CMD_ON_COMPUTE_QUEUE_RECORDER : result;
+    result = main_on_transfer ? BackendResult::ERROR_MAIN_TYPE_CMD_ON_TRANSFER_QUEUE_RECORDER : result;
+    result = comp_on_transfer ? BackendResult::ERROR_COMPUTE_TYPE_CMD_ON_TRANSFER_QUEUE_RECORDER : result;
+    result = main_on_comp ? BackendResult::ERROR_MAIN_TYPE_CMD_ON_COMPUTE_QUEUE_RECORDER : result;
     return result;
 }
 
-auto get_vk_image_memory_barrier(ImageBarrierInfo const & image_barrier, auto const & image_slice, VkImage vk_image, VkImageAspectFlags aspect_flags) -> VkImageMemoryBarrier2
+auto get_vk_image_memory_barrier(ImageBarrierInfo const & image_barrier, ImageMipArraySlice const & image_slice, VkImage vk_image, VkImageAspectFlags aspect_flags) -> VkImageMemoryBarrier2
 {
     return VkImageMemoryBarrier2{
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -87,37 +87,37 @@ static void track(ImplCommandRecorder * self, Id id)
     if constexpr (std::same_as<Id, BufferId>)
     {
         if (!self->device->gpu_sro_table.buffer_slots.is_id_valid(id))
-            check_result(DAXA_RESULT_INVALID_BUFFER_ID, "invalid buffer used by command recorder");
+            check_result(BackendResult::INVALID_BUFFER_ID, "invalid buffer used by command recorder");
         self->command_arena->used_buffers.push_back(id);
     }
     if constexpr (std::same_as<Id, ImageId>)
     {
         if (!self->device->gpu_sro_table.image_slots.is_id_valid(id))
-            check_result(DAXA_RESULT_INVALID_IMAGE_ID, "invalid image used by command recorder");
+            check_result(BackendResult::INVALID_IMAGE_ID, "invalid image used by command recorder");
         self->command_arena->used_images.push_back(id);
     }
     if constexpr (std::same_as<Id, ImageViewId>)
     {
         if (!self->device->gpu_sro_table.image_slots.is_id_valid(id))
-            check_result(DAXA_RESULT_INVALID_IMAGE_VIEW_ID, "invalid image_view used by command recorder");
+            check_result(BackendResult::INVALID_IMAGE_VIEW_ID, "invalid image_view used by command recorder");
         self->command_arena->used_image_views.push_back(id);
     }
     if constexpr (std::same_as<Id, SamplerId>)
     {
         if (!self->device->gpu_sro_table.sampler_slots.is_id_valid(id))
-            check_result(DAXA_RESULT_INVALID_SAMPLER_ID, "invalid sampler used by command recorder");
+            check_result(BackendResult::INVALID_SAMPLER_ID, "invalid sampler used by command recorder");
         self->command_arena->used_samplers.push_back(id);
     }
     if constexpr (std::same_as<Id, TlasId>)
     {
         if (!self->device->gpu_sro_table.tlas_slots.is_id_valid(id))
-            check_result(DAXA_RESULT_INVALID_TLAS_ID, "invalid tlas used by command recorder");
+            check_result(BackendResult::INVALID_TLAS_ID, "invalid tlas used by command recorder");
         self->command_arena->used_tlass.push_back(id);
     }
     if constexpr (std::same_as<Id, BlasId>)
     {
         if (!self->device->gpu_sro_table.blas_slots.is_id_valid(id))
-            check_result(DAXA_RESULT_INVALID_BLAS_ID, "invalid blas used by command recorder");
+            check_result(BackendResult::INVALID_BLAS_ID, "invalid blas used by command recorder");
         self->command_arena->used_blass.push_back(id);
     }
 }
@@ -155,7 +155,7 @@ void RenderCommandRecorder::set_rasterization_samples(RasterizationSamples info)
 {
     auto * self = recording(internal);
     if (!self->device->vkCmdSetRasterizationSamplesEXT)
-        check_result(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, "dynamic rasterization samples unavailable");
+        check_result(BackendResult::ERROR_EXTENSION_NOT_PRESENT, "dynamic rasterization samples unavailable");
     flush_barriers(self);
     self->samples = static_cast<VkSampleCountFlagBits>(info);
     set_samples(self, self->samples);
@@ -172,7 +172,7 @@ void CommandRecorder::copy_buffer_to_buffer(BufferCopyInfo const & info)
     auto const dst_size = self->device->slot(info.dst_buffer).info.size;
     if (info.src_offset > src_size || info.size > src_size - info.src_offset ||
         info.dst_offset > dst_size || info.size > dst_size - info.dst_offset)
-        check_result(DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS, "buffer copy exceeds source or destination");
+        check_result(BackendResult::ERROR_COPY_OUT_OF_BOUNDS, "buffer copy exceeds source or destination");
     vkCmdCopyBuffer(
         self->command_arena->vk_command_buffer,
         self->device->hot_slot(info.src_buffer).vk_buffer,
@@ -286,7 +286,7 @@ void CommandRecorder::build_acceleration_structures(BuildAccelerationStructuresI
     auto * self = recording(internal);
     check_result(validate_queue_type(self->info.queue_type, QueueType::COMPUTE), "invalid queue for AS build");
     if (!(self->device->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE))
-        check_result(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, "acceleration structures not enabled");
+        check_result(BackendResult::INVALID_WITHOUT_ENABLING_RAY_TRACING, "acceleration structures not enabled");
     if (info.tlas_build_infos.empty() && info.blas_build_infos.empty())
         return;
     for (auto const & tlas : info.tlas_build_infos)
@@ -322,7 +322,7 @@ void CommandRecorder::clear_buffer(BufferClearInfo const & info)
     track(self, info.buffer);
     ImplBufferSlot const & dst_slot = self->device->slot(info.buffer);
     if (info.offset > dst_slot.info.size || info.size > dst_slot.info.size - info.offset)
-        check_result(DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS, "buffer clear exceeds destination");
+        check_result(BackendResult::ERROR_COPY_OUT_OF_BOUNDS, "buffer clear exceeds destination");
     vkCmdFillBuffer(
         self->command_arena->vk_command_buffer,
         self->device->hot_slot(info.buffer).vk_buffer,
@@ -338,8 +338,8 @@ void CommandRecorder::clear_image(ImageClearInfo const & info)
     track(self, info.image);
     auto const & img_slot = self->device->slot(info.image);
     auto const depth_stencil = std::holds_alternative<DepthValue>(info.clear_value);
-    if (depth_stencil != is_format_depth_stencil(static_cast<Format>(img_slot.info.format)))
-        check_result(DAXA_RESULT_INVALID_CLEAR_VALUE, "clear value does not match image aspect");
+    if (depth_stencil != is_format_depth_stencil(img_slot.info.format))
+        check_result(BackendResult::INVALID_CLEAR_VALUE, "clear value does not match image aspect");
     auto const range = make_subresource_range(info.slice, img_slot.aspect_flags);
     auto const clear = vk_clear_value(info.clear_value);
     auto const cmd = self->command_arena->vk_command_buffer;
@@ -429,18 +429,19 @@ void CommandRecorder::reset_event(ResetEventInfo const & info)
     vkCmdResetEvent2(self->command_arena->vk_command_buffer, checked_handle(self->device, info.event)->vk_event, info.stage.data);
 }
 
-static auto record_push_data(ImplCommandRecorder * self, PushDataInfo const & info) -> daxa_Result
+static auto record_push_data(ImplCommandRecorder * self, PushDataInfo const & info) -> BackendResult
 {
     recording(self);
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
     result = validate_queue_type(self->info.queue_type, QueueType::COMPUTE);
-    _DAXA_RETURN_IF_ERROR(result, result);
+    if (result != BackendResult::SUCCESS)
+        return result;
     flush_barriers(self);
     if (self->current_pipeline.bind_point == VK_PIPELINE_BIND_POINT_MAX_ENUM)
-        return DAXA_RESULT_NO_PIPELINE_SET;
+        return BackendResult::NO_PIPELINE_SET;
     auto const current_pipeline_push_data_size = self->current_pipeline.push_data_size;
     if (info.size > current_pipeline_push_data_size)
-        return DAXA_RESULT_PUSH_DATA_RANGE_EXCEEDED;
+        return BackendResult::PUSH_DATA_RANGE_EXCEEDED;
     if (current_pipeline_push_data_size != 0)
     {
         std::array<std::byte, hatsune::MAX_PUSH_DATA_SIZE> data = {};
@@ -449,40 +450,43 @@ static auto record_push_data(ImplCommandRecorder * self, PushDataInfo const & in
         VkPushDataInfoEXT const push{.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT, .data = {data.data(), current_pipeline_push_data_size}};
         self->device->gpu_sro_table.push_data(self->command_arena->vk_command_buffer, &push);
     }
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
-static auto record_pipeline(ImplCommandRecorder * self, ImplRayTracingPipeline const * pipeline) -> daxa_Result
+static auto record_pipeline(ImplCommandRecorder * self, ImplRayTracingPipeline const * pipeline) -> BackendResult
 {
     recording(self);
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
     result = validate_queue_type(self->info.queue_type, QueueType::COMPUTE);
-    _DAXA_RETURN_IF_ERROR(result, result);
+    if (result != BackendResult::SUCCESS)
+        return result;
     flush_barriers(self);
     self->current_pipeline = {VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->info.push_data_size, pipeline->sbt_id};
     vkCmdBindPipeline(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->vk_pipeline);
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
-static auto record_pipeline(ImplCommandRecorder * self, ImplComputePipeline const * pipeline) -> daxa_Result
+static auto record_pipeline(ImplCommandRecorder * self, ImplComputePipeline const * pipeline) -> BackendResult
 {
     recording(self);
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
     result = validate_queue_type(self->info.queue_type, QueueType::COMPUTE);
-    _DAXA_RETURN_IF_ERROR(result, result);
+    if (result != BackendResult::SUCCESS)
+        return result;
     flush_barriers(self);
     self->current_pipeline = {VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->info.push_data_size};
     constexpr VkShaderStageFlagBits stage = VK_SHADER_STAGE_COMPUTE_BIT;
     self->device->vkCmdBindShadersEXT(self->command_arena->vk_command_buffer, 1, &stage, pipeline->shader_objects.data());
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
-static auto record_pipeline(ImplCommandRecorder * self, ImplRasterPipeline const * pipeline) -> daxa_Result
+static auto record_pipeline(ImplCommandRecorder * self, ImplRasterPipeline const * pipeline) -> BackendResult
 {
     recording(self);
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
     result = validate_queue_type(self->info.queue_type, QueueType::MAIN);
-    _DAXA_RETURN_IF_ERROR(result, result);
+    if (result != BackendResult::SUCCESS)
+        return result;
     flush_barriers(self);
     self->current_pipeline = {VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->info.push_data_size};
     auto const cmd = self->command_arena->vk_command_buffer;
@@ -555,7 +559,7 @@ static auto record_pipeline(ImplCommandRecorder * self, ImplRasterPipeline const
         d.vkCmdSetColorBlendEquationEXT(cmd, i, 1, &equation);
         d.vkCmdSetColorWriteMaskEXT(cmd, i, 1, &mask);
     }
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
 void RenderCommandRecorder::push_data_vptr(PushDataInfo const & info)
@@ -586,22 +590,23 @@ void CommandRecorder::set_pipeline(RayTracingPipeline const & pipeline)
 namespace hatsune::detail
 {
     template <typename Info>
-    static auto record_trace(ImplCommandRecorder * self, Info const & info) -> daxa_Result
+    static auto record_trace(ImplCommandRecorder * self, Info const & info) -> BackendResult
     {
         recording(self);
         auto const result = validate_queue_type(self->info.queue_type, QueueType::COMPUTE);
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
         if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR)
-            return DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET;
+            return BackendResult::NO_RAYTRACING_PIPELINE_SET;
         auto const source_id = info.shader_binding_table.source_pipeline_id;
         if (source_id != 0 && source_id != self->current_pipeline.sbt_id)
-            return DAXA_RESULT_SBT_PIPELINE_MISMATCH;
+            return BackendResult::SBT_PIPELINE_MISMATCH;
 
         auto const table = select_sbt_records(info.shader_binding_table, info.raygen_shader_binding_table_offset,
                                               info.miss_shader_binding_table_offset, info.hit_shader_binding_table_offset,
                                               info.callable_shader_binding_table_offset);
         if (!table)
-            return DAXA_RESULT_RANGE_OUT_OF_BOUNDS;
+            return BackendResult::RANGE_OUT_OF_BOUNDS;
 
         auto const raygen = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->raygen_region);
         auto const miss = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->miss_region);
@@ -613,18 +618,18 @@ namespace hatsune::detail
             self->device->vkCmdTraceRaysKHR(cmd, &raygen, &miss, &hit, &callable, info.width, info.height, info.depth);
         else
             self->device->vkCmdTraceRaysIndirectKHR(cmd, &raygen, &miss, &hit, &callable, info.indirect_device_address);
-        return DAXA_RESULT_SUCCESS;
+        return BackendResult::SUCCESS;
     }
 
-    auto record_trace_rays(ImplCommandRecorder * self, TraceRaysInfo const & info) -> daxa_Result
+    auto record_trace_rays(ImplCommandRecorder * self, TraceRaysInfo const & info) -> BackendResult
     {
         return record_trace(self, info);
     }
 
-    auto record_trace_rays(ImplCommandRecorder * self, TraceRaysIndirectInfo const & info) -> daxa_Result
+    auto record_trace_rays(ImplCommandRecorder * self, TraceRaysIndirectInfo const & info) -> BackendResult
     {
         if (!(self->device->properties.implicit_features & ImplicitFeatureFlagBits::TRACE_RAYS_INDIRECT))
-            return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
+            return BackendResult::ERROR_FEATURE_NOT_PRESENT;
         return record_trace(self, info);
     }
 } // namespace hatsune::detail
@@ -636,7 +641,7 @@ void CommandRecorder::dispatch(DispatchInfo const & info)
     // TODO: Check if those offsets are in range?
     if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_COMPUTE)
     {
-        check_result(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, "failed to dispatch");
+        check_result(BackendResult::NO_COMPUTE_PIPELINE_SET, "failed to dispatch");
     }
     flush_barriers(self);
     vkCmdDispatch(self->command_arena->vk_command_buffer, info.x, info.y, info.z);
@@ -649,7 +654,7 @@ void CommandRecorder::dispatch_indirect(DispatchIndirectInfo const & info)
     track(self, info.indirect_buffer);
     if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_COMPUTE)
     {
-        check_result(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, "failed to dispatch_indirect");
+        check_result(BackendResult::NO_COMPUTE_PIPELINE_SET, "failed to dispatch_indirect");
     }
     flush_barriers(self);
     vkCmdDispatchIndirect(self->command_arena->vk_command_buffer, self->device->hot_slot(info.indirect_buffer).vk_buffer, info.offset);
@@ -900,7 +905,7 @@ void CommandRecorder::write_timestamp(WriteTimestampInfo const & info)
     auto * self = recording(internal);
     auto * pool = checked_handle(self->device, info.query_pool);
     if (info.query_index >= pool->info.query_count)
-        check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "invalid timestamp index");
+        check_result(BackendResult::RANGE_OUT_OF_BOUNDS, "invalid timestamp index");
     flush_barriers(self);
     vkCmdWriteTimestamp2(self->command_arena->vk_command_buffer, info.pipeline_stage.data, pool->vk_timeline_query_pool, info.query_index);
 }
@@ -912,7 +917,7 @@ void CommandRecorder::reset_timestamps(ResetTimestampsInfo const & info)
     if (info.count == 0)
         return;
     if (info.start_index >= pool->info.query_count || info.count > pool->info.query_count - info.start_index)
-        check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "invalid timestamp range");
+        check_result(BackendResult::RANGE_OUT_OF_BOUNDS, "invalid timestamp range");
     flush_barriers(self);
     vkCmdResetQueryPool(self->command_arena->vk_command_buffer, pool->vk_timeline_query_pool, info.start_index, info.count);
 }
@@ -976,7 +981,7 @@ auto CommandRecorder::complete_current_commands() -> ExecutableCommandList
     auto * self = recording(internal);
     flush_barriers(self);
     auto list = std::make_unique<ImplExecutableCommandList>();
-    check_result(static_cast<daxa_Result>(vkEndCommandBuffer(self->command_arena->vk_command_buffer)), "failed to finish command buffer");
+    check_result(static_cast<BackendResult>(vkEndCommandBuffer(self->command_arena->vk_command_buffer)), "failed to finish command buffer");
     list->device = self->device;
     list->info = self->info;
     list->command_arena = std::exchange(self->command_arena, nullptr);
@@ -991,7 +996,7 @@ auto CommandRecorder::info() const -> CommandRecorderInfo const & { return inter
 auto Device::create_command_recorder(CommandRecorderInfo const & info) -> CommandRecorder
 {
     if (queue_count(info.queue_type) == 0)
-        check_result(DAXA_RESULT_ERROR_INVALID_QUEUE, "no queue of requested type");
+        check_result(BackendResult::ERROR_INVALID_QUEUE, "no queue of requested type");
     auto impl = std::make_unique<ImplCommandRecorder>();
     impl->device = object;
     impl->info = info;
@@ -1002,7 +1007,7 @@ auto Device::create_command_recorder(CommandRecorderInfo const & info) -> Comman
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
-    check_result(static_cast<daxa_Result>(vkBeginCommandBuffer(cmd, &begin)), "failed to begin command buffer");
+    check_result(static_cast<BackendResult>(vkBeginCommandBuffer(cmd, &begin)), "failed to begin command buffer");
     if (info.queue_type != QueueType::TRANSFER)
         object->gpu_sro_table.bind(cmd);
     object->name_object(VK_OBJECT_TYPE_COMMAND_BUFFER, std::bit_cast<u64>(cmd), info.name);

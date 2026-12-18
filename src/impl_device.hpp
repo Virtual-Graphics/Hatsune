@@ -9,7 +9,6 @@
 #include "impl_timeline_query.hpp"
 #include "impl_features.hpp"
 
-#include "backend/device.h"
 
 #include <atomic>
 #include <mutex>
@@ -21,7 +20,7 @@ struct ImplPhysicalDevice;
 struct hatsune::ImplDevice final : public ImplHandle
 {
     // General data:
-    daxa_Instance instance = {};
+    ImplInstance * instance = {};
     DeviceInfo info = {};
     VkPhysicalDevice vk_physical_device = {};
     DeviceProperties properties = {};
@@ -106,7 +105,7 @@ struct hatsune::ImplDevice final : public ImplHandle
     VmaAllocation vk_null_image_vma_allocation = {};
 
     // Command Buffer/Pool recycling:
-    // Index with daxa_QueueType.
+    // Index with QueueType.
     ImplTransientCommandArenas commands = {};
 
     // Gpu Shader Resource Object table:
@@ -136,7 +135,7 @@ struct hatsune::ImplDevice final : public ImplHandle
     struct ImplQueue
     {
         // Constant after initialization:
-        daxa_QueueType type = {};
+        QueueType type = {};
         u32 queue_index = {};
         u32 vk_queue_type_index = ~0u;
         VkQueue vk_queue = {};
@@ -145,22 +144,22 @@ struct hatsune::ImplDevice final : public ImplHandle
         std::atomic_uint64_t latest_pending_submit_timeline_value = {};
         std::mutex mtx = {};
 
-        auto initialize(VkDevice vk_device) -> daxa_Result;
+        auto initialize(VkDevice vk_device) -> BackendResult;
         void cleanup(VkDevice device);
-        auto get_oldest_pending_submit(VkDevice vk_device, std::optional<u64> & out) -> daxa_Result;
+        auto get_oldest_pending_submit(VkDevice vk_device, std::optional<u64> & out) -> BackendResult;
     };
     std::array<ImplQueue, MAX_TOTAL_QUEUE_COUNT> queues = {
-        ImplQueue{.type = DAXA_QUEUE_TYPE_MAIN, .queue_index = 0},
-        ImplQueue{.type = DAXA_QUEUE_TYPE_COMPUTE, .queue_index = 0},
-        ImplQueue{.type = DAXA_QUEUE_TYPE_COMPUTE, .queue_index = 1},
-        ImplQueue{.type = DAXA_QUEUE_TYPE_COMPUTE, .queue_index = 2},
-        ImplQueue{.type = DAXA_QUEUE_TYPE_COMPUTE, .queue_index = 3},
-        ImplQueue{.type = DAXA_QUEUE_TYPE_TRANSFER, .queue_index = 0},
-        ImplQueue{.type = DAXA_QUEUE_TYPE_TRANSFER, .queue_index = 1},
+        ImplQueue{.type = QueueType::MAIN, .queue_index = 0},
+        ImplQueue{.type = QueueType::COMPUTE, .queue_index = 0},
+        ImplQueue{.type = QueueType::COMPUTE, .queue_index = 1},
+        ImplQueue{.type = QueueType::COMPUTE, .queue_index = 2},
+        ImplQueue{.type = QueueType::COMPUTE, .queue_index = 3},
+        ImplQueue{.type = QueueType::TRANSFER, .queue_index = 0},
+        ImplQueue{.type = QueueType::TRANSFER, .queue_index = 1},
     };
 
     auto get_queue(Queue queue) -> ImplQueue &;
-    auto oldest_pending_submit_index(u64 & index) -> daxa_Result;
+    auto oldest_pending_submit_index(u64 & index) -> BackendResult;
 
     struct ImplQueueType
     {
@@ -173,23 +172,23 @@ struct hatsune::ImplDevice final : public ImplHandle
     std::array<u32, 3> valid_vk_queue_families = {};
     u32 valid_vk_queue_type_count = {};
 
-    auto validate_image_slice(daxa_ImageMipArraySlice const & slice, daxa_ImageId image) -> daxa_ImageMipArraySlice;
-    auto validate_image_slice(daxa_ImageMipArraySlice const & slice, daxa_ImageViewId image_view) -> daxa_ImageMipArraySlice;
-    auto new_swapchain_image(VkImage swapchain_image, VkFormat format, u32 index, ImageUsageFlags usage, ImageInfo const & image_info, ImageId * out) -> daxa_Result;
+    auto validate_image_slice(ImageMipArraySlice const & slice, ImageId image) -> ImageMipArraySlice;
+    auto validate_image_slice(ImageMipArraySlice const & slice, ImageViewId image_view) -> ImageMipArraySlice;
+    auto new_swapchain_image(VkImage swapchain_image, VkFormat format, u32 index, ImageUsageFlags usage, ImageInfo const & image_info, ImageId * out) -> BackendResult;
 
-    auto slot(daxa_BufferId buffer) const -> ImplBufferSlot const &;
-    auto slot(daxa_ImageId image) const -> ImplImageSlot const &;
-    auto slot(daxa_ImageViewId image_view) const -> ImplImageViewSlot const &;
-    auto slot(daxa_SamplerId sampler) const -> ImplSamplerSlot const &;
-    auto slot(daxa_TlasId tlas) const -> ImplTlasSlot const &;
-    auto slot(daxa_BlasId blas) const -> ImplBlasSlot const &;
+    auto slot(BufferId buffer) const -> ImplBufferSlot const &;
+    auto slot(ImageId image) const -> ImplImageSlot const &;
+    auto slot(ImageViewId image_view) const -> ImplImageViewSlot const &;
+    auto slot(SamplerId sampler) const -> ImplSamplerSlot const &;
+    auto slot(TlasId tlas) const -> ImplTlasSlot const &;
+    auto slot(BlasId blas) const -> ImplBlasSlot const &;
 
-    auto hot_slot(daxa_BufferId buffer) const -> ImplBufferSlot::HotData const &;
-    auto hot_slot(daxa_ImageId image) const -> ImplImageSlot::HotData const &;
-    auto hot_slot(daxa_ImageViewId image_view) const -> ImplImageViewSlot::HotData const &;
-    auto hot_slot(daxa_SamplerId sampler) const -> ImplSamplerSlot::HotData const &;
-    auto hot_slot(daxa_TlasId tlas) const -> ImplTlasSlot::HotData const &;
-    auto hot_slot(daxa_BlasId blas) const -> ImplBlasSlot::HotData const &;
+    auto hot_slot(BufferId buffer) const -> ImplBufferSlot::HotData const &;
+    auto hot_slot(ImageId image) const -> ImplImageSlot::HotData const &;
+    auto hot_slot(ImageViewId image_view) const -> ImplImageViewSlot::HotData const &;
+    auto hot_slot(SamplerId sampler) const -> ImplSamplerSlot::HotData const &;
+    auto hot_slot(TlasId tlas) const -> ImplTlasSlot::HotData const &;
+    auto hot_slot(BlasId blas) const -> ImplBlasSlot::HotData const &;
 
     void name_object(VkObjectType type, u64 handle, SmallString const & name) const;
     void cleanup_buffer(BufferId id);
@@ -206,9 +205,16 @@ struct hatsune::ImplDevice final : public ImplHandle
     void zombify_tlas(TlasId id);
     void zombify_blas(BlasId id);
 
-    auto create_as_from_block(MemoryBlockBlasInfo const & info, BlasId & id) -> daxa_Result;
-    auto create_as_from_block(MemoryBlockTlasInfo const & info, TlasId & id) -> daxa_Result;
+    auto create_buffer(BufferInfo const & info, BufferId & out, ImplMemoryBlock * block = nullptr, usize offset = 0) -> BackendResult;
+    auto wait_idle() -> BackendResult;
+    auto collect_garbage() -> BackendResult;
+    auto release(BufferId id) -> BackendResult;
+    auto release(ImageId id) -> BackendResult;
+    auto release(ImageViewId id) -> BackendResult;
+    auto release(SamplerId id) -> BackendResult;
+    auto release(BlasId id) -> BackendResult;
+    auto release(TlasId id) -> BackendResult;
 
-    static auto initialize(daxa_Instance instance, DeviceInfo const & info, ImplPhysicalDevice const & physical_device, DeviceProperties const & properties, daxa_Device device) -> daxa_Result;
+    static auto initialize(ImplInstance * instance, DeviceInfo const & info, ImplPhysicalDevice const & physical_device, DeviceProperties const & properties, ImplDevice * device) -> BackendResult;
     static void zero_ref_callback(ImplHandle const * handle);
 };

@@ -34,6 +34,6 @@ struct hatsune::ImplSwapchain final : ImplHandle
 
     void partial_cleanup();
     void full_cleanup();
-    auto recreate() -> daxa_Result;
+    auto recreate() -> BackendResult;
     static void zero_ref_callback(ImplHandle const * handle);
 };

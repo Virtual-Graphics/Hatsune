@@ -2,7 +2,7 @@
 
 #include "impl_device.hpp"
 
-#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include "hatsune/core.hpp"
 #include "impl_features.hpp"
@@ -16,25 +16,25 @@ namespace
 {
     // Resources are shared across all queue families.
     // Concurrent sharing requires at least two distinct families, with a single family it must be exclusive.
-    auto resource_sharing_mode(daxa_Device self) -> VkSharingMode
+    auto resource_sharing_mode(ImplDevice * self) -> VkSharingMode
     {
         return self->valid_vk_queue_type_count > 1 ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
     }
 
-    auto initialize_image_create_info_from_image_info(daxa_Device self, daxa_ImageInfo const & image_info) -> VkImageCreateInfo
+    auto initialize_image_create_info_from_image_info(ImplDevice * self, ImageInfo const & image_info) -> VkImageCreateInfo
     {
         HATSUNE_ASSERT(std::popcount(image_info.sample_count) == 1 && image_info.sample_count <= 8, "image samples must be power of two and between 1 and 64(inclusive)");
         HATSUNE_ASSERT(
-            image_info.size.width > 0 &&
-                image_info.size.height > 0 &&
-                image_info.size.depth > 0,
+            image_info.size.x > 0 &&
+                image_info.size.y > 0 &&
+                image_info.size.z > 0,
             "image (x,y,z) dimensions must be greater then 0");
         HATSUNE_ASSERT(image_info.array_layer_count > 0, "image array layer count must be greater then 0");
         HATSUNE_ASSERT(image_info.mip_level_count > 0, "image mip level count must be greater then 0");
 
         auto const vk_image_type = static_cast<VkImageType>(image_info.dimensions - 1);
 
-        VkImageCreateFlags vk_image_create_flags = static_cast<VkImageCreateFlags>(image_info.flags);
+        VkImageCreateFlags vk_image_create_flags = image_info.flags.data;
 
         VkImageCreateInfo vk_image_create_info{
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -42,12 +42,12 @@ namespace
             .flags = vk_image_create_flags,
             .imageType = vk_image_type,
             .format = static_cast<VkFormat>(image_info.format),
-            .extent = std::bit_cast<VkExtent3D>(image_info.size),
+            .extent = {image_info.size.x, image_info.size.y, image_info.size.z},
             .mipLevels = image_info.mip_level_count,
             .arrayLayers = image_info.array_layer_count,
             .samples = static_cast<VkSampleCountFlagBits>(image_info.sample_count),
             .tiling = VK_IMAGE_TILING_OPTIMAL,
-            .usage = image_info.usage,
+            .usage = image_info.usage.data,
             .sharingMode = resource_sharing_mode(self),
             .queueFamilyIndexCount = self->valid_vk_queue_type_count,
             .pQueueFamilyIndices = self->valid_vk_queue_families.data(),
@@ -57,7 +57,7 @@ namespace
     }
     using namespace hatsune::types;
 
-    inline auto create_buffer_use_flags(daxa_Device self) -> VkBufferUsageFlags
+    inline auto create_buffer_use_flags(ImplDevice * self) -> VkBufferUsageFlags
     {
         VkBufferUsageFlags result = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                                     VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
@@ -78,7 +78,7 @@ namespace
     }
 } // namespace
 
-auto ImplDevice::ImplQueue::initialize(VkDevice a_vk_device) -> daxa_Result
+auto ImplDevice::ImplQueue::initialize(VkDevice a_vk_device) -> BackendResult
 {
     VkSemaphoreTypeCreateInfo timeline_ci{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
@@ -89,20 +89,22 @@ auto ImplDevice::ImplQueue::initialize(VkDevice a_vk_device) -> daxa_Result
 
     VkSemaphoreCreateInfo const vk_semaphore_create_info{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
-        .pNext = r_cast<void *>(&timeline_ci),
+        .pNext = &timeline_ci,
         .flags = {},
     };
 
     vkGetDeviceQueue(a_vk_device, vk_queue_type_index, queue_index, &this->vk_queue);
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
     if (this->vk_queue == VK_NULL_HANDLE)
     {
-        result = DAXA_RESULT_ERROR_COULD_NOT_QUERY_QUEUE;
+        result = BackendResult::ERROR_COULD_NOT_QUERY_QUEUE;
     }
-    _DAXA_RETURN_IF_ERROR(result, result)
+    if (result != BackendResult::SUCCESS)
+        return result;
 
-    result = static_cast<daxa_Result>(vkCreateSemaphore(a_vk_device, &vk_semaphore_create_info, nullptr, &this->gpu_queue_local_timeline));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    result = static_cast<BackendResult>(vkCreateSemaphore(a_vk_device, &vk_semaphore_create_info, nullptr, &this->gpu_queue_local_timeline));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     return result;
 }
@@ -115,19 +117,20 @@ void ImplDevice::ImplQueue::cleanup(VkDevice device)
     }
 }
 
-auto ImplDevice::ImplQueue::get_oldest_pending_submit(VkDevice a_vk_device, std::optional<u64> & out) -> daxa_Result
+auto ImplDevice::ImplQueue::get_oldest_pending_submit(VkDevice a_vk_device, std::optional<u64> & out) -> BackendResult
 {
     if (this->gpu_queue_local_timeline)
     {
         u64 latest_gpu = {};
-        auto result = static_cast<daxa_Result>(vkGetSemaphoreCounterValue(a_vk_device, this->gpu_queue_local_timeline, &latest_gpu));
-        _DAXA_RETURN_IF_ERROR(result, result);
+        auto result = static_cast<BackendResult>(vkGetSemaphoreCounterValue(a_vk_device, this->gpu_queue_local_timeline, &latest_gpu));
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         // WORKAROUND
         // AMD RDNA4 drivers sometimes return 0xFF.. instead of returning device lost.
         if (latest_gpu == 0xFFFFFFFFFFFFFFFF)
         {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_DEVICE_LOST, DAXA_RESULT_ERROR_DEVICE_LOST);
+            return BackendResult::ERROR_DEVICE_LOST;
         }
 
         u64 latest_cpu = this->latest_pending_submit_timeline_value.load(std::memory_order::acquire);
@@ -138,36 +141,23 @@ auto ImplDevice::ImplQueue::get_oldest_pending_submit(VkDevice a_vk_device, std:
             out = latest_gpu;
         }
     }
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
-auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_BufferId * out_id, daxa_MemoryBlock opt_memory_block, usize opt_offset) -> daxa_Result
+auto ImplDevice::create_buffer(BufferInfo const & info, BufferId & out_id, ImplMemoryBlock * opt_memory_block, usize opt_offset) -> BackendResult
 {
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    // --- Begin Parameter Validation ---
-
-    bool parameters_valid = true;
-    // Size must be larger then one.
-    parameters_valid = parameters_valid && info->size > 0;
-    if (!parameters_valid)
-    {
-        result = DAXA_RESULT_INVALID_BUFFER_INFO;
-    }
-    _DAXA_RETURN_IF_ERROR(result, result)
-
-    // --- End Parameter Validation ---
-
+    auto * self = this;
+    BackendResult result = BackendResult::SUCCESS;
+    if (!info.size)
+        return BackendResult::INVALID_BUFFER_INFO;
     auto slot_opt = self->gpu_sro_table.buffer_slots.try_create_slot();
-    if (!slot_opt.has_value())
-    {
-        result = DAXA_RESULT_EXCEEDED_MAX_BUFFERS;
-    }
-    _DAXA_RETURN_IF_ERROR(result, result)
+    if (!slot_opt)
+        return BackendResult::EXCEEDED_MAX_BUFFERS;
     auto [id, ret, hot_data] = slot_opt.value();
 
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             if (hot_data.vk_buffer)
                 vmaDestroyBuffer(self->vma_allocator, hot_data.vk_buffer, ret.vma_allocation);
@@ -175,7 +165,7 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
         }
     };
 
-    ret.info = *info;
+    ret.info = info;
 
     VkBufferCreateInfo const vk_buffer_create_info{
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -189,9 +179,9 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
     };
 
     bool host_accessible = false;
-    daxa_MemoryFlags vma_allocation_flags = opt_memory_block != nullptr ? opt_memory_block->info.flags.data : info->memory_flags;
-    if (((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_RANDOM) != 0u) ||
-        ((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_SEQUENTIAL_WRITE) != 0u))
+    VmaAllocationCreateFlags vma_allocation_flags = opt_memory_block != nullptr ? opt_memory_block->info.flags.data : info.memory_flags.data;
+    if (((vma_allocation_flags & MemoryFlagBits::HOST_ACCESS_RANDOM.data) != 0u) ||
+        ((vma_allocation_flags & MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE.data) != 0u))
     {
         vma_allocation_flags |= VMA_ALLOCATION_CREATE_MAPPED_BIT;
         host_accessible = true;
@@ -213,14 +203,15 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
             .priority = 0.5f,
         };
 
-        result = static_cast<daxa_Result>(vmaCreateBuffer(
+        result = static_cast<BackendResult>(vmaCreateBuffer(
             self->vma_allocator,
             &vk_buffer_create_info,
             &vma_allocation_create_info,
             &hot_data.vk_buffer,
             &ret.vma_allocation,
             &vma_allocation_info));
-        _DAXA_RETURN_IF_ERROR(result, result)
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         if (host_accessible)
         {
@@ -231,29 +222,32 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
     {
         auto const & mem_block = *opt_memory_block;
 
-        bool const invalidMemoryFlags = info->memory_flags != DAXA_MEMORY_FLAG_NONE;
+        bool const invalidMemoryFlags = info.memory_flags != MemoryFlagBits::NONE;
         if (invalidMemoryFlags)
         {
             // Must be stored in result, the on-error defer keys off it.
-            result = DAXA_RESULT_ERROR_ALLOC_FLAGS_MUST_BE_ZERO_ON_BLOCK_ALLOCATION;
+            result = BackendResult::ERROR_ALLOC_FLAGS_MUST_BE_ZERO_ON_BLOCK_ALLOCATION;
         }
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         // copy flags from memory block to buffer info.
-        ret.info.memory_flags = opt_memory_block->info.flags.data;
+        ret.info.memory_flags = opt_memory_block->info.flags;
 
         ret.opt_memory_block = opt_memory_block;
-        result = static_cast<daxa_Result>(vkCreateBuffer(self->vk_device, &vk_buffer_create_info, nullptr, &hot_data.vk_buffer));
-        _DAXA_RETURN_IF_ERROR(result, result)
+        result = static_cast<BackendResult>(vkCreateBuffer(self->vk_device, &vk_buffer_create_info, nullptr, &hot_data.vk_buffer));
+        if (result != BackendResult::SUCCESS)
+            return result;
 
-        result = static_cast<daxa_Result>(vmaBindBufferMemory2(
+        result = static_cast<BackendResult>(vmaBindBufferMemory2(
             self->vma_allocator,
             mem_block.allocation,
             opt_offset,
             hot_data.vk_buffer,
             {}));
         // On failure the defer destroys the buffer.
-        _DAXA_RETURN_IF_ERROR(result, result)
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         if (host_accessible)
         {
@@ -271,38 +265,28 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
 
     self->buffer_device_address_buffer_host_ptr[id.index] = hot_data.device_address;
 
-    if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE &&
-        info->name.size != 0)
-    {
-        VkDebugUtilsObjectNameInfoEXT const buffer_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_BUFFER,
-            .objectHandle = std::bit_cast<uint64_t>(hot_data.vk_buffer),
-            .pObjectName = info->name.data,
-        };
-        self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &buffer_name_info);
-    }
+    self->name_object(VK_OBJECT_TYPE_BUFFER, std::bit_cast<u64>(hot_data.vk_buffer), ret.info.name);
 
     {
         result = self->gpu_sro_table.write_buffer(id.index, hot_data.device_address, ret.info.size);
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
 
     if (opt_memory_block)
         opt_memory_block->inc_child_refcnt();
-    *out_id = std::bit_cast<daxa_BufferId>(id);
+    out_id = {id.index, id.version};
     return result;
 }
 
-auto create_image_helper(daxa_Device self, daxa_ImageInfo const * info, daxa_ImageId * out_id, daxa_MemoryBlock opt_memory_block, usize opt_offset) -> daxa_Result
+static auto create_image_helper(ImplDevice * self, ImageInfo const & info, ImageId & out_id, ImplMemoryBlock * opt_memory_block, usize opt_offset) -> BackendResult
 {
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
     /// --- Begin Validation ---
 
-    if (!(info->dimensions >= 1 && info->dimensions <= 3))
+    if (!(info.dimensions >= 1 && info.dimensions <= 3))
     {
-        return DAXA_RESULT_INVALID_IMAGE_INFO;
+        return BackendResult::INVALID_IMAGE_INFO;
     }
 
     /// --- End Validation ---
@@ -310,14 +294,15 @@ auto create_image_helper(daxa_Device self, daxa_ImageInfo const * info, daxa_Ima
     auto slot_opt = self->gpu_sro_table.image_slots.try_create_slot();
     if (!slot_opt.has_value())
     {
-        result = DAXA_RESULT_EXCEEDED_MAX_IMAGES;
+        result = BackendResult::EXCEEDED_MAX_IMAGES;
     }
-    _DAXA_RETURN_IF_ERROR(result, result)
+    if (result != BackendResult::SUCCESS)
+        return result;
     auto [id, ret, hot_data] = slot_opt.value();
 
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             if (ret.view_slot.vk_image_view)
             {
@@ -334,37 +319,37 @@ auto create_image_helper(daxa_Device self, daxa_ImageInfo const * info, daxa_Ima
     };
 
     VkImageViewType vk_image_view_type = {};
-    if (info->array_layer_count > 1)
+    if (info.array_layer_count > 1)
     {
-        vk_image_view_type = static_cast<VkImageViewType>(info->dimensions + 3);
+        vk_image_view_type = static_cast<VkImageViewType>(info.dimensions + 3);
     }
     else
     {
-        vk_image_view_type = static_cast<VkImageViewType>(info->dimensions - 1);
+        vk_image_view_type = static_cast<VkImageViewType>(info.dimensions - 1);
     }
 
-    ret.info = *info;
-    ret.view_slot.info = std::bit_cast<daxa_ImageViewInfo>(ImageViewInfo{
+    ret.info = info;
+    ret.view_slot.info = ImageViewInfo{
         .type = static_cast<ImageViewType>(vk_image_view_type),
-        .format = std::bit_cast<Format>(ret.info.format),
+        .format = ret.info.format,
         .image = std::bit_cast<ImageId>(id),
         .slice = ImageMipArraySlice{
             .base_mip_level = 0,
-            .level_count = info->mip_level_count,
+            .level_count = info.mip_level_count,
             .base_array_layer = 0,
-            .layer_count = info->array_layer_count,
+            .layer_count = info.array_layer_count,
         },
-        .name = info->name.data,
-    });
+        .name = info.name,
+    };
 
-    ret.aspect_flags = infer_aspect_from_format(info->format);
+    ret.aspect_flags = infer_aspect_from_format(info.format);
     VkImageViewCreateInfo vk_image_view_create_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .pNext = nullptr,
         .flags = {},
         .image = {}, // FILL THIS LATER!
         .viewType = vk_image_view_type,
-        .format = *r_cast<VkFormat const *>(&info->format),
+        .format = static_cast<VkFormat>(info.format),
         .components = VkComponentMapping{
             .r = VK_COMPONENT_SWIZZLE_IDENTITY,
             .g = VK_COMPONENT_SWIZZLE_IDENTITY,
@@ -374,16 +359,16 @@ auto create_image_helper(daxa_Device self, daxa_ImageInfo const * info, daxa_Ima
         .subresourceRange = {
             .aspectMask = ret.aspect_flags,
             .baseMipLevel = 0,
-            .levelCount = info->mip_level_count,
+            .levelCount = info.mip_level_count,
             .baseArrayLayer = 0,
-            .layerCount = info->array_layer_count,
+            .layerCount = info.array_layer_count,
         },
     };
-    VkImageCreateInfo const vk_image_create_info = initialize_image_create_info_from_image_info(self, *info);
+    VkImageCreateInfo const vk_image_create_info = initialize_image_create_info_from_image_info(self, info);
     if (opt_memory_block == nullptr)
     {
         VmaAllocationCreateInfo const vma_allocation_create_info{
-            .flags = static_cast<VmaAllocationCreateFlags>(info->memory_flags),
+            .flags = info.memory_flags.data,
             .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
             .requiredFlags = {},
             .preferredFlags = {},
@@ -393,121 +378,95 @@ auto create_image_helper(daxa_Device self, daxa_ImageInfo const * info, daxa_Ima
             .priority = 0.5f,
         };
 
-        result = static_cast<daxa_Result>(vmaCreateImage(self->vma_allocator, &vk_image_create_info, &vma_allocation_create_info, &ret.vk_image, &ret.vma_allocation, nullptr));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_IMAGE);
+        result = static_cast<BackendResult>(vmaCreateImage(self->vma_allocator, &vk_image_create_info, &vma_allocation_create_info, &ret.vk_image, &ret.vma_allocation, nullptr));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_IMAGE;
 
         vk_image_view_create_info.image = ret.vk_image;
-        result = static_cast<daxa_Result>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &ret.view_slot.vk_image_view));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_DEFAULT_IMAGE_VIEW);
+        result = static_cast<BackendResult>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &ret.view_slot.vk_image_view));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_DEFAULT_IMAGE_VIEW;
     }
     else
     {
         ImplMemoryBlock const & mem_block = *opt_memory_block;
 
-        bool const invalidMemoryFlags = info->memory_flags != DAXA_MEMORY_FLAG_NONE;
+        bool const invalidMemoryFlags = info.memory_flags != MemoryFlagBits::NONE;
         if (invalidMemoryFlags)
         {
             // Must be stored in result, the on-error defer keys off it.
-            result = DAXA_RESULT_ERROR_ALLOC_FLAGS_MUST_BE_ZERO_ON_BLOCK_ALLOCATION;
+            result = BackendResult::ERROR_ALLOC_FLAGS_MUST_BE_ZERO_ON_BLOCK_ALLOCATION;
         }
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         // copy flags from memory block to image info.
-        ret.info.memory_flags = opt_memory_block->info.flags.data;
+        ret.info.memory_flags = opt_memory_block->info.flags;
 
         ret.opt_memory_block = opt_memory_block;
-        result = static_cast<daxa_Result>(vkCreateImage(self->vk_device, &vk_image_create_info, nullptr, &ret.vk_image));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_IMAGE);
+        result = static_cast<BackendResult>(vkCreateImage(self->vk_device, &vk_image_create_info, nullptr, &ret.vk_image));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_IMAGE;
 
-        result = static_cast<daxa_Result>(vmaBindImageMemory2(
+        result = static_cast<BackendResult>(vmaBindImageMemory2(
             self->vma_allocator,
             mem_block.allocation,
             opt_offset,
             ret.vk_image,
             {}));
         // On failure the defer destroys the image.
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         vk_image_view_create_info.image = ret.vk_image;
-        result = static_cast<daxa_Result>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &ret.view_slot.vk_image_view));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_DEFAULT_IMAGE_VIEW);
+        result = static_cast<BackendResult>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &ret.view_slot.vk_image_view));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_DEFAULT_IMAGE_VIEW;
 
     }
 
-    if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && info->name.size != 0)
-    {
-        VkDebugUtilsObjectNameInfoEXT const swapchain_image_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_IMAGE,
-            .objectHandle = std::bit_cast<uint64_t>(ret.vk_image),
-            .pObjectName = info->name.data,
-        };
-        self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &swapchain_image_name_info);
-
-        VkDebugUtilsObjectNameInfoEXT const swapchain_image_view_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_IMAGE_VIEW,
-            .objectHandle = std::bit_cast<uint64_t>(ret.view_slot.vk_image_view),
-            .pObjectName = info->name.data,
-        };
-        self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &swapchain_image_view_name_info);
-    }
+    self->name_object(VK_OBJECT_TYPE_IMAGE, std::bit_cast<u64>(ret.vk_image), ret.info.name);
+    self->name_object(VK_OBJECT_TYPE_IMAGE_VIEW, std::bit_cast<u64>(ret.view_slot.vk_image_view), ret.info.name);
 
     {
-        result = self->gpu_sro_table.write_image(id.index, vk_image_view_create_info, std::bit_cast<ImageUsageFlags>(ret.info.usage));
-        _DAXA_RETURN_IF_ERROR(result, result);
+        result = self->gpu_sro_table.write_image(id.index, vk_image_view_create_info, ret.info.usage);
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
     if (opt_memory_block)
         opt_memory_block->inc_child_refcnt();
-    *out_id = std::bit_cast<daxa_ImageId>(id);
+    out_id = {id.index, id.version};
     return result;
 }
 
-auto create_acceleration_structure_helper(
-    daxa_Device self,
+static auto create_acceleration_structure(
+    ImplDevice * self,
     auto & table,
     VkAccelerationStructureTypeKHR vk_as_type,
     auto const & info,
-    daxa_BufferId const * buffer,
-    u64 const * offset,
-    auto * out_id,
-    bool owns_buffer_external = false) -> daxa_Result
+    auto & out_id,
+    std::optional<BufferOffsetPair> storage = {},
+    ImplMemoryBlock * block = nullptr,
+    usize block_offset = 0) -> BackendResult
 {
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    // An owned external buffer is handed over to the acceleration structure.
-    // Once the slot exists, the slot's on-error defer destroys it. Before that, it must be destroyed here.
-    auto destroy_owned_external_buffer = [&]()
+    if (!(self->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE))
+        return BackendResult::INVALID_WITHOUT_ENABLING_RAY_TRACING;
+    if (storage)
     {
-        if (buffer != nullptr && owns_buffer_external)
-        {
-            [[maybe_unused]] auto const _ignore = daxa_dvc_destroy_buffer(self, *buffer);
-        }
-    };
-    // --- Begin Parameter Validation ---
-
-    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
-    {
-        result = DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING;
-        destroy_owned_external_buffer();
+        if (!self->gpu_sro_table.buffer_slots.is_id_valid(storage->buffer))
+            return BackendResult::INVALID_BUFFER_ID;
+        auto const size = self->slot(storage->buffer).info.size;
+        if (storage->offset > size || info.size > size - storage->offset)
+            return BackendResult::RANGE_OUT_OF_BOUNDS;
     }
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    // --- End Parameter Validation ---
-
     auto slot_opt = table.try_create_slot();
-    if (!slot_opt.has_value())
-    {
-        result = DAXA_RESULT_EXCEEDED_MAX_ACCELERATION_STRUCTURES;
-        destroy_owned_external_buffer();
-    }
-    _DAXA_RETURN_IF_ERROR(result, result);
-
+    if (!slot_opt)
+        return BackendResult::EXCEEDED_MAX_ACCELERATION_STRUCTURES;
+    BackendResult result = BackendResult::SUCCESS;
     auto [id, ret, hot_data] = slot_opt.value();
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             if (hot_data.vk_acceleration_structure)
                 self->vkDestroyAccelerationStructureKHR(self->vk_device, hot_data.vk_acceleration_structure, nullptr);
@@ -515,7 +474,7 @@ auto create_acceleration_structure_helper(
             // Must happen before the slot is cleared.
             if (ret.owns_buffer && !ret.buffer_id.is_empty())
             {
-                [[maybe_unused]] auto const _ignore = daxa_dvc_destroy_buffer(self, ret.buffer_id);
+                [[maybe_unused]] auto const _ignore = self->release(ret.buffer_id);
             }
             table.unsafe_destroy_zombie_slot(id);
         }
@@ -523,30 +482,18 @@ auto create_acceleration_structure_helper(
 
     ret.info = info;
 
-    if (buffer)
+    if (storage)
     {
-        ret.buffer_id = std::bit_cast<hatsune::BufferId>(*buffer);
-        ret.offset = *offset;
-        ret.owns_buffer = owns_buffer_external;
+        ret.buffer_id = storage->buffer;
+        ret.offset = storage->offset;
+        ret.owns_buffer = false;
     }
     else
     {
-        hatsune::SmallString buffer_name{std::string_view{ret.info.name.data, ret.info.name.size}};
-        if (ret.info.name.size < hatsune::SMALL_STRING_CAPACITY)
-            buffer_name.push_back(' ');
-        if (ret.info.name.size < hatsune::SMALL_STRING_CAPACITY)
-            buffer_name.push_back('b');
-        if (ret.info.name.size < hatsune::SMALL_STRING_CAPACITY)
-            buffer_name.push_back('u');
-        if (ret.info.name.size < hatsune::SMALL_STRING_CAPACITY)
-            buffer_name.push_back('f');
-        auto cinfo = daxa_BufferInfo{
-            .size = ret.info.size,
-            .memory_flags = {},
-            .name = std::bit_cast<daxa_SmallString>(buffer_name),
-        };
-        result = daxa_dvc_create_buffer(self, &cinfo, r_cast<daxa_BufferId *>(&ret.buffer_id));
-        _DAXA_RETURN_IF_ERROR(result, result);
+        BufferInfo const buffer_info{.size = info.size, .name = std::format("{} buf", info.name.view())};
+        result = self->create_buffer(buffer_info, ret.buffer_id, block, block_offset);
+        if (result != BackendResult::SUCCESS)
+            return result;
         ret.offset = 0;
         ret.owns_buffer = true;
     }
@@ -562,8 +509,9 @@ auto create_acceleration_structure_helper(
         .type = vk_as_type,
         .deviceAddress = {},
     };
-    result = static_cast<daxa_Result>(self->vkCreateAccelerationStructureKHR(self->vk_device, &vk_create_info, nullptr, &hot_data.vk_acceleration_structure));
-    _DAXA_RETURN_IF_ERROR(result, result);
+    result = static_cast<BackendResult>(self->vkCreateAccelerationStructureKHR(self->vk_device, &vk_create_info, nullptr, &hot_data.vk_acceleration_structure));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     auto vk_acceleration_structure_device_address_info_khr = VkAccelerationStructureDeviceAddressInfoKHR{
         .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR,
@@ -574,25 +522,16 @@ auto create_acceleration_structure_helper(
         self->vk_device,
         &vk_acceleration_structure_device_address_info_khr);
 
-    if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && ret.info.name.size != 0)
-    {
-        VkDebugUtilsObjectNameInfoEXT const swapchain_image_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR,
-            .objectHandle = std::bit_cast<uint64_t>(hot_data.vk_acceleration_structure),
-            .pObjectName = ret.info.name.data,
-        };
-        self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &swapchain_image_name_info);
-    }
+    self->name_object(VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, std::bit_cast<u64>(hot_data.vk_acceleration_structure), ret.info.name);
 
     if (vk_as_type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
     {
         result = self->gpu_sro_table.write_tlas(id.index, hot_data.device_address, ret.info.size);
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
 
-    *out_id = std::bit_cast<typename std::remove_pointer<decltype(out_id)>::type>(id);
+    out_id = {id.index, id.version};
     return result;
 }
 
@@ -600,35 +539,12 @@ auto create_acceleration_structure_helper(
 
 // --- Begin API Functions ---
 
-auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * report) -> daxa_Result
+auto Device::device_memory_report() const -> DeviceMemoryReport
 {
-    if (report == nullptr)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_MEMORY_MAP_FAILED, DAXA_RESULT_ERROR_MEMORY_MAP_FAILED);
-    }
-
+    auto * self = object;
     std::shared_lock lifetime_lock{self->gpu_sro_table.lifetime_lock};
-
-    auto const buffer_list_allocation_size = report->buffer_count;
-    auto const image_list_allocation_size = report->image_count;
-    auto const tlas_list_allocation_size = report->tlas_count;
-    auto const blas_list_allocation_size = report->blas_count;
-    auto const memory_block_list_allocation_size = report->memory_block_count;
-
-    report->buffer_count = {};
-    report->image_count = {};
-    report->tlas_count = {};
-    report->blas_count = {};
-    report->memory_block_count = {};
-    report->total_buffer_device_memory_use = {};
-    report->total_image_device_memory_use = {};
-    report->total_aliased_tlas_device_memory_use = {};
-    report->total_aliased_blas_device_memory_use = {};
-    report->total_memory_block_device_memory_use = {};
-
-    // TODO: Refactor all objects to live in arrays so we can always iterate all objects.
-    std::unordered_map<daxa_MemoryBlock, u32> mem_blocks = {};
-
+    DeviceMemoryReport report;
+    std::unordered_set<ImplMemoryBlock *> mem_blocks;
     for (u32 bi = 0; bi < self->gpu_sro_table.buffer_slots.next_index; ++bi)
     {
         u64 version_refcnt = self->gpu_sro_table.buffer_slots.version_refcnt_of_slot(bi);
@@ -642,8 +558,6 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
                 continue;
             }
 
-            u32 out_idx = report->buffer_count++;
-
             bool const aliased = slot.vma_allocation == nullptr;
             u64 memory_size = {};
             if (!aliased)
@@ -651,27 +565,20 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
                 VmaAllocationInfo vma_alloc_info = {};
                 vmaGetAllocationInfo(self->vma_allocator, slot.vma_allocation, &vma_alloc_info);
                 memory_size = vma_alloc_info.size;
-                report->total_buffer_device_memory_use += memory_size;
+                report.total_buffer_device_memory_use += memory_size;
             }
             else
             {
-                auto requirements = daxa_dvc_buffer_memory_requirements(self, &slot.info);
+                auto requirements = buffer_memory_requirements(slot.info);
                 memory_size = requirements.size;
             }
 
             if (slot.opt_memory_block != nullptr)
             {
-                mem_blocks[slot.opt_memory_block] += 1;
+                mem_blocks.insert(slot.opt_memory_block);
             }
 
-            if (report->buffer_list != nullptr && out_idx < buffer_list_allocation_size)
-            {
-                report->buffer_list[out_idx] = {
-                    std::bit_cast<daxa_BufferId>(id),
-                    memory_size,
-                    aliased,
-                };
-            }
+            report.buffer_list.push_back({id, memory_size, aliased});
         }
     }
 
@@ -687,8 +594,6 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
                 continue;
             }
 
-            u32 out_idx = report->image_count++;
-
             bool const aliased = slot.vma_allocation == nullptr;
             u64 memory_size = {};
             if (!aliased)
@@ -696,27 +601,20 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
                 VmaAllocationInfo vma_alloc_info = {};
                 vmaGetAllocationInfo(self->vma_allocator, slot.vma_allocation, &vma_alloc_info);
                 memory_size = vma_alloc_info.size;
-                report->total_image_device_memory_use += memory_size;
+                report.total_image_device_memory_use += memory_size;
             }
             else
             {
-                auto requirements = daxa_dvc_image_memory_requirements(self, &slot.info);
+                auto requirements = image_memory_requirements(slot.info);
                 memory_size = requirements.size;
             }
 
             if (slot.opt_memory_block != nullptr)
             {
-                mem_blocks[slot.opt_memory_block] += 1;
+                mem_blocks.insert(slot.opt_memory_block);
             }
 
-            if (report->image_list != nullptr && out_idx < image_list_allocation_size)
-            {
-                report->image_list[out_idx] = {
-                    std::bit_cast<daxa_ImageId>(id),
-                    memory_size,
-                    aliased,
-                };
-            }
+            report.image_list.push_back({id, memory_size, aliased});
         }
     }
 
@@ -733,15 +631,9 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
                 continue;
             }
 
-            u32 out_idx = report->tlas_count++;
-            report->total_aliased_tlas_device_memory_use += slot.info.size;
+            report.total_aliased_tlas_device_memory_use += slot.info.size;
 
-            if (report->tlas_list != nullptr && out_idx < tlas_list_allocation_size)
-            {
-                report->tlas_list[out_idx] = {
-                    std::bit_cast<daxa_TlasId>(id),
-                    slot.info.size};
-            }
+            report.tlas_list.push_back({id, slot.info.size});
         }
     }
 
@@ -758,50 +650,37 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
                 continue;
             }
 
-            u32 out_idx = report->blas_count++;
-            report->total_aliased_blas_device_memory_use += slot.info.size;
+            report.total_aliased_blas_device_memory_use += slot.info.size;
 
-            if (report->blas_list != nullptr && out_idx < blas_list_allocation_size)
-            {
-                report->blas_list[out_idx] = {
-                    std::bit_cast<daxa_BlasId>(id),
-                    slot.info.size};
-            }
+            report.blas_list.push_back({id, slot.info.size});
         }
     }
 
-    for (auto v : mem_blocks)
+    for (auto * block : mem_blocks)
     {
-        daxa_MemoryBlock const & block = v.first;
-        u32 out_idx = report->memory_block_count++;
-
-        report->total_memory_block_device_memory_use += block->alloc_info.size;
-
-        if (report->memory_block_list != nullptr && out_idx < memory_block_list_allocation_size)
-        {
-            block->inc_refcnt();
-            report->memory_block_list[out_idx] = {
-                block,
-                block->alloc_info.size,
-            };
-        }
+        MemoryBlock handle;
+        block->inc_refcnt();
+        handle.object = block;
+        report.total_memory_block_device_memory_use += block->alloc_info.size;
+        report.memory_block_list.push_back({std::move(handle), block->alloc_info.size});
     }
 
-    report->total_device_memory_use =
-        report->total_buffer_device_memory_use +
-        report->total_image_device_memory_use +
-        report->total_memory_block_device_memory_use;
+    report.total_device_memory_use =
+        report.total_buffer_device_memory_use +
+        report.total_image_device_memory_use +
+        report.total_memory_block_device_memory_use;
 
-    return DAXA_RESULT_SUCCESS;
+    return report;
 }
 
-auto daxa_dvc_buffer_memory_requirements(daxa_Device self, daxa_BufferInfo const * info) -> VkMemoryRequirements
+auto Device::buffer_memory_requirements(BufferInfo const & info) const -> MemoryRequirements
 {
+    auto * self = object;
     VkBufferCreateInfo const vk_buffer_create_info{
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .pNext = nullptr,
         .flags = {},
-        .size = static_cast<VkDeviceSize>(info->size),
+        .size = static_cast<VkDeviceSize>(info.size),
         .usage = create_buffer_use_flags(self),
         .sharingMode = resource_sharing_mode(self),
         .queueFamilyIndexCount = self->valid_vk_queue_type_count, // Buffers are always shared across all queues.
@@ -818,17 +697,19 @@ auto daxa_dvc_buffer_memory_requirements(daxa_Device self, daxa_BufferInfo const
         .memoryRequirements = {},
     };
     vkGetDeviceBufferMemoryRequirements(self->vk_device, &buffer_requirement_info, &mem_requirements);
-    return mem_requirements.memoryRequirements;
+    auto const & req = mem_requirements.memoryRequirements;
+    return {req.size, req.alignment, req.memoryTypeBits};
 }
 
-auto daxa_dvc_image_memory_requirements(daxa_Device self, daxa_ImageInfo const * info) -> VkMemoryRequirements
+auto Device::image_memory_requirements(ImageInfo const & info) const -> MemoryRequirements
 {
-    VkImageCreateInfo vk_image_create_info = initialize_image_create_info_from_image_info(self, *info);
+    auto * self = object;
+    VkImageCreateInfo vk_image_create_info = initialize_image_create_info_from_image_info(self, info);
     VkDeviceImageMemoryRequirements image_requirement_info{
         .sType = VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS,
         .pNext = {},
         .pCreateInfo = &vk_image_create_info,
-        .planeAspect = static_cast<VkImageAspectFlagBits>(infer_aspect_from_format(info->format)),
+        .planeAspect = static_cast<VkImageAspectFlagBits>(infer_aspect_from_format(info.format)),
     };
     VkMemoryRequirements2 mem_requirements{
         .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
@@ -836,13 +717,14 @@ auto daxa_dvc_image_memory_requirements(daxa_Device self, daxa_ImageInfo const *
         .memoryRequirements = {},
     };
     vkGetDeviceImageMemoryRequirements(self->vk_device, &image_requirement_info, &mem_requirements);
-    return mem_requirements.memoryRequirements;
+    auto const & req = mem_requirements.memoryRequirements;
+    return {req.size, req.alignment, req.memoryTypeBits};
 }
 
 static auto build_sizes(ImplDevice const & device, BuildAccelerationStructuresInfo const & info) -> AccelerationStructureBuildSizesInfo
 {
     if ((device.properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
-        check_result(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, "acceleration structures not enabled");
+        check_result(BackendResult::INVALID_WITHOUT_ENABLING_RAY_TRACING, "acceleration structures not enabled");
     AccelerationStructureBuildBatch const batch{device, info};
     VkAccelerationStructureBuildSizesInfoKHR sizes{.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
     device.vkGetAccelerationStructureBuildSizesKHR(device.vk_device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
@@ -862,117 +744,24 @@ auto Device::blas_build_sizes(BlasBuildInfo const & info) -> AccelerationStructu
     return build_sizes(*object, {.blas_build_infos = {&info, 1}});
 }
 
-auto daxa_dvc_create_buffer(daxa_Device self, daxa_BufferInfo const * info, daxa_BufferId * out_id) -> daxa_Result
+static auto create_image_view_helper(ImplDevice * self, ImageViewInfo const & info, ImageViewId & out_id) -> BackendResult
 {
-    return create_buffer_helper(self, info, out_id, nullptr, 0);
-}
+    BackendResult result = BackendResult::SUCCESS;
 
-auto daxa_dvc_create_image(daxa_Device self, daxa_ImageInfo const * info, daxa_ImageId * out_id) -> daxa_Result
-{
-    return create_image_helper(self, info, out_id, nullptr, 0);
-}
-
-auto daxa_dvc_create_buffer_from_memory_block(daxa_Device self, daxa_MemoryBlockBufferInfo const * info, daxa_BufferId * out_id) -> daxa_Result
-{
-    return create_buffer_helper(self, &info->buffer_info, out_id, *info->memory_block, info->offset);
-}
-
-static auto create_as_from_memory_block(daxa_Device device, auto & slots, VkAccelerationStructureTypeKHR type,
-                                        auto const & info, MemoryBlock & block, usize offset, auto & id) -> daxa_Result
-{
-    daxa_BufferInfo const buffer_info{.size = info.size, .name = info.name};
-    BufferId buffer = {};
-    auto const result = create_buffer_helper(device, &buffer_info, &buffer, block.get(), offset);
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    // The block offset has already been applied. The AS owns the entire bound buffer.
-    u64 const buffer_offset = 0;
-    return create_acceleration_structure_helper(device, slots, type, info, &buffer, &buffer_offset, &id, true);
-}
-
-auto ImplDevice::create_as_from_block(MemoryBlockBlasInfo const & info, BlasId & id) -> daxa_Result
-{
-    return create_as_from_memory_block(this, gpu_sro_table.blas_slots, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                                       std::bit_cast<daxa_BlasInfo>(info.blas_info), info.memory_block, info.offset, id);
-}
-
-auto ImplDevice::create_as_from_block(MemoryBlockTlasInfo const & info, TlasId & id) -> daxa_Result
-{
-    return create_as_from_memory_block(this, gpu_sro_table.tlas_slots, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-                                       std::bit_cast<daxa_TlasInfo>(info.tlas_info), info.memory_block, info.offset, id);
-}
-
-auto daxa_dvc_create_image_from_block(daxa_Device self, daxa_MemoryBlockImageInfo const * info, daxa_ImageId * out_id) -> daxa_Result
-{
-    return create_image_helper(self, &info->image_info, out_id, *info->memory_block, info->offset);
-}
-
-auto daxa_dvc_create_tlas(daxa_Device self, daxa_TlasInfo const * info, daxa_TlasId * out_id) -> daxa_Result
-{
-    return create_acceleration_structure_helper(
-        self,
-        self->gpu_sro_table.tlas_slots,
-        VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-        *info,
-        nullptr,
-        nullptr,
-        out_id);
-}
-
-auto daxa_dvc_create_blas(daxa_Device self, daxa_BlasInfo const * info, daxa_BlasId * out_id) -> daxa_Result
-{
-    return create_acceleration_structure_helper(
-        self,
-        self->gpu_sro_table.blas_slots,
-        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-        *info,
-        nullptr,
-        nullptr,
-        out_id);
-}
-
-auto daxa_dvc_create_tlas_from_buffer(daxa_Device self, daxa_BufferTlasInfo const * info, daxa_TlasId * out_id) -> daxa_Result
-{
-    return create_acceleration_structure_helper(
-        self,
-        self->gpu_sro_table.tlas_slots,
-        VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-        info->tlas_info,
-        &info->buffer,
-        &info->offset,
-        out_id);
-}
-
-auto daxa_dvc_create_blas_from_buffer(daxa_Device self, daxa_BufferBlasInfo const * info, daxa_BlasId * out_id) -> daxa_Result
-{
-    return create_acceleration_structure_helper(
-        self,
-        self->gpu_sro_table.blas_slots,
-        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-        info->blas_info,
-        &info->buffer,
-        &info->offset,
-        out_id);
-}
-
-auto daxa_dvc_create_image_view(daxa_Device self, daxa_ImageViewInfo const * info, daxa_ImageViewId * out_id) -> daxa_Result
-{
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-
-    if (!daxa_dvc_is_image_valid(self, info->image))
+    if (!self->gpu_sro_table.image_slots.is_id_valid(info.image))
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_ID, DAXA_RESULT_INVALID_IMAGE_ID);
+        return BackendResult::INVALID_IMAGE_ID;
     }
 
     auto slot_opt = self->gpu_sro_table.image_slots.try_create_slot();
     if (!slot_opt.has_value())
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_EXCEEDED_MAX_IMAGE_VIEWS, DAXA_RESULT_EXCEEDED_MAX_IMAGE_VIEWS);
+        return BackendResult::EXCEEDED_MAX_IMAGE_VIEWS;
     }
     auto [id, image_slot, hot_data] = slot_opt.value();
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             if (image_slot.view_slot.vk_image_view)
             {
@@ -982,30 +771,30 @@ auto daxa_dvc_create_image_view(daxa_Device self, daxa_ImageViewInfo const * inf
         }
     };
 
-    ImplImageSlot const & parent_image_slot = self->slot(info->image);
+    ImplImageSlot const & parent_image_slot = self->slot(info.image);
 
     /// --- Begin Validation ---
 
-    if (info->slice.layer_count > 1)
+    if (info.slice.layer_count > 1)
     {
-        bool const array_type = info->type ==
-                                    VK_IMAGE_VIEW_TYPE_1D_ARRAY ||
-                                info->type == VK_IMAGE_VIEW_TYPE_2D_ARRAY ||
-                                info->type == VK_IMAGE_VIEW_TYPE_CUBE ||
-                                info->type == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+        bool const array_type = static_cast<VkImageViewType>(info.type) == VK_IMAGE_VIEW_TYPE_1D_ARRAY ||
+                                static_cast<VkImageViewType>(info.type) == VK_IMAGE_VIEW_TYPE_2D_ARRAY ||
+                                static_cast<VkImageViewType>(info.type) == VK_IMAGE_VIEW_TYPE_CUBE ||
+                                static_cast<VkImageViewType>(info.type) == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
         if (!array_type)
         {
-            result = DAXA_RESULT_INVALID_IMAGE_VIEW_INFO;
+            result = BackendResult::INVALID_IMAGE_VIEW_INFO;
         }
     }
-    _DAXA_RETURN_IF_ERROR(result, result);
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     /// --- End Validation ---
 
     image_slot = {};
     auto & ret = image_slot.view_slot;
-    ret.info = *info;
-    daxa_ImageMipArraySlice slice = self->validate_image_slice(ret.info.slice, ret.info.image);
+    ret.info = info;
+    ImageMipArraySlice slice = self->validate_image_slice(ret.info.slice, ret.info.image);
     ret.info.slice = slice;
     VkImageViewCreateInfo const vk_image_view_create_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -1013,7 +802,7 @@ auto daxa_dvc_create_image_view(daxa_Device self, daxa_ImageViewInfo const * inf
         .flags = {},
         .image = parent_image_slot.vk_image,
         .viewType = static_cast<VkImageViewType>(ret.info.type),
-        .format = *r_cast<VkFormat const *>(&ret.info.format),
+        .format = static_cast<VkFormat>(ret.info.format),
         .components = VkComponentMapping{
             .r = VK_COMPONENT_SWIZZLE_IDENTITY,
             .g = VK_COMPONENT_SWIZZLE_IDENTITY,
@@ -1022,48 +811,40 @@ auto daxa_dvc_create_image_view(daxa_Device self, daxa_ImageViewInfo const * inf
         },
         .subresourceRange = make_subresource_range(slice, parent_image_slot.aspect_flags),
     };
-    result = static_cast<daxa_Result>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &ret.vk_image_view));
-    _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_IMAGE_VIEW);
-    if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && info->name.size != 0)
-    {
-        VkDebugUtilsObjectNameInfoEXT const name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_IMAGE_VIEW,
-            .objectHandle = std::bit_cast<uint64_t>(ret.vk_image_view),
-            .pObjectName = info->name.data,
-        };
-        self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &name_info);
-    }
+    result = static_cast<BackendResult>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &ret.vk_image_view));
+    if (result != BackendResult::SUCCESS)
+        return BackendResult::FAILED_TO_CREATE_IMAGE_VIEW;
+    self->name_object(VK_OBJECT_TYPE_IMAGE_VIEW, std::bit_cast<u64>(ret.vk_image_view), ret.info.name);
 
     {
-        result = self->gpu_sro_table.write_image(id.index, vk_image_view_create_info, std::bit_cast<ImageUsageFlags>(parent_image_slot.info.usage));
-        _DAXA_RETURN_IF_ERROR(result, result);
-        *out_id = std::bit_cast<daxa_ImageViewId>(id);
+        result = self->gpu_sro_table.write_image(id.index, vk_image_view_create_info, parent_image_slot.info.usage);
+        if (result != BackendResult::SUCCESS)
+            return result;
+        out_id = {id.index, id.version};
     }
     return result;
 }
 
-auto daxa_dvc_create_sampler(daxa_Device self, daxa_SamplerInfo const * info, daxa_SamplerId * out_id) -> daxa_Result
+static auto create_sampler_helper(ImplDevice * self, SamplerInfo const & info, SamplerId & out_id) -> BackendResult
 {
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
     /// --- Begin Validation ---
 
-    if (!(info->mipmap_filter != VkFilter::VK_FILTER_CUBIC_IMG))
+    if (static_cast<VkFilter>(info.mipmap_filter) == VK_FILTER_CUBIC_IMG)
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_SAMPLER_INFO, DAXA_RESULT_INVALID_SAMPLER_INFO);
+        return BackendResult::INVALID_SAMPLER_INFO;
     }
 
     /// --- End Validation ---
     auto slot_opt = self->gpu_sro_table.sampler_slots.try_create_slot();
     if (!slot_opt.has_value())
     {
-        return DAXA_RESULT_EXCEEDED_MAX_SAMPLERS;
+        return BackendResult::EXCEEDED_MAX_SAMPLERS;
     }
     auto [id, ret, hot_data] = slot_opt.value();
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             if (ret.vk_sampler)
             {
@@ -1073,7 +854,7 @@ auto daxa_dvc_create_sampler(daxa_Device self, daxa_SamplerInfo const * info, da
         }
     };
 
-    ret.info = *info;
+    ret.info = info;
 
     VkSamplerReductionModeCreateInfo vk_sampler_reduction_mode_create_info{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO,
@@ -1083,7 +864,7 @@ auto daxa_dvc_create_sampler(daxa_Device self, daxa_SamplerInfo const * info, da
 
     VkSamplerCreateInfo const vk_sampler_create_info{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
-        .pNext = r_cast<void *>(&vk_sampler_reduction_mode_create_info),
+        .pNext = &vk_sampler_reduction_mode_create_info,
         .flags = {},
         .magFilter = static_cast<VkFilter>(ret.info.magnification_filter),
         .minFilter = static_cast<VkFilter>(ret.info.minification_filter),
@@ -1102,188 +883,275 @@ auto daxa_dvc_create_sampler(daxa_Device self, daxa_SamplerInfo const * info, da
         .unnormalizedCoordinates = static_cast<VkBool32>(ret.info.enable_unnormalized_coordinates),
     };
 
-    result = static_cast<daxa_Result>(vkCreateSampler(self->vk_device, &vk_sampler_create_info, nullptr, &ret.vk_sampler));
-    _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_SAMPLER)
+    result = static_cast<BackendResult>(vkCreateSampler(self->vk_device, &vk_sampler_create_info, nullptr, &ret.vk_sampler));
+    if (result != BackendResult::SUCCESS)
+        return BackendResult::FAILED_TO_CREATE_SAMPLER;
 
-    if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && info->name.size != 0)
-    {
-        VkDebugUtilsObjectNameInfoEXT const sampler_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_SAMPLER,
-            .objectHandle = std::bit_cast<uint64_t>(ret.vk_sampler),
-            .pObjectName = info->name.data,
-        };
-        self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &sampler_name_info);
-    }
+    self->name_object(VK_OBJECT_TYPE_SAMPLER, std::bit_cast<u64>(ret.vk_sampler), ret.info.name);
 
     {
         result = self->gpu_sro_table.write_sampler(id.index, vk_sampler_create_info);
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
-    *out_id = std::bit_cast<daxa_SamplerId>(id);
+    out_id = {id.index, id.version};
     return result;
 }
 
-template <typename T>
-auto template_hot_or_slot(auto & self, auto id)
+auto Device::create_buffer(BufferInfo const & info) -> BufferId
 {
-    if constexpr (T::HAS_HOT_DATA)
-    {
-        return self->hot_slot(id);
-    }
-    else
-    {
-        return self->slot(id);
-    }
+    BufferId id;
+    check_result(object->create_buffer(info, id), "failed to create buffer");
+    return id;
 }
 
-#define _DAXA_DECL_COMMON_GP_RES_FUNCTIONS(name, Name, NAME, SLOT_NAME, vk_name, VK_NAME)                                \
-    auto daxa_dvc_inc_refcnt_##name(daxa_Device self, daxa_##Name##Id id) -> daxa_Result                                 \
-    {                                                                                                                    \
-        auto success = self->gpu_sro_table.SLOT_NAME.try_inc_refcnt(std::bit_cast<GPUResourceId>(id));                   \
-        if (success)                                                                                                     \
-        {                                                                                                                \
-            return DAXA_RESULT_SUCCESS;                                                                                  \
-        }                                                                                                                \
-        daxa_Result result = DAXA_RESULT_INVALID_##NAME##_ID;                                                            \
-        _DAXA_RETURN_IF_ERROR(result, result);                                                                           \
-        return result;                                                                                                   \
-    }                                                                                                                    \
-    auto daxa_dvc_destroy_##name(daxa_Device self, daxa_##Name##Id id) -> daxa_Result                                    \
-    {                                                                                                                    \
-        auto ret = self->gpu_sro_table.SLOT_NAME.try_dec_refcnt(std::bit_cast<GPUResourceId>(id));                       \
-        if (ret != TryDecRefcntResult::ERROR_INVALID_ID)                                                                 \
-        {                                                                                                                \
-            if (ret == TryDecRefcntResult::SUCCESS_REFCOUNT_ZERO)                                                        \
-            {                                                                                                            \
-                self->zombify_##name(std::bit_cast<Name##Id>(id));                                                       \
-            }                                                                                                            \
-            return DAXA_RESULT_SUCCESS;                                                                                  \
-        }                                                                                                                \
-        daxa_Result result = DAXA_RESULT_INVALID_##NAME##_ID;                                                            \
-        _DAXA_RETURN_IF_ERROR(result, result);                                                                           \
-        return result;                                                                                                   \
-    }                                                                                                                    \
-    auto daxa_dvc_info_##name(daxa_Device self, daxa_##Name##Id id, daxa_##Name##Info * out_info) -> daxa_Result         \
-    {                                                                                                                    \
-        /*NOTE: THIS CAN RACE. BUT IT IS OK AS ITS A POD AND WE CHECK IF ITS VALID AFTER THE COPY!*/                     \
-        auto info_copy = self->slot(id).info;                                                                            \
-        if (daxa_dvc_is_##name##_valid(self, id))                                                                        \
-        {                                                                                                                \
-            *out_info = info_copy;                                                                                       \
-            return DAXA_RESULT_SUCCESS;                                                                                  \
-        }                                                                                                                \
-        return DAXA_RESULT_INVALID_##NAME##_ID;                                                                          \
-    }                                                                                                                    \
-    auto daxa_dvc_get_vk_##name(daxa_Device self, daxa_##Name##Id id, VK_NAME * out_vk_handle) -> daxa_Result            \
-    {                                                                                                                    \
-        if (daxa_dvc_is_##name##_valid(self, id))                                                                        \
-        {                                                                                                                \
-            *out_vk_handle = template_hot_or_slot<std::remove_cvref_t<decltype(self->slot(id))>>(self, id).vk_##vk_name; \
-            return DAXA_RESULT_SUCCESS;                                                                                  \
-        }                                                                                                                \
-        daxa_Result result = DAXA_RESULT_INVALID_##NAME##_ID;                                                            \
-        _DAXA_RETURN_IF_ERROR(result, result);                                                                           \
-        return result;                                                                                                   \
-    }                                                                                                                    \
-    auto daxa_dvc_is_##name##_valid(daxa_Device self, daxa_##Name##Id id) -> daxa_Bool8                                  \
-    {                                                                                                                    \
-        return std::bit_cast<daxa_Bool8>(self->gpu_sro_table.SLOT_NAME.is_id_valid(                                      \
-            std::bit_cast<hatsune::GPUResourceId>(id)));                                                                    \
-    }
-
-_DAXA_DECL_COMMON_GP_RES_FUNCTIONS(buffer, Buffer, BUFFER, buffer_slots, buffer, VkBuffer)
-_DAXA_DECL_COMMON_GP_RES_FUNCTIONS(image, Image, IMAGE, image_slots, image, VkImage)
-_DAXA_DECL_COMMON_GP_RES_FUNCTIONS(image_view, ImageView, IMAGE_VIEW, image_slots, image_view, VkImageView)
-_DAXA_DECL_COMMON_GP_RES_FUNCTIONS(sampler, Sampler, SAMPLER, sampler_slots, sampler, VkSampler)
-_DAXA_DECL_COMMON_GP_RES_FUNCTIONS(tlas, Tlas, TLAS, tlas_slots, acceleration_structure, VkAccelerationStructureKHR)
-_DAXA_DECL_COMMON_GP_RES_FUNCTIONS(blas, Blas, BLAS, blas_slots, acceleration_structure, VkAccelerationStructureKHR)
-
-auto daxa_dvc_buffer_device_address(daxa_Device self, daxa_BufferId buffer, daxa_DeviceAddress * out_addr) -> daxa_Result
+auto Device::create_buffer_from_memory_block(MemoryBlockBufferInfo const & info) -> BufferId
 {
-    auto const * hot_data = self->gpu_sro_table.buffer_slots.safe_get_hot(std::bit_cast<BufferId>(buffer));
-    if (!hot_data)
-    {
-        return DAXA_RESULT_INVALID_BUFFER_ID;
-    }
-    *out_addr = static_cast<daxa_DeviceAddress>(hot_data->device_address);
-    return DAXA_RESULT_SUCCESS;
+    auto * block = checked_handle(object, info.memory_block);
+    BufferId id;
+    check_result(object->create_buffer(info.buffer_info, id, block, info.offset), "failed to create buffer from memory block");
+    return id;
 }
 
-auto daxa_dvc_buffer_host_address(daxa_Device self, daxa_BufferId buffer, void ** out_addr) -> daxa_Result
+auto Device::create_image(ImageInfo const & info) -> ImageId
 {
-    auto const * hot_data = self->gpu_sro_table.buffer_slots.safe_get_hot(std::bit_cast<BufferId>(buffer));
-    if (!hot_data)
-    {
-        return DAXA_RESULT_INVALID_BUFFER_ID;
-    }
-    if (hot_data->host_address == 0)
-    {
-        return DAXA_RESULT_BUFFER_NOT_HOST_VISIBLE;
-    }
-    *out_addr = hot_data->host_address;
-    return DAXA_RESULT_SUCCESS;
+    ImageId id;
+    check_result(create_image_helper(object, info, id, nullptr, 0), "failed to create image");
+    return id;
 }
 
-auto daxa_dvc_tlas_device_address(daxa_Device self, daxa_TlasId tlas, daxa_DeviceAddress * out_addr) -> daxa_Result
+auto Device::create_image_from_memory_block(MemoryBlockImageInfo const & info) -> ImageId
 {
-    auto const * hot_data = self->gpu_sro_table.tlas_slots.safe_get_hot(std::bit_cast<TlasId>(tlas));
-    if (!hot_data)
-    {
-        return DAXA_RESULT_INVALID_TLAS_ID;
-    }
-    *out_addr = static_cast<daxa_DeviceAddress>(hot_data->device_address);
-    return DAXA_RESULT_SUCCESS;
+    auto * block = checked_handle(object, info.memory_block);
+    ImageId id;
+    check_result(create_image_helper(object, info.image_info, id, block, info.offset), "failed to create image from memory block");
+    return id;
 }
 
-auto daxa_dvc_blas_device_address(daxa_Device self, daxa_BlasId blas, daxa_DeviceAddress * out_addr) -> daxa_Result
+auto Device::create_image_view(ImageViewInfo const & info) -> ImageViewId
 {
-    auto const * hot_data = self->gpu_sro_table.blas_slots.safe_get_hot(std::bit_cast<BlasId>(blas));
-    if (!hot_data)
-    {
-        return DAXA_RESULT_INVALID_BLAS_ID;
-    }
-    *out_addr = static_cast<daxa_DeviceAddress>(hot_data->device_address);
-    return DAXA_RESULT_SUCCESS;
+    ImageViewId id;
+    check_result(create_image_view_helper(object, info, id), "failed to create image_view");
+    return id;
 }
 
-auto daxa_dvc_buffer_device_address_to_buffer(daxa_Device self, daxa_DeviceAddress address, daxa_BufferOffsetPair * out_buffer_offset_pair) -> daxa_Result
+auto Device::create_sampler(SamplerInfo const & info) -> SamplerId
 {
-    if (out_buffer_offset_pair == nullptr)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_MEMORY_MAP_FAILED, DAXA_RESULT_ERROR_MEMORY_MAP_FAILED);
-    }
-
-    std::shared_lock lifetime_lock{self->gpu_sro_table.lifetime_lock};
-
-    for (u32 bi = 0; bi < self->gpu_sro_table.buffer_slots.next_index; ++bi)
-    {
-        u64 version_refcnt = self->gpu_sro_table.buffer_slots.version_refcnt_of_slot(bi);
-        if (GpuResourcePool<>::get_refcnt(version_refcnt) > 0)
-        {
-            hatsune::BufferId id = {bi, GpuResourcePool<>::get_version(version_refcnt)};
-            ImplBufferSlot const & buffer_slot = self->slot(id);
-            ImplBufferSlot::HotData const & buffer_hot_data = self->hot_slot(id);
-
-            bool const address_falls_into_buffer_memory =
-                std::bit_cast<daxa_u64>(address) >= std::bit_cast<daxa_u64>(buffer_hot_data.device_address) &&
-                std::bit_cast<daxa_u64>(address) < std::bit_cast<daxa_u64>(buffer_hot_data.device_address) + buffer_slot.info.size;
-
-            if (address_falls_into_buffer_memory)
-            {
-                out_buffer_offset_pair->buffer = std::bit_cast<daxa_BufferId>(id);
-                out_buffer_offset_pair->offset = std::bit_cast<daxa_u64>(address) - std::bit_cast<daxa_u64>(buffer_hot_data.device_address);
-                return DAXA_RESULT_SUCCESS;
-            }
-        }
-    }
-
-    return DAXA_RESULT_ERROR_ADDRESS_BELONGS_TO_NO_BUFFER;
+    SamplerId id;
+    check_result(create_sampler_helper(object, info, id), "failed to create sampler");
+    return id;
 }
 
-auto daxa_dvc_wait_idle(daxa_Device self) -> daxa_Result
+auto Device::create_blas(BlasInfo const & info) -> BlasId
 {
+    BlasId id;
+    check_result(create_acceleration_structure(object, object->gpu_sro_table.blas_slots,
+        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, info, id), "failed to create BLAS");
+    return id;
+}
+
+auto Device::create_blas_from_buffer(BufferBlasInfo const & info) -> BlasId
+{
+    BlasId id;
+    check_result(create_acceleration_structure(object, object->gpu_sro_table.blas_slots,
+        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, info.blas_info, id, BufferOffsetPair{info.buffer, info.offset}), "failed to create BLAS");
+    return id;
+}
+
+auto Device::create_blas_from_memory_block(MemoryBlockBlasInfo const & info) -> BlasId
+{
+    BlasId id;
+    check_result(create_acceleration_structure(object, object->gpu_sro_table.blas_slots,
+        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, info.blas_info, id, {}, checked_handle(object, info.memory_block), info.offset), "failed to create BLAS");
+    return id;
+}
+
+auto Device::create_tlas(TlasInfo const & info) -> TlasId
+{
+    TlasId id;
+    check_result(create_acceleration_structure(object, object->gpu_sro_table.tlas_slots,
+        VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, info, id), "failed to create TLAS");
+    return id;
+}
+
+auto Device::create_tlas_from_buffer(BufferTlasInfo const & info) -> TlasId
+{
+    TlasId id;
+    check_result(create_acceleration_structure(object, object->gpu_sro_table.tlas_slots,
+        VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, info.tlas_info, id, BufferOffsetPair{info.buffer, info.offset}), "failed to create TLAS");
+    return id;
+}
+
+auto Device::create_tlas_from_memory_block(MemoryBlockTlasInfo const & info) -> TlasId
+{
+    TlasId id;
+    check_result(create_acceleration_structure(object, object->gpu_sro_table.tlas_slots,
+        VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, info.tlas_info, id, {}, checked_handle(object, info.memory_block), info.offset), "failed to create TLAS");
+    return id;
+}
+
+template <typename Id, typename Pool>
+static auto release_resource(ImplDevice & device, Pool & pool, Id id, void (ImplDevice::*retire)(Id), BackendResult invalid) -> BackendResult
+{
+    auto const result = pool.try_dec_refcnt(id);
+    if (result == TryDecRefcntResult::ERROR_INVALID_ID)
+        return invalid;
+    if (result == TryDecRefcntResult::SUCCESS_REFCOUNT_ZERO)
+        (device.*retire)(id);
+    return BackendResult::SUCCESS;
+}
+
+auto ImplDevice::release(BufferId id) -> BackendResult
+{
+    return release_resource(*this, gpu_sro_table.buffer_slots, id, &ImplDevice::zombify_buffer, BackendResult::INVALID_BUFFER_ID);
+}
+
+auto ImplDevice::release(ImageId id) -> BackendResult
+{
+    return release_resource(*this, gpu_sro_table.image_slots, id, &ImplDevice::zombify_image, BackendResult::INVALID_IMAGE_ID);
+}
+
+auto ImplDevice::release(ImageViewId id) -> BackendResult
+{
+    return release_resource(*this, gpu_sro_table.image_slots, id, &ImplDevice::zombify_image_view, BackendResult::INVALID_IMAGE_VIEW_ID);
+}
+
+auto ImplDevice::release(SamplerId id) -> BackendResult
+{
+    return release_resource(*this, gpu_sro_table.sampler_slots, id, &ImplDevice::zombify_sampler, BackendResult::INVALID_SAMPLER_ID);
+}
+
+auto ImplDevice::release(BlasId id) -> BackendResult
+{
+    return release_resource(*this, gpu_sro_table.blas_slots, id, &ImplDevice::zombify_blas, BackendResult::INVALID_BLAS_ID);
+}
+
+auto ImplDevice::release(TlasId id) -> BackendResult
+{
+    return release_resource(*this, gpu_sro_table.tlas_slots, id, &ImplDevice::zombify_tlas, BackendResult::INVALID_TLAS_ID);
+}
+
+auto Device::inc_refcnt_buffer(BufferId id) -> bool { return object->gpu_sro_table.buffer_slots.try_inc_refcnt(id); }
+void Device::destroy_buffer(BufferId id) { check_result(object->release(id), "invalid buffer id"); }
+auto Device::is_buffer_id_valid(BufferId id) const -> bool { return object->gpu_sro_table.buffer_slots.is_id_valid(id); }
+
+auto Device::buffer_info(BufferId id) const -> std::optional<BufferInfo>
+{
+    std::shared_lock lock{object->gpu_sro_table.lifetime_lock};
+    if (!is_buffer_id_valid(id))
+        return {};
+    return object->slot(id).info;
+}
+
+auto Device::buffer_device_address(BufferId id) const -> std::optional<DeviceAddress>
+{
+    if (auto const * data = object->gpu_sro_table.buffer_slots.safe_get_hot(id))
+        return data->device_address;
+    return {};
+}
+
+auto Device::inc_refcnt_image(ImageId id) -> bool { return object->gpu_sro_table.image_slots.try_inc_refcnt(id); }
+void Device::destroy_image(ImageId id) { check_result(object->release(id), "invalid image id"); }
+auto Device::is_image_id_valid(ImageId id) const -> bool { return object->gpu_sro_table.image_slots.is_id_valid(id); }
+
+auto Device::image_info(ImageId id) const -> std::optional<ImageInfo>
+{
+    std::shared_lock lock{object->gpu_sro_table.lifetime_lock};
+    if (!is_image_id_valid(id))
+        return {};
+    return object->slot(id).info;
+}
+
+auto Device::inc_refcnt_image_view(ImageViewId id) -> bool { return object->gpu_sro_table.image_slots.try_inc_refcnt(id); }
+void Device::destroy_image_view(ImageViewId id) { check_result(object->release(id), "invalid image_view id"); }
+auto Device::is_image_view_id_valid(ImageViewId id) const -> bool { return object->gpu_sro_table.image_slots.is_id_valid(id); }
+
+auto Device::image_view_info(ImageViewId id) const -> std::optional<ImageViewInfo>
+{
+    std::shared_lock lock{object->gpu_sro_table.lifetime_lock};
+    if (!is_image_view_id_valid(id))
+        return {};
+    return object->slot(id).info;
+}
+
+auto Device::inc_refcnt_sampler(SamplerId id) -> bool { return object->gpu_sro_table.sampler_slots.try_inc_refcnt(id); }
+void Device::destroy_sampler(SamplerId id) { check_result(object->release(id), "invalid sampler id"); }
+auto Device::is_sampler_id_valid(SamplerId id) const -> bool { return object->gpu_sro_table.sampler_slots.is_id_valid(id); }
+
+auto Device::sampler_info(SamplerId id) const -> std::optional<SamplerInfo>
+{
+    std::shared_lock lock{object->gpu_sro_table.lifetime_lock};
+    if (!is_sampler_id_valid(id))
+        return {};
+    return object->slot(id).info;
+}
+
+auto Device::inc_refcnt_blas(BlasId id) -> bool { return object->gpu_sro_table.blas_slots.try_inc_refcnt(id); }
+void Device::destroy_blas(BlasId id) { check_result(object->release(id), "invalid blas id"); }
+auto Device::is_blas_id_valid(BlasId id) const -> bool { return object->gpu_sro_table.blas_slots.is_id_valid(id); }
+
+auto Device::blas_info(BlasId id) const -> std::optional<BlasInfo>
+{
+    std::shared_lock lock{object->gpu_sro_table.lifetime_lock};
+    if (!is_blas_id_valid(id))
+        return {};
+    return object->slot(id).info;
+}
+
+auto Device::blas_device_address(BlasId id) const -> std::optional<DeviceAddress>
+{
+    if (auto const * data = object->gpu_sro_table.blas_slots.safe_get_hot(id))
+        return data->device_address;
+    return {};
+}
+
+auto Device::inc_refcnt_tlas(TlasId id) -> bool { return object->gpu_sro_table.tlas_slots.try_inc_refcnt(id); }
+void Device::destroy_tlas(TlasId id) { check_result(object->release(id), "invalid tlas id"); }
+auto Device::is_tlas_id_valid(TlasId id) const -> bool { return object->gpu_sro_table.tlas_slots.is_id_valid(id); }
+
+auto Device::tlas_info(TlasId id) const -> std::optional<TlasInfo>
+{
+    std::shared_lock lock{object->gpu_sro_table.lifetime_lock};
+    if (!is_tlas_id_valid(id))
+        return {};
+    return object->slot(id).info;
+}
+
+auto Device::tlas_device_address(TlasId id) const -> std::optional<DeviceAddress>
+{
+    if (auto const * data = object->gpu_sro_table.tlas_slots.safe_get_hot(id))
+        return data->device_address;
+    return {};
+}
+
+auto Device::buffer_host_address(BufferId id) const -> std::optional<std::byte *>
+{
+    auto const * data = object->gpu_sro_table.buffer_slots.safe_get_hot(id);
+    if (!data || !data->host_address)
+        return {};
+    return static_cast<std::byte *>(data->host_address);
+}
+
+auto Device::buffer_device_address_to_buffer(DeviceAddress address) -> std::optional<BufferOffsetPair>
+{
+    std::shared_lock lock{object->gpu_sro_table.lifetime_lock};
+    auto const & slots = object->gpu_sro_table.buffer_slots;
+    for (u32 i = 0; i < slots.next_index; ++i)
+    {
+        auto const state = slots.version_refcnt_of_slot(i);
+        if (!GpuResourcePool<>::get_refcnt(state))
+            continue;
+        BufferId const id{i, GpuResourcePool<>::get_version(state)};
+        auto const base = object->hot_slot(id).device_address;
+        if (address >= base && address - base < object->slot(id).info.size)
+            return BufferOffsetPair{id, address - base};
+    }
+    return {};
+}
+
+auto ImplDevice::wait_idle() -> BackendResult
+{
+    auto * self = this;
     for (u32 queue_i = 0; queue_i < static_cast<u32>(self->queues.size()); ++queue_i)
     {
         if (self->queues[queue_i].vk_queue != VK_NULL_HANDLE)
@@ -1292,7 +1160,7 @@ auto daxa_dvc_wait_idle(daxa_Device self) -> daxa_Result
         }
     }
 
-    auto result = std::bit_cast<daxa_Result>(vkDeviceWaitIdle(self->vk_device));
+    auto result = static_cast<BackendResult>(vkDeviceWaitIdle(self->vk_device));
 
     for (u32 reverse_i = static_cast<u32>(self->queues.size()); reverse_i > 0; --reverse_i)
     {
@@ -1303,37 +1171,43 @@ auto daxa_dvc_wait_idle(daxa_Device self) -> daxa_Result
         }
     }
 
-    _DAXA_RETURN_IF_ERROR(result, result)
+    if (result != BackendResult::SUCCESS)
+        return result;
     return result;
 }
 
-auto daxa_dvc_get_calibrated_timestamps(daxa_Device self, u64 * out_device_timestamp, u64 * out_host_timestamp, u64 * out_max_deviation) -> daxa_Result
+void Device::wait_idle() { check_result(object->wait_idle(), "failed to wait for device idle"); }
+void Device::collect_garbage() { check_result(object->collect_garbage(), "failed to collect garbage"); }
+auto Device::info() const -> DeviceInfo const & { return object->info; }
+auto Device::properties() const -> DeviceProperties const & { return object->properties; }
+
+auto Device::get_calibrated_timestamps() const -> CalibratedTimestamps
 {
-    if (self->vkGetCalibratedTimestampsKHR == nullptr)
-    {
-        return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
-    }
+    auto * self = object;
+    if (!self->vkGetCalibratedTimestampsKHR)
+        check_result(BackendResult::ERROR_FEATURE_NOT_PRESENT, "calibrated timestamps not supported");
     std::array<VkCalibratedTimestampInfoKHR, 2> const infos = {
         VkCalibratedTimestampInfoKHR{.sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, .pNext = nullptr, .timeDomain = VK_TIME_DOMAIN_DEVICE_KHR},
         VkCalibratedTimestampInfoKHR{.sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, .pNext = nullptr, .timeDomain = self->calibrated_host_time_domain},
     };
     std::array<u64, 2> timestamps = {};
-    auto result = static_cast<daxa_Result>(self->vkGetCalibratedTimestampsKHR(self->vk_device, 2, infos.data(), timestamps.data(), out_max_deviation));
-    _DAXA_RETURN_IF_ERROR(result, result)
-    *out_device_timestamp = timestamps[0];
-    *out_host_timestamp = timestamps[1];
-    return DAXA_RESULT_SUCCESS;
+    u64 deviation{};
+    check_result(static_cast<BackendResult>(self->vkGetCalibratedTimestampsKHR(self->vk_device, 2, infos.data(), timestamps.data(), &deviation)),
+                 "failed to get calibrated timestamps");
+    return {.device_timestamp = timestamps[0], .host_timestamp = timestamps[1], .max_deviation = deviation};
 }
 
-auto daxa_dvc_collect_garbage(daxa_Device self) -> daxa_Result
+auto ImplDevice::collect_garbage() -> BackendResult
 {
+    auto * self = this;
     std::unique_lock lifetime_lock{self->gpu_sro_table.lifetime_lock};
     std::unique_lock lock{self->zombies_mtx};
     std::unique_lock command_pools_lock{self->commands.mtx};
 
     u64 min_pending_device_timeline_value_of_all_queues = 0;
     auto result = self->oldest_pending_submit_index(min_pending_device_timeline_value_of_all_queues);
-    _DAXA_RETURN_IF_ERROR(result, result);
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     auto check_and_cleanup_gpu_resources = [&](auto & zombies, auto const & cleanup_fn)
     {
@@ -1429,18 +1303,18 @@ auto daxa_dvc_collect_garbage(daxa_Device self) -> daxa_Result
             // In the future it would still be nice to return this if we refactor the callback hell here.
             [[maybe_unused]] auto result = self->commands.retire_arena(self->vk_device, cmd_arena, &command_pools_lock);
         });
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
 // --- End API Functions ---
 
 // --- Begin Internal Functions ---
 
-auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, ImplPhysicalDevice const & physical_device, DeviceProperties const & properties, daxa_Device out_device) -> daxa_Result
+auto ImplDevice::initialize(ImplInstance * instance, DeviceInfo const & info, ImplPhysicalDevice const & physical_device, DeviceProperties const & properties, ImplDevice * out_device) -> BackendResult
 {
     HATSUNE_PROFILE_SCOPE(__FUNCTION__);
     using namespace hatsune;
-    daxa_Result result = {};
+    BackendResult result = {};
 
     // Set properties and feature variables:
     auto self = out_device;
@@ -1451,7 +1325,8 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
 
     DescriptorHeapLayout heap_layout = {};
     result = heap_layout.plan(instance, self->info);
-    _DAXA_RETURN_IF_ERROR(result, result)
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     // Queue Selection and Verification
     u32 vk_queue_request_count = {};
@@ -1478,37 +1353,38 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
             bool const supports_graphics = queue_props[i].queueFlags & VK_QUEUE_GRAPHICS_BIT;
             bool const supports_compute = queue_props[i].queueFlags & VK_QUEUE_COMPUTE_BIT;
             bool const supports_transfer = queue_props[i].queueFlags & VK_QUEUE_TRANSFER_BIT;
-            if (self->queue_families[DAXA_QUEUE_TYPE_MAIN].vk_index == ~0u && supports_graphics && supports_compute && supports_transfer)
+            if (self->queue_families[static_cast<u32>(QueueType::MAIN)].vk_index == ~0u && supports_graphics && supports_compute && supports_transfer)
             {
-                self->queue_families[DAXA_QUEUE_TYPE_MAIN].vk_index = i;
-                self->queue_families[DAXA_QUEUE_TYPE_MAIN].queue_count = 1;
-                self->queue_families[DAXA_QUEUE_TYPE_MAIN].vk_queue_type_index = i;
+                self->queue_families[static_cast<u32>(QueueType::MAIN)].vk_index = i;
+                self->queue_families[static_cast<u32>(QueueType::MAIN)].queue_count = 1;
+                self->queue_families[static_cast<u32>(QueueType::MAIN)].vk_queue_type_index = i;
                 self->valid_vk_queue_families[self->valid_vk_queue_type_count++] = i;
                 vk_queue_requests[vk_queue_request_count++] = QueueRequest{i, 1};
             }
-            if (self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].vk_index == ~0u && !supports_graphics && supports_compute && supports_transfer)
+            if (self->queue_families[static_cast<u32>(QueueType::COMPUTE)].vk_index == ~0u && !supports_graphics && supports_compute && supports_transfer)
             {
-                self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].vk_index = i;
-                self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].queue_count = std::min(queue_props[i].queueCount, MAX_COMPUTE_QUEUE_COUNT);
-                self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].vk_queue_type_index = i;
+                self->queue_families[static_cast<u32>(QueueType::COMPUTE)].vk_index = i;
+                self->queue_families[static_cast<u32>(QueueType::COMPUTE)].queue_count = std::min(queue_props[i].queueCount, MAX_COMPUTE_QUEUE_COUNT);
+                self->queue_families[static_cast<u32>(QueueType::COMPUTE)].vk_queue_type_index = i;
                 self->valid_vk_queue_families[self->valid_vk_queue_type_count++] = i;
-                vk_queue_requests[vk_queue_request_count++] = QueueRequest{i, self->queue_families[DAXA_QUEUE_TYPE_COMPUTE].queue_count};
+                vk_queue_requests[vk_queue_request_count++] = QueueRequest{i, self->queue_families[static_cast<u32>(QueueType::COMPUTE)].queue_count};
             }
-            if (self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].vk_index == ~0u && !supports_graphics && !supports_compute && supports_transfer)
+            if (self->queue_families[static_cast<u32>(QueueType::TRANSFER)].vk_index == ~0u && !supports_graphics && !supports_compute && supports_transfer)
             {
-                self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].vk_index = i;
-                self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].queue_count = std::min(queue_props[i].queueCount, MAX_TRANSFER_QUEUE_COUNT);
-                self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].vk_queue_type_index = i;
+                self->queue_families[static_cast<u32>(QueueType::TRANSFER)].vk_index = i;
+                self->queue_families[static_cast<u32>(QueueType::TRANSFER)].queue_count = std::min(queue_props[i].queueCount, MAX_TRANSFER_QUEUE_COUNT);
+                self->queue_families[static_cast<u32>(QueueType::TRANSFER)].vk_queue_type_index = i;
                 self->valid_vk_queue_families[self->valid_vk_queue_type_count++] = i;
-                vk_queue_requests[vk_queue_request_count++] = QueueRequest{i, self->queue_families[DAXA_QUEUE_TYPE_TRANSFER].queue_count};
+                vk_queue_requests[vk_queue_request_count++] = QueueRequest{i, self->queue_families[static_cast<u32>(QueueType::TRANSFER)].queue_count};
             }
         }
 
-        if (self->queue_families[DAXA_QUEUE_TYPE_MAIN].vk_index == ~0u)
+        if (self->queue_families[static_cast<u32>(QueueType::MAIN)].vk_index == ~0u)
         {
-            result = DAXA_RESULT_ERROR_NO_GRAPHICS_QUEUE_FOUND;
+            result = BackendResult::ERROR_NO_GRAPHICS_QUEUE_FOUND;
         }
-        _DAXA_RETURN_IF_ERROR(result, result)
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         for (u32 type = 0; type < vk_queue_request_count; ++type)
         {
@@ -1529,7 +1405,7 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
 
     VkDeviceCreateInfo const device_ci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-        .pNext = r_cast<void const *>(&enabled_features.physical_device_features_2),
+        .pNext = &enabled_features.physical_device_features_2,
         .flags = {},
         .queueCreateInfoCount = static_cast<u32>(vk_queue_request_count),
         .pQueueCreateInfos = queues_ci.data(),
@@ -1541,12 +1417,13 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
     };
     {
         HATSUNE_PROFILE_SCOPE("vkCreateDevice");
-        result = static_cast<daxa_Result>(vkCreateDevice(self->vk_physical_device, &device_ci, nullptr, &self->vk_device));
+        result = static_cast<BackendResult>(vkCreateDevice(self->vk_physical_device, &device_ci, nullptr, &self->vk_device));
     }
-    _DAXA_RETURN_IF_ERROR(result, result)
+    if (result != BackendResult::SUCCESS)
+        return result;
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS && self->vk_device)
+        if (result != BackendResult::SUCCESS && self->vk_device)
         {
             vkDestroyDevice(self->vk_device, nullptr);
         }
@@ -1555,7 +1432,7 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
     // Queue initialization:
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             for (auto & queue : self->queues)
             {
@@ -1565,14 +1442,15 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
     };
     for (u32 i = 0; i < self->queues.size(); ++i)
     {
-        if (self->queues[i].queue_index >= self->queue_families[self->queues[i].type].queue_count)
+        if (self->queues[i].queue_index >= self->queue_families[static_cast<u32>(self->queues[i].type)].queue_count)
         {
             continue;
         }
-        auto const vk_queue_type = self->queue_families[self->queues[i].type].vk_index;
+        auto const vk_queue_type = self->queue_families[static_cast<u32>(self->queues[i].type)].vk_index;
         self->queues[i].vk_queue_type_index = vk_queue_type;
         result = self->queues[i].initialize(self->vk_device);
-        _DAXA_RETURN_IF_ERROR(result, result)
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
 
     // Query ext function pointers
@@ -1583,7 +1461,7 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         {
             fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(vkGetDeviceProcAddr(self->vk_device, name));
             if (!fn)
-                result = DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
+                result = BackendResult::ERROR_EXTENSION_NOT_PRESENT;
         };
         load(self->vkCreateShadersEXT, "vkCreateShadersEXT");
         load(self->vkDestroyShaderEXT, "vkDestroyShaderEXT");
@@ -1611,7 +1489,8 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         load(self->vkCmdSetColorWriteMaskEXT, "vkCmdSetColorWriteMaskEXT");
         load(self->vkCmdSetRasterizationSamplesEXT, "vkCmdSetRasterizationSamplesEXT");
         load(self->vkCmdSetSampleMaskEXT, "vkCmdSetSampleMaskEXT");
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
 
         if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
         {
@@ -1700,8 +1579,9 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         .queueFamilyIndex = self->get_queue(QUEUE_MAIN).vk_queue_type_index,
     };
 
-    result = static_cast<daxa_Result>(vkCreateCommandPool(self->vk_device, &vk_command_pool_create_info, nullptr, &init_cmd_pool));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    result = static_cast<BackendResult>(vkCreateCommandPool(self->vk_device, &vk_command_pool_create_info, nullptr, &init_cmd_pool));
+    if (result != BackendResult::SUCCESS)
+        return result;
     defer
     {
         // Should always be destroyed at end of function!
@@ -1719,8 +1599,9 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         .commandBufferCount = 1,
     };
 
-    result = static_cast<daxa_Result>(vkAllocateCommandBuffers(self->vk_device, &vk_command_buffer_allocate_info, &init_cmd_buffer));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    result = static_cast<BackendResult>(vkAllocateCommandBuffers(self->vk_device, &vk_command_buffer_allocate_info, &init_cmd_buffer));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     VkCommandBufferBeginInfo const vk_command_buffer_begin_info{
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -1728,8 +1609,9 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
         .pInheritanceInfo = {},
     };
-    result = static_cast<daxa_Result>(vkBeginCommandBuffer(init_cmd_buffer, &vk_command_buffer_begin_info));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    result = static_cast<BackendResult>(vkBeginCommandBuffer(init_cmd_buffer, &vk_command_buffer_begin_info));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     VmaVulkanFunctions const vma_vulkan_functions{
         .vkGetInstanceProcAddr = vkGetInstanceProcAddr,
@@ -1782,13 +1664,14 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         .pTypeExternalMemoryHandleTypes = {},
     };
 
-    result = static_cast<daxa_Result>(vmaCreateAllocator(&vma_allocator_create_info, &self->vma_allocator));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    result = static_cast<BackendResult>(vmaCreateAllocator(&vma_allocator_create_info, &self->vma_allocator));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
     // Bulk on-error defer for coming initializations:
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             if (self->gpu_sro_table.allocator)
                 self->gpu_sro_table.cleanup();
@@ -1852,8 +1735,9 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
             .priority = 0.5f,
         };
 
-        result = static_cast<daxa_Result>(vmaCreateBuffer(self->vma_allocator, &null_buffer_buffer_create_info, &null_buffer_allocation_create_info, &self->vk_null_buffer, &self->vk_null_buffer_vma_allocation, &vma_allocation_info));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_NULL_BUFFER)
+        result = static_cast<BackendResult>(vmaCreateBuffer(self->vma_allocator, &null_buffer_buffer_create_info, &null_buffer_allocation_create_info, &self->vk_null_buffer, &self->vk_null_buffer_vma_allocation, &vma_allocation_info));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_NULL_BUFFER;
         VkBufferDeviceAddressInfo const null_address_info{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = self->vk_null_buffer};
         self->null_buffer_address = vkGetBufferDeviceAddress(self->vk_device, &null_address_info);
 
@@ -1882,7 +1766,7 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
             .memory_flags = {},
         };
         VkImageCreateInfo const vk_image_create_info = initialize_image_create_info_from_image_info(
-            self, *r_cast<daxa_ImageInfo const *>(&image_info));
+            self, image_info);
 
         VmaAllocationCreateInfo const null_img_allocation_create_info{
             .flags = {},
@@ -1895,8 +1779,9 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
             .priority = 0.5f,
         };
 
-        result = static_cast<daxa_Result>(vmaCreateImage(self->vma_allocator, &vk_image_create_info, &null_img_allocation_create_info, &self->vk_null_image, &self->vk_null_image_vma_allocation, nullptr));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_NULL_IMAGE)
+        result = static_cast<BackendResult>(vmaCreateImage(self->vma_allocator, &vk_image_create_info, &null_img_allocation_create_info, &self->vk_null_image, &self->vk_null_image_vma_allocation, nullptr));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_NULL_IMAGE;
 
         if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
         {
@@ -1916,7 +1801,7 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
             .flags = {},
             .image = self->vk_null_image,
             .viewType = VK_IMAGE_VIEW_TYPE_2D,
-            .format = *r_cast<VkFormat const *>(&image_info.format),
+            .format = static_cast<VkFormat>(image_info.format),
             .components = VkComponentMapping{
                 .r = VK_COMPONENT_SWIZZLE_IDENTITY,
                 .g = VK_COMPONENT_SWIZZLE_IDENTITY,
@@ -1932,8 +1817,9 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
             },
         };
 
-        result = static_cast<daxa_Result>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &self->vk_null_image_view));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_NULL_IMAGE_VIEW)
+        result = static_cast<BackendResult>(vkCreateImageView(self->vk_device, &vk_image_view_create_info, nullptr, &self->vk_null_image_view));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_NULL_IMAGE_VIEW;
         self->null_view = vk_image_view_create_info;
 
         if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
@@ -2009,8 +1895,9 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
             .borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
             .unnormalizedCoordinates = VK_FALSE,
         };
-        result = static_cast<daxa_Result>(vkCreateSampler(self->vk_device, &vk_sampler_create_info, nullptr, &self->vk_null_sampler));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_NULL_SAMPLER)
+        result = static_cast<BackendResult>(vkCreateSampler(self->vk_device, &vk_sampler_create_info, nullptr, &self->vk_null_sampler));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_NULL_SAMPLER;
         self->null_sampler = vk_sampler_create_info;
 
         if ((self->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
@@ -2053,8 +1940,9 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         };
 
         VmaAllocationInfo bda_allocation_vma_allocation_info = {};
-        result = static_cast<daxa_Result>(vmaCreateBuffer(self->vma_allocator, &bda_buffer_create_info, &bda_allocation_create_info, &self->buffer_device_address_buffer, &self->buffer_device_address_buffer_allocation, &bda_allocation_vma_allocation_info));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_CREATE_BDA_BUFFER);
+        result = static_cast<BackendResult>(vmaCreateBuffer(self->vma_allocator, &bda_buffer_create_info, &bda_allocation_create_info, &self->buffer_device_address_buffer, &self->buffer_device_address_buffer_allocation, &bda_allocation_vma_allocation_info));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_CREATE_BDA_BUFFER;
 
         self->buffer_device_address_buffer_host_ptr = static_cast<u64 *>(bda_allocation_vma_allocation_info.pMappedData);
     }
@@ -2084,7 +1972,7 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         {
             if (queue.vk_queue)
             {
-                std::string name = {"[DAXA DEVICE] Queue "};
+                std::string name = {"[Hatsune] Queue "};
                 name += to_string(static_cast<QueueType>(queue.type));
 
                 VkDebugUtilsObjectNameInfoEXT const queue_name_info{
@@ -2096,7 +1984,7 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
                 };
                 self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &queue_name_info);
 
-                std::string timeline_name = {"[DAXA DEVICE] Queue timeline semaphore "};
+                std::string timeline_name = {"[Hatsune] Queue timeline semaphore "};
                 timeline_name += to_string(static_cast<QueueType>(queue.type));
 
                 VkDebugUtilsObjectNameInfoEXT const timeline_semaphore_name_info{
@@ -2112,10 +2000,12 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
     }
 
     result = self->gpu_sro_table.initialize(self, heap_layout);
-    _DAXA_RETURN_IF_ERROR(result, result)
+    if (result != BackendResult::SUCCESS)
+        return result;
 
-    result = static_cast<daxa_Result>(vkEndCommandBuffer(init_cmd_buffer));
-    _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS)
+    result = static_cast<BackendResult>(vkEndCommandBuffer(init_cmd_buffer));
+    if (result != BackendResult::SUCCESS)
+        return BackendResult::FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS;
 
     // Submit initial commands to set up the hatsune device.
     VkCommandBufferSubmitInfo const init_commands{
@@ -2129,23 +2019,25 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
     };
     {
         HATSUNE_PROFILE_SCOPE("vkQueueSubmit2");
-        result = static_cast<daxa_Result>(vkQueueSubmit2(self->get_queue(QUEUE_MAIN).vk_queue, 1, &init_submit, VK_NULL_HANDLE));
-        _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS)
+        result = static_cast<BackendResult>(vkQueueSubmit2(self->get_queue(QUEUE_MAIN).vk_queue, 1, &init_submit, VK_NULL_HANDLE));
+        if (result != BackendResult::SUCCESS)
+            return BackendResult::FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS;
     }
 
     // Wait for commands in from the init cmd list to complete.
-    result = static_cast<daxa_Result>(vkDeviceWaitIdle(self->vk_device));
-    _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS)
+    result = static_cast<BackendResult>(vkDeviceWaitIdle(self->vk_device));
+    if (result != BackendResult::SUCCESS)
+        return BackendResult::FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS;
 
-    return DAXA_RESULT_SUCCESS;
+    return BackendResult::SUCCESS;
 }
 
-auto ImplDevice::validate_image_slice(daxa_ImageMipArraySlice const & slice, daxa_ImageId image) -> daxa_ImageMipArraySlice
+auto ImplDevice::validate_image_slice(ImageMipArraySlice const & slice, ImageId image) -> ImageMipArraySlice
 {
     if (slice.level_count == std::numeric_limits<u32>::max() || slice.level_count == 0)
     {
         auto & image_info = this->slot(image).info;
-        return daxa_ImageMipArraySlice{
+        return ImageMipArraySlice{
             .base_mip_level = 0,
             .level_count = image_info.mip_level_count,
             .base_array_layer = 0,
@@ -2158,7 +2050,7 @@ auto ImplDevice::validate_image_slice(daxa_ImageMipArraySlice const & slice, dax
     }
 }
 
-auto ImplDevice::validate_image_slice(daxa_ImageMipArraySlice const & slice, daxa_ImageViewId image_view) -> daxa_ImageMipArraySlice
+auto ImplDevice::validate_image_slice(ImageMipArraySlice const & slice, ImageViewId image_view) -> ImageMipArraySlice
 {
     if (slice.level_count == std::numeric_limits<u32>::max() || slice.level_count == 0)
     {
@@ -2170,19 +2062,19 @@ auto ImplDevice::validate_image_slice(daxa_ImageMipArraySlice const & slice, dax
     }
 }
 
-auto ImplDevice::new_swapchain_image(VkImage swapchain_image, VkFormat format, u32 index, ImageUsageFlags usage, ImageInfo const & image_info, ImageId * out) -> daxa_Result
+auto ImplDevice::new_swapchain_image(VkImage swapchain_image, VkFormat format, u32 index, ImageUsageFlags usage, ImageInfo const & image_info, ImageId * out) -> BackendResult
 {
-    daxa_Result result = DAXA_RESULT_SUCCESS;
+    BackendResult result = BackendResult::SUCCESS;
 
     auto slot_opt = this->gpu_sro_table.image_slots.try_create_slot();
     if (!slot_opt.has_value())
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_EXCEEDED_MAX_IMAGES, DAXA_RESULT_EXCEEDED_MAX_IMAGES);
+        return BackendResult::EXCEEDED_MAX_IMAGES;
     }
     auto [id, ret, hot_data] = slot_opt.value();
     defer
     {
-        if (result != DAXA_RESULT_SUCCESS)
+        if (result != BackendResult::SUCCESS)
         {
             if (ret.view_slot.vk_image_view)
                 vkDestroyImageView(vk_device, ret.view_slot.vk_image_view, nullptr);
@@ -2191,7 +2083,7 @@ auto ImplDevice::new_swapchain_image(VkImage swapchain_image, VkFormat format, u
     };
 
     ret.vk_image = swapchain_image;
-    ret.view_slot.info = std::bit_cast<daxa_ImageViewInfo>(ImageViewInfo{
+    ret.view_slot.info = ImageViewInfo{
         .type = static_cast<ImageViewType>(image_info.dimensions - 1),
         .format = image_info.format,
         .image = std::bit_cast<ImageId>(id),
@@ -2202,7 +2094,7 @@ auto ImplDevice::new_swapchain_image(VkImage swapchain_image, VkFormat format, u
             .layer_count = image_info.array_layer_count,
         },
         .name = image_info.name,
-    });
+    };
     ret.aspect_flags = infer_aspect_from_format(image_info.format);
 
     VkImageViewCreateInfo const view_ci{
@@ -2228,34 +2120,18 @@ auto ImplDevice::new_swapchain_image(VkImage swapchain_image, VkFormat format, u
     };
     ret.swapchain_image_index = static_cast<i32>(index);
 
-    ret.info = *r_cast<daxa_ImageInfo const *>(&image_info);
-    result = static_cast<daxa_Result>(vkCreateImageView(vk_device, &view_ci, nullptr, &ret.view_slot.vk_image_view));
-    _DAXA_RETURN_IF_ERROR(result, result)
+    ret.info = image_info;
+    result = static_cast<BackendResult>(vkCreateImageView(vk_device, &view_ci, nullptr, &ret.view_slot.vk_image_view));
+    if (result != BackendResult::SUCCESS)
+        return result;
 
-    if ((this->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && !image_info.name.empty())
-    {
-        VkDebugUtilsObjectNameInfoEXT const swapchain_image_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_IMAGE,
-            .objectHandle = std::bit_cast<uint64_t>(ret.vk_image),
-            .pObjectName = image_info.name.c_str(),
-        };
-        this->vkSetDebugUtilsObjectNameEXT(this->vk_device, &swapchain_image_name_info);
-
-        VkDebugUtilsObjectNameInfoEXT const swapchain_image_view_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_IMAGE_VIEW,
-            .objectHandle = std::bit_cast<uint64_t>(ret.view_slot.vk_image_view),
-            .pObjectName = image_info.name.c_str(),
-        };
-        this->vkSetDebugUtilsObjectNameEXT(this->vk_device, &swapchain_image_view_name_info);
-    }
+    this->name_object(VK_OBJECT_TYPE_IMAGE, std::bit_cast<u64>(ret.vk_image), image_info.name);
+    this->name_object(VK_OBJECT_TYPE_IMAGE_VIEW, std::bit_cast<u64>(ret.view_slot.vk_image_view), image_info.name);
 
     {
         result = gpu_sro_table.write_image(id.index, view_ci, usage);
-        _DAXA_RETURN_IF_ERROR(result, result);
+        if (result != BackendResult::SUCCESS)
+            return result;
     }
 
     *out = std::bit_cast<ImageId>(id);
@@ -2278,13 +2154,13 @@ void ImplDevice::name_object(VkObjectType type, u64 handle, SmallString const & 
 
 void ImplDevice::cleanup_buffer(BufferId id)
 {
-    auto gid = std::bit_cast<GPUResourceId>(id);
+    auto gid = id;
     ImplBufferSlot const & buffer_slot = this->gpu_sro_table.buffer_slots.unsafe_get(gid);
     ImplBufferSlot::HotData const & hot_data = this->gpu_sro_table.buffer_slots.unsafe_get_hot(gid);
     this->buffer_device_address_buffer_host_ptr[gid.index] = 0;
     {
         [[maybe_unused]] auto const reset = gpu_sro_table.write_buffer(gid.index, null_buffer_address, 4);
-        HATSUNE_ASSERT(reset == DAXA_RESULT_SUCCESS, "Failed to reset descriptor");
+        HATSUNE_ASSERT(reset == BackendResult::SUCCESS, "Failed to reset descriptor");
     }
     if (buffer_slot.opt_memory_block != nullptr)
     {
@@ -2294,16 +2170,16 @@ void ImplDevice::cleanup_buffer(BufferId id)
     {
         vmaDestroyBuffer(this->vma_allocator, hot_data.vk_buffer, buffer_slot.vma_allocation);
     }
-    gpu_sro_table.buffer_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
+    gpu_sro_table.buffer_slots.unsafe_destroy_zombie_slot(id);
 }
 
 void ImplDevice::cleanup_image(ImageId id)
 {
-    auto gid = std::bit_cast<GPUResourceId>(id);
+    auto gid = id;
     ImplImageSlot const & image_slot = gpu_sro_table.image_slots.unsafe_get(gid);
     {
-        [[maybe_unused]] auto const reset = gpu_sro_table.write_image(gid.index, null_view, std::bit_cast<ImageUsageFlags>(image_slot.info.usage));
-        HATSUNE_ASSERT(reset == DAXA_RESULT_SUCCESS, "Failed to reset descriptor");
+        [[maybe_unused]] auto const reset = gpu_sro_table.write_image(gid.index, null_view, image_slot.info.usage);
+        HATSUNE_ASSERT(reset == BackendResult::SUCCESS, "Failed to reset descriptor");
     }
     vkDestroyImageView(vk_device, image_slot.view_slot.vk_image_view, nullptr);
     if (image_slot.swapchain_image_index == NOT_OWNED_BY_SWAPCHAIN)
@@ -2317,113 +2193,113 @@ void ImplDevice::cleanup_image(ImageId id)
             vmaDestroyImage(this->vma_allocator, image_slot.vk_image, image_slot.vma_allocation);
         }
     }
-    gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
+    gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(id);
 }
 
 void ImplDevice::cleanup_image_view(ImageViewId id)
 {
-    HATSUNE_ASSERT(gpu_sro_table.image_slots.unsafe_get(std::bit_cast<GPUResourceId>(id)).vk_image == VK_NULL_HANDLE, "can not destroy default image view of image");
-    ImplImageViewSlot const & image_slot = gpu_sro_table.image_slots.unsafe_get(std::bit_cast<GPUResourceId>(id)).view_slot;
+    HATSUNE_ASSERT(gpu_sro_table.image_slots.unsafe_get(id).vk_image == VK_NULL_HANDLE, "can not destroy default image view of image");
+    ImplImageViewSlot const & image_slot = gpu_sro_table.image_slots.unsafe_get(id).view_slot;
     {
-        [[maybe_unused]] auto const reset = gpu_sro_table.write_image(std::bit_cast<GPUResourceId>(id).index, null_view, ImageUsageFlagBits::SHADER_STORAGE | ImageUsageFlagBits::SHADER_SAMPLED);
-        HATSUNE_ASSERT(reset == DAXA_RESULT_SUCCESS, "Failed to reset descriptor");
+        [[maybe_unused]] auto const reset = gpu_sro_table.write_image(id.index, null_view, ImageUsageFlagBits::SHADER_STORAGE | ImageUsageFlagBits::SHADER_SAMPLED);
+        HATSUNE_ASSERT(reset == BackendResult::SUCCESS, "Failed to reset descriptor");
     }
     vkDestroyImageView(vk_device, image_slot.vk_image_view, nullptr);
-    gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
+    gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(id);
 }
 
 void ImplDevice::cleanup_sampler(SamplerId id)
 {
-    ImplSamplerSlot const & sampler_slot = this->gpu_sro_table.sampler_slots.unsafe_get(std::bit_cast<GPUResourceId>(id));
+    ImplSamplerSlot const & sampler_slot = this->gpu_sro_table.sampler_slots.unsafe_get(id);
     {
-        [[maybe_unused]] auto const reset = gpu_sro_table.write_sampler(std::bit_cast<GPUResourceId>(id).index, null_sampler);
-        HATSUNE_ASSERT(reset == DAXA_RESULT_SUCCESS, "Failed to reset descriptor");
+        [[maybe_unused]] auto const reset = gpu_sro_table.write_sampler(id.index, null_sampler);
+        HATSUNE_ASSERT(reset == BackendResult::SUCCESS, "Failed to reset descriptor");
     }
     vkDestroySampler(this->vk_device, sampler_slot.vk_sampler, nullptr);
-    gpu_sro_table.sampler_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
+    gpu_sro_table.sampler_slots.unsafe_destroy_zombie_slot(id);
 }
 
 void ImplDevice::cleanup_tlas(TlasId id)
 {
-    ImplTlasSlot::HotData const & hot_data = this->gpu_sro_table.tlas_slots.unsafe_get_hot(std::bit_cast<GPUResourceId>(id));
+    ImplTlasSlot::HotData const & hot_data = this->gpu_sro_table.tlas_slots.unsafe_get_hot(id);
     this->vkDestroyAccelerationStructureKHR(this->vk_device, hot_data.vk_acceleration_structure, nullptr);
-    gpu_sro_table.tlas_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
+    gpu_sro_table.tlas_slots.unsafe_destroy_zombie_slot(id);
 }
 
 void ImplDevice::cleanup_blas(BlasId id)
 {
-    ImplBlasSlot::HotData const & hot_data = this->gpu_sro_table.blas_slots.unsafe_get_hot(std::bit_cast<GPUResourceId>(id));
+    ImplBlasSlot::HotData const & hot_data = this->gpu_sro_table.blas_slots.unsafe_get_hot(id);
     this->vkDestroyAccelerationStructureKHR(this->vk_device, hot_data.vk_acceleration_structure, nullptr);
-    gpu_sro_table.blas_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
+    gpu_sro_table.blas_slots.unsafe_destroy_zombie_slot(id);
 }
 
-auto ImplDevice::slot(daxa_BufferId buffer) const -> ImplBufferSlot const &
+auto ImplDevice::slot(BufferId buffer) const -> ImplBufferSlot const &
 {
-    return gpu_sro_table.buffer_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(buffer));
+    return gpu_sro_table.buffer_slots.unsafe_get(buffer);
 }
 
-auto ImplDevice::slot(daxa_ImageId image) const -> ImplImageSlot const &
+auto ImplDevice::slot(ImageId image) const -> ImplImageSlot const &
 {
-    return gpu_sro_table.image_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(image));
+    return gpu_sro_table.image_slots.unsafe_get(image);
 }
 
-auto ImplDevice::slot(daxa_ImageViewId image_view) const -> ImplImageViewSlot const &
+auto ImplDevice::slot(ImageViewId image_view) const -> ImplImageViewSlot const &
 {
-    return gpu_sro_table.image_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(image_view)).view_slot;
+    return gpu_sro_table.image_slots.unsafe_get(image_view).view_slot;
 }
 
-auto ImplDevice::slot(daxa_SamplerId sampler) const -> ImplSamplerSlot const &
+auto ImplDevice::slot(SamplerId sampler) const -> ImplSamplerSlot const &
 {
-    return gpu_sro_table.sampler_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(sampler));
+    return gpu_sro_table.sampler_slots.unsafe_get(sampler);
 }
 
-auto ImplDevice::slot(daxa_TlasId tlas) const -> ImplTlasSlot const &
+auto ImplDevice::slot(TlasId tlas) const -> ImplTlasSlot const &
 {
-    return gpu_sro_table.tlas_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(tlas));
+    return gpu_sro_table.tlas_slots.unsafe_get(tlas);
 }
 
-auto ImplDevice::slot(daxa_BlasId blas) const -> ImplBlasSlot const &
+auto ImplDevice::slot(BlasId blas) const -> ImplBlasSlot const &
 {
-    return gpu_sro_table.blas_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(blas));
+    return gpu_sro_table.blas_slots.unsafe_get(blas);
 }
 
-auto ImplDevice::hot_slot(daxa_BufferId buffer) const -> ImplBufferSlot::HotData const &
+auto ImplDevice::hot_slot(BufferId buffer) const -> ImplBufferSlot::HotData const &
 {
-    return gpu_sro_table.buffer_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(buffer));
+    return gpu_sro_table.buffer_slots.unsafe_get_hot(buffer);
 }
 
-auto ImplDevice::hot_slot(daxa_ImageId image) const -> ImplImageSlot::HotData const &
+auto ImplDevice::hot_slot(ImageId image) const -> ImplImageSlot::HotData const &
 {
-    return gpu_sro_table.image_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(image));
+    return gpu_sro_table.image_slots.unsafe_get_hot(image);
 }
 
-auto ImplDevice::hot_slot(daxa_ImageViewId image_view) const -> ImplImageViewSlot::HotData const &
+auto ImplDevice::hot_slot(ImageViewId image_view) const -> ImplImageViewSlot::HotData const &
 {
-    return gpu_sro_table.image_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(image_view));
+    return gpu_sro_table.image_slots.unsafe_get_hot(image_view);
 }
 
-auto ImplDevice::hot_slot(daxa_SamplerId sampler) const -> ImplSamplerSlot::HotData const &
+auto ImplDevice::hot_slot(SamplerId sampler) const -> ImplSamplerSlot::HotData const &
 {
-    return gpu_sro_table.sampler_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(sampler));
+    return gpu_sro_table.sampler_slots.unsafe_get_hot(sampler);
 }
 
-auto ImplDevice::hot_slot(daxa_TlasId tlas) const -> ImplTlasSlot::HotData const &
+auto ImplDevice::hot_slot(TlasId tlas) const -> ImplTlasSlot::HotData const &
 {
-    return gpu_sro_table.tlas_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(tlas));
+    return gpu_sro_table.tlas_slots.unsafe_get_hot(tlas);
 }
 
-auto ImplDevice::hot_slot(daxa_BlasId blas) const -> ImplBlasSlot::HotData const &
+auto ImplDevice::hot_slot(BlasId blas) const -> ImplBlasSlot::HotData const &
 {
-    return gpu_sro_table.blas_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(blas));
+    return gpu_sro_table.blas_slots.unsafe_get_hot(blas);
 }
 
 void ImplDevice::zero_ref_callback(ImplHandle const * handle)
 {
-    auto self = rc_cast<daxa_Device>(handle);
-    [[maybe_unused]] auto result = daxa_dvc_wait_idle(self);
-    HATSUNE_ASSERT(result == DAXA_RESULT_SUCCESS, "failed to wait idle");
-    result = daxa_dvc_collect_garbage(self);
-    HATSUNE_ASSERT(result == DAXA_RESULT_SUCCESS, "failed to wait idle");
+    auto self = const_cast<ImplDevice *>(static_cast<ImplDevice const *>(handle));
+    [[maybe_unused]] auto result = self->wait_idle();
+    HATSUNE_ASSERT(result == BackendResult::SUCCESS, "failed to wait idle");
+    result = self->collect_garbage();
+    HATSUNE_ASSERT(result == BackendResult::SUCCESS, "failed to wait idle");
     self->commands.cleanup(self->vk_device);
     vmaDestroyBuffer(self->vma_allocator, self->buffer_device_address_buffer, self->buffer_device_address_buffer_allocation);
     self->gpu_sro_table.cleanup();
@@ -2444,9 +2320,9 @@ void ImplDevice::zero_ref_callback(ImplHandle const * handle)
 }
 
 template <typename T>
-void zombiefy(daxa_Device self, T id, auto & slots, auto & zombies)
+void retire_resource(ImplDevice * self, T id, auto & slots, auto & zombies)
 {
-    [[maybe_unused]] auto & slot = slots.unsafe_get(std::bit_cast<GPUResourceId>(id));
+    [[maybe_unused]] auto & slot = slots.unsafe_get(id);
     if constexpr (std::is_same_v<T, BufferId> || std::is_same_v<T, ImageId>)
     {
         if (slot.opt_memory_block != nullptr)
@@ -2460,8 +2336,8 @@ void zombiefy(daxa_Device self, T id, auto & slots, auto & zombies)
     {
         if (slot.owns_buffer)
         {
-            [[maybe_unused]] auto result = daxa_dvc_destroy_buffer(self, slot.buffer_id);
-            HATSUNE_ASSERT(result == DAXA_RESULT_SUCCESS, "Acceleration structure owned buffer could not be destroyed.");
+            [[maybe_unused]] auto result = self->release(slot.buffer_id);
+            HATSUNE_ASSERT(result == BackendResult::SUCCESS, "Acceleration structure owned buffer could not be destroyed.");
         }
     }
     u64 const submit_timeline_value = self->global_submit_timeline.load(std::memory_order::relaxed);
@@ -2473,129 +2349,129 @@ void zombiefy(daxa_Device self, T id, auto & slots, auto & zombies)
 
 void ImplDevice::zombify_buffer(BufferId id)
 {
-    zombiefy(this, id, gpu_sro_table.buffer_slots, this->buffer_zombies);
+    retire_resource(this, id, gpu_sro_table.buffer_slots, this->buffer_zombies);
 }
 
 void ImplDevice::zombify_image(ImageId id)
 {
-    zombiefy(this, id, gpu_sro_table.image_slots, this->image_zombies);
+    retire_resource(this, id, gpu_sro_table.image_slots, this->image_zombies);
 }
 
 void ImplDevice::zombify_image_view(ImageViewId id)
 {
-    zombiefy(this, id, gpu_sro_table.image_slots, this->image_view_zombies);
+    retire_resource(this, id, gpu_sro_table.image_slots, this->image_view_zombies);
 }
 
 void ImplDevice::zombify_sampler(SamplerId id)
 {
-    zombiefy(this, id, gpu_sro_table.sampler_slots, this->sampler_zombies);
+    retire_resource(this, id, gpu_sro_table.sampler_slots, this->sampler_zombies);
 }
 
 void ImplDevice::zombify_tlas(TlasId id)
 {
-    zombiefy(this, id, gpu_sro_table.tlas_slots, this->tlas_zombies);
+    retire_resource(this, id, gpu_sro_table.tlas_slots, this->tlas_zombies);
 }
 
 void ImplDevice::zombify_blas(BlasId id)
 {
-    zombiefy(this, id, gpu_sro_table.blas_slots, this->blas_zombies);
+    retire_resource(this, id, gpu_sro_table.blas_slots, this->blas_zombies);
 }
 
-auto daxa_dvc_copy_memory_to_image(daxa_Device self, daxa_MemoryToImageCopyInfo const * info) -> daxa_Result
+void Device::copy_memory_to_image(MemoryToImageCopyInfo const & info)
 {
+    auto * self = object;
     if ((self->properties.implicit_features & ImplicitFeatureFlagBits::HOST_IMAGE_COPY) == ImplicitFeatureFlagBits::NONE)
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT);
+        check_result(BackendResult::ERROR_EXTENSION_NOT_PRESENT, "host image operation failed");
     }
-    if (!daxa_dvc_is_image_valid(self, info->image))
+    if (!self->gpu_sro_table.image_slots.is_id_valid(info.image))
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_ID, DAXA_RESULT_INVALID_IMAGE_ID);
+        check_result(BackendResult::INVALID_IMAGE_ID, "host image operation failed");
     }
 
-    ImplImageSlot const & image = self->slot(info->image);
+    ImplImageSlot const & image = self->slot(info.image);
     VkMemoryToImageCopyEXT vk_memory_to_image_copy = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_TO_IMAGE_COPY_EXT,
         .pNext = nullptr,
-        .pHostPointer = info->memory_ptr,
+        .pHostPointer = info.memory_ptr,
         .memoryRowLength = 0,
         .memoryImageHeight = 0,
-        .imageSubresource = make_subresource_layers(info->image_slice, image.aspect_flags),
-        .imageOffset = info->image_offset,
-        .imageExtent = info->image_extent,
+        .imageSubresource = make_subresource_layers(info.image_slice, image.aspect_flags),
+        .imageOffset = {info.image_offset.x, info.image_offset.y, info.image_offset.z},
+        .imageExtent = {info.image_extent.x, info.image_extent.y, info.image_extent.z},
     };
     VkCopyMemoryToImageInfoEXT vk_memory_to_image_copy_ext = {
         .sType = VK_STRUCTURE_TYPE_COPY_MEMORY_TO_IMAGE_INFO_EXT,
         .pNext = nullptr,
-        .flags = {},
+        .flags = info.flags.data,
         .dstImage = image.vk_image,
         .dstImageLayout = VK_IMAGE_LAYOUT_GENERAL,
         .regionCount = 1,
         .pRegions = &vk_memory_to_image_copy,
     };
-    auto result = static_cast<daxa_Result>(self->vkCopyMemoryToImageEXT(self->vk_device, &vk_memory_to_image_copy_ext));
-    _DAXA_RETURN_IF_ERROR(result, result);
-    return DAXA_RESULT_SUCCESS;
+    auto result = static_cast<BackendResult>(self->vkCopyMemoryToImageEXT(self->vk_device, &vk_memory_to_image_copy_ext));
+    check_result(result, "host image operation failed");
 }
 
-auto daxa_dvc_copy_image_to_memory(daxa_Device self, daxa_ImageToMemoryCopyInfo const * info) -> daxa_Result
+void Device::copy_image_to_memory(ImageToMemoryCopyInfo const & info)
 {
+    auto * self = object;
     if ((self->properties.implicit_features & ImplicitFeatureFlagBits::HOST_IMAGE_COPY) == ImplicitFeatureFlagBits::NONE)
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT);
+        check_result(BackendResult::ERROR_EXTENSION_NOT_PRESENT, "host image operation failed");
     }
-    if (!daxa_dvc_is_image_valid(self, info->image))
+    if (!self->gpu_sro_table.image_slots.is_id_valid(info.image))
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_ID, DAXA_RESULT_INVALID_IMAGE_ID);
+        check_result(BackendResult::INVALID_IMAGE_ID, "host image operation failed");
     }
 
-    ImplImageSlot const & image = self->slot(info->image);
+    ImplImageSlot const & image = self->slot(info.image);
     VkImageToMemoryCopyEXT vk_image_to_memory_copy = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_TO_MEMORY_COPY_EXT,
         .pNext = nullptr,
-        .pHostPointer = info->memory_ptr,
+        .pHostPointer = info.memory_ptr,
         .memoryRowLength = 0,
         .memoryImageHeight = 0,
-        .imageSubresource = make_subresource_layers(info->image_slice, image.aspect_flags),
-        .imageOffset = info->image_offset,
-        .imageExtent = info->image_extent,
+        .imageSubresource = make_subresource_layers(info.image_slice, image.aspect_flags),
+        .imageOffset = {info.image_offset.x, info.image_offset.y, info.image_offset.z},
+        .imageExtent = {info.image_extent.x, info.image_extent.y, info.image_extent.z},
     };
     VkCopyImageToMemoryInfoEXT vk_image_to_memory_copy_ext = {
         .sType = VK_STRUCTURE_TYPE_COPY_IMAGE_TO_MEMORY_INFO_EXT,
         .pNext = nullptr,
-        .flags = {},
+        .flags = info.flags.data,
         .srcImage = image.vk_image,
         .srcImageLayout = VK_IMAGE_LAYOUT_GENERAL,
         .regionCount = 1,
         .pRegions = &vk_image_to_memory_copy,
     };
-    auto result = static_cast<daxa_Result>(self->vkCopyImageToMemoryEXT(self->vk_device, &vk_image_to_memory_copy_ext));
-    _DAXA_RETURN_IF_ERROR(result, result);
-    return result;
+    auto result = static_cast<BackendResult>(self->vkCopyImageToMemoryEXT(self->vk_device, &vk_image_to_memory_copy_ext));
+    check_result(result, "host image operation failed");
 }
 
-auto daxa_dvc_image_layout_operation(daxa_Device self, daxa_HostImageLayoutOperationInfo const * info) -> daxa_Result
+void Device::image_layout_operation(HostImageLayoutOperationInfo const & info)
 {
+    auto * self = object;
     if ((self->properties.implicit_features & ImplicitFeatureFlagBits::HOST_IMAGE_COPY) == ImplicitFeatureFlagBits::NONE)
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT);
+        check_result(BackendResult::ERROR_EXTENSION_NOT_PRESENT, "host image operation failed");
     }
-    if (!daxa_dvc_is_image_valid(self, info->image))
+    if (!self->gpu_sro_table.image_slots.is_id_valid(info.image))
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_ID, DAXA_RESULT_INVALID_IMAGE_ID);
+        check_result(BackendResult::INVALID_IMAGE_ID, "host image operation failed");
     }
 
-    ImplImageSlot const & image_slot = self->slot(info->image);
+    ImplImageSlot const & image_slot = self->slot(info.image);
     VkHostImageLayoutTransitionInfoEXT vk_host_image_layout_transition_info = {
         .sType = VK_STRUCTURE_TYPE_HOST_IMAGE_LAYOUT_TRANSITION_INFO_EXT,
         .pNext = nullptr,
         .image = image_slot.vk_image,
-        .oldLayout = info->layout_operation == DAXA_IMAGE_LAYOUT_OPERATION_TO_GENERAL ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
-        .newLayout = info->layout_operation == DAXA_IMAGE_LAYOUT_OPERATION_TO_PRESENT_SRC ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_GENERAL,
+        .oldLayout = info.layout_operation == ImageLayoutOperation::TO_GENERAL ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
+        .newLayout = info.layout_operation == ImageLayoutOperation::TO_PRESENT_SRC ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_GENERAL,
         .subresourceRange = make_subresource_range(image_slot.view_slot.info.slice, image_slot.aspect_flags),
     };
-    auto result = static_cast<daxa_Result>(self->vkTransitionImageLayoutEXT(self->vk_device, 1, &vk_host_image_layout_transition_info));
-    _DAXA_RETURN_IF_ERROR(result, result);
-    return result;
+    auto result = static_cast<BackendResult>(self->vkTransitionImageLayoutEXT(self->vk_device, 1, &vk_host_image_layout_transition_info));
+    check_result(result, "host image operation failed");
 }
 
 // --- End Internal Functions ---

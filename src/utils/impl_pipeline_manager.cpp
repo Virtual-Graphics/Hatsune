@@ -238,7 +238,7 @@ namespace hatsune
         auto & impl = *this->object;
 
         auto modified_info = info;
-        auto const modified_shader_compile_infos = std::array<Optional<ShaderCompileInfo> *, 6>{
+        auto const modified_shader_compile_infos = std::array<std::optional<ShaderCompileInfo> *, 6>{
             &modified_info.vertex_shader_info,
             &modified_info.tesselation_control_shader_info,
             &modified_info.tesselation_evaluation_shader_info,
@@ -345,7 +345,7 @@ namespace hatsune
         }
         for (auto & info : rasters)
         {
-            auto const modified_shader_compile_infos = std::array<Optional<ShaderCompileInfo> *, 6>{
+            auto const modified_shader_compile_infos = std::array<std::optional<ShaderCompileInfo> *, 6>{
                 &info.vertex_shader_info, &info.tesselation_control_shader_info,
                 &info.tesselation_evaluation_shader_info, &info.fragment_shader_info,
                 &info.mesh_shader_info, &info.task_shader_info,
@@ -1069,7 +1069,7 @@ namespace hatsune
                     .byte_code_size = static_cast<u32>(spv_result.value().size()),
                     .create_flags = shader_compile_info.create_flags.value_or(ShaderCreateFlagBits::NONE),
                     .required_subgroup_size =
-                        shader_compile_info.required_subgroup_size.has_value() ? Optional{shader_compile_info.required_subgroup_size.value()} : hatsune::None,
+                        shader_compile_info.required_subgroup_size,
                 });
             }
         }
@@ -1123,7 +1123,7 @@ namespace hatsune
                 .byte_code_size = static_cast<u32>(spirv_result.value().size()),
                 .create_flags = a_info.create_flags.value_or(ShaderCreateFlagBits::NONE),
                 .required_subgroup_size =
-                    a_info.required_subgroup_size.has_value() ? Optional{a_info.required_subgroup_size.value()} : hatsune::None,
+                    a_info.required_subgroup_size,
                 .entry_point = "main",
             },
             .push_data_size = a_info.push_data_size,
@@ -1162,7 +1162,7 @@ namespace hatsune
         auto tesselation_evaluation_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
         auto task_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
         auto mesh_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
-        using ElemT = std::tuple<Optional<ShaderCompileInfo> *, Optional<ShaderInfo> *, hatsune::Result<std::vector<unsigned int>> *, ShaderStage>;
+        using ElemT = std::tuple<std::optional<ShaderCompileInfo> *, std::optional<ShaderInfo> *, hatsune::Result<std::vector<unsigned int>> *, ShaderStage>;
         auto const result_shader_compile_infos = std::array<ElemT, 6>{
             ElemT{&pipe_result.info.vertex_shader_info, &raster_pipeline_info.vertex_shader_info, &vertex_spirv_result, ShaderStage::VERT},
             ElemT{&pipe_result.info.fragment_shader_info, &raster_pipeline_info.fragment_shader_info, &fragment_spirv_result, ShaderStage::FRAG},
@@ -1268,7 +1268,7 @@ namespace hatsune
                     .byte_code_size = static_cast<u32>(spv_result->value().size()),
                     .create_flags = pipe_result_shader_info->value().create_flags.value_or(ShaderCreateFlagBits::NONE),
                     .required_subgroup_size =
-                        pipe_result_shader_info->value().required_subgroup_size.has_value() ? Optional{pipe_result_shader_info->value().required_subgroup_size.value()} : hatsune::None,
+                        pipe_result_shader_info->value().required_subgroup_size,
                 };
             }
         }
@@ -1692,57 +1692,6 @@ namespace hatsune
             }
 
             spirv = ret.value();
-
-            // Patch slang Spirv
-            // There is a bug in slang that it does not annotate per primitive attributes for fragment shaders.
-            // This leads to amd gpus not beeing able to properly read per primitive attributes.
-            // We work around this by adding a hatsune name for per primitive inputs (daxa_prim_in).
-            // When the pipeline compiler sees this name, it automatically adds the per primitive attribute to all the fields inside the daxa_prim_in parameter.
-            {
-                char const * patching_prefix = "daxa_prim_in.";
-
-                std::unordered_map<std::string, u32> ids_to_patch = {};
-
-                static const uint32_t SpvOpName      = 5;
-                static const uint32_t SpvOpDecorate  = 71;
-                static const uint32_t SpvDecorationPerPrimitiveEXT = 5271; // from SPIR-V spec
-
-                // Skip header (5 words)
-                size_t i = 5;
-
-                // Pass 1: find the ID of the variable with OpName "prim.visibility_id"
-                while (i < spirv.size())
-                {
-                    uint32_t word0 = spirv[i];
-                    uint16_t wordCount = word0 >> 16;
-                    uint16_t opcode    = word0 & 0xFFFF;
-
-                    if (opcode == SpvOpName)
-                    {
-                        uint32_t id = spirv[i + 1];
-                        const char* name = reinterpret_cast<const char*>(&spirv[i + 2]);
-
-                        if (std::strncmp(patching_prefix, name, std::strlen(patching_prefix)) == 0)
-                        {
-                            ids_to_patch[std::string(name)] = id;
-                        }
-                    }
-
-                    i += wordCount;
-                }
-
-                for (auto [name, target_id] : ids_to_patch)
-                {
-                    // Build the OpDecorate instruction
-                    uint32_t inst[3];
-                    inst[0] = (3u << 16) | SpvOpDecorate;
-                    inst[1] = target_id;
-                    inst[2] = SpvDecorationPerPrimitiveEXT;
-
-                    // Insert after header (word index 5)
-                    spirv.insert(spirv.end(), inst, inst + 3);
-                }
-            }
 
             if (this->info.spirv_cache_folder.has_value())
             {
