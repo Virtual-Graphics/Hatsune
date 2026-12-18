@@ -2,7 +2,9 @@
 
 struct Params
 {
-#if USE_BINDLESS
+#if USE_IMAGE
+    hatsune::ImageViewId destination;
+#elif USE_BINDLESS
     hatsune::BufferId destination;
 #else
     uint* destination;
@@ -16,7 +18,9 @@ struct Params
 void fill(uint3 id : SV_DispatchThreadID)
 {
     uint value = 3 * id.x + 39;
-#if USE_BINDLESS
+#if USE_IMAGE
+    RWTexture2D<uint>::get_formatted(params.destination)[id.xy] = value;
+#elif USE_BINDLESS
     RWByteAddressBuffer::get(params.destination).Store(4 * id.x, value);
 #else
     params.destination[id.x] = value;

@@ -63,7 +63,10 @@ auto run_graph(hs::Device & device, Triangle const & scene, bool persistent) -> 
     auto trace = [=, &scene](hs::TaskInterface ti)
     {
         auto const indirect = dimensions.is_empty() ? 0 : ti.device_address(dimensions).value();
-        scene.trace(ti.recorder, {ti.id(tlas), ti.device_address(output).value()}, indirect);
+        Params params{};
+        ti.bind(params.tlas, tlas);
+        ti.bind(params.results, output);
+        scene.trace(ti.recorder, params, indirect);
     };
     if (scene.compute)
     {

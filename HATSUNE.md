@@ -27,4 +27,14 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 
 - `hatsune_compile_shader` 调用 `slangc`，用反射 JSON 生成 C++ 参数、布局断言、堆绑定和线程组元数据，提供可选的内嵌 SPIR-V 头。示例和测试不再手写图形与光追的 `Params`。
 - 运行时 `PipelineManager` 校验阶段和 Push Data 所需范围，缓存键包含声明大小。离线版本直接使用核心 API，不链接 Slang；两种模式共用绘制、TraceRays、Ray Query 和图回放逻辑。
-- 后续工作：完善矩阵和嵌套用户结构布局、检测热重载时同尺寸但不兼容的布局修改，逐步替代 TaskGraph 的共享 `.inl` 和 `src/backend/` 私有镜像声明。
+
+## 6. 已跑通：嵌套参数、重载校验与 TaskGraph 字段绑定
+
+- [布局回归](tests/slang_layout)用非方阵覆盖显式行主序、列主序、矩阵数组、二维数组以及含 `BufferId` 和尾部填充的结构体数组。运行时与离线共用生成的 C++ 类型，GPU 读回 `[11, 17, 23, 39, 46]`。反射大小 156 字节，C++ 对齐后为 160 字节。不能用自然 C++ 布局表示的字段组合会报错。
+- [热重载回归](tests/slang_reload)覆盖首次编译失败后恢复、同尺寸字段及矩阵变更、缓存命中、并行阶段编译和部分管线更新。缓存 v3 保存每个入口的布局描述。布局不兼容时保留旧管线，[光追回归](tests/ray_tracing_reload)也检查旧 SBT 是否仍能发射。
+- `TaskInterface::bind` 将图资源写入生成的字段。计算任务和光追图均不需要共享 `.inl`，读写依赖仍显式声明。支持缓冲区地址、`BufferId`、`ImageViewId` 和 `TlasId`。
+
+### 后续工作
+
+- 将构建期布局与运行时首次编译对照。目前首次编译只检查大小范围，布局比较从首次成功编译后开始。
+- 继续迁移旧 Task Head 共享宏和 `src/backend/` 的私有镜像声明。绑定字段不等于自动生成依赖图，尤其不能仅凭 `BufferId` 判断读写方向。

@@ -697,13 +697,14 @@ namespace hatsune
         {
             return this->device.buffer_host_address(this->get(tbuffer).id);
         }
-        auto id(TaskIndexOrView auto tresource)
+        auto id(TaskIndexOrView auto tresource) const
         {
             return this->get(tresource).id;
         }
-        auto view(TaskImageIndexOrView auto timg, u32 mip_index = 0u)
+        auto view(TaskImageIndexOrView auto timg, u32 mip_index = 0u) const
         {
-            auto const v = this->get(timg).view_ids[mip_index];
+            auto const views = this->get(timg).view_ids;
+            auto const v = mip_index < views.size() ? views[mip_index] : ImageViewId{};
             DAXA_DBG_ASSERT_TRUE_M(
                 !v.is_empty(),
                 "Failed to return cached image view for image attachment!\n"
@@ -713,6 +714,13 @@ namespace hatsune
                 "2. add the view type when adding the attachment to the task: task.color_attachment.reads_writes(hatsune::ImageViewType::REGULAR_2D, image)");
             return v;
         }
+
+        // Resolve one Slang parameter at recording time, including on graph replay.
+        // The task must still declare its accesses with reads(), writes(), etc.
+        void bind(BufferId & field, TaskBufferIndexOrView auto buffer) const { field = id(buffer); }
+        void bind(DeviceAddress & field, TaskBufferIndexOrView auto buffer) const { field = device_address(buffer).value(); }
+        void bind(TlasId & field, TaskTlasIndexOrView auto tlas) const { field = id(tlas); }
+        void bind(ImageViewId & field, TaskImageIndexOrView auto image, u32 mip_index = 0u) const { field = view(image, mip_index); }
     };
 
     struct ExternalTaskBufferInfo

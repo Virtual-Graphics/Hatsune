@@ -42,7 +42,7 @@ recorder.dispatch({1, 1, 1});
 ```cmake
 target_link_libraries(my_app PRIVATE hatsune::core)
 hatsune_compile_shader(my_app NAME fill SOURCE fill.slang ENTRY fill
-    DEFINES USE_BINDLESS=1 INCLUDE_DIRECTORIES shaders)
+    DEFINES USE_BINDLESS=1 USE_IMAGE=0 INCLUDE_DIRECTORIES shaders)
 ```
 
 `SOURCE` 相对调用者的源码目录。`slangc` 编译 SPIR-V 1.6 并输出反射和 include 依赖；[生成器](tools/slang_codegen.py) 在构建目录生成两份头文件。只需要宿主布局时包含 `<hatsune_shaders/fill.hpp>`；离线版本包含 `<hatsune_shaders/fill.spv.hpp>`，它同时提供布局和内嵌字节码。以 [fill.slang](tests/slang_task_graph/fill.slang) 为例：
@@ -67,6 +67,24 @@ recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
 `PipelineManager` 首次编译会检查宿主声明的 Push Data 范围是否足够，之后以每个阶段首次成功编译的布局为基准。`reload_all()` 和 `reload_all_parallel()` 都会检查字段名、顺序、偏移、类型、数组长度和步长、矩阵维度和主序；即使总大小相同或命中缓存，也会拒绝不兼容的变更，返回 `PipelineReloadError` 并保留原管线。错误信息给出阶段和首个不同的字段。并行重载中，其他兼容的管线仍可更新。见[热重载测试](tests/slang_reload/main.cpp)。
 
 这项校验不比较首次启动时的 C++ 字段，也不跟踪指针所指缓冲区的内部布局。修改数据定义后仍需重新生成参数并构建宿主程序。
+
+### 在 TaskGraph 里绑定生成的参数
+
+[计算任务](tests/slang_task_graph/main.cpp)使用上面的 `fill::Params`，无需在 `.inl` 里再声明一次参数。创建任务时声明访问，执行时才解析资源，因此图回放不会把首次录制的地址写死：
+
+```cpp
+// output 是图内的 TaskBufferView，pipeline 的生命周期覆盖图执行。
+graph.add_task(hatsune::ComputeTask("fill").writes(output).executes(
+    [output, &pipeline](hatsune::TaskInterface ti) {
+        fill::Params params{};
+        ti.bind(params.destination, output);
+        ti.recorder.set_pipeline(pipeline);
+        ti.recorder.push_data(params);
+        ti.recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
+    }));
+```
+
+`bind` 根据目标字段的 C++ 类型选用 `BufferId` 或缓冲区 `DeviceAddress`，也支持 `ImageViewId` 和 `TlasId`。图像任务要声明视图类型，例如 `.writes(hatsune::ImageViewType::REGULAR_2D, output)`。对嵌套字段和数组元素可直接传入 `params.items[i].buffer`。`DeviceAddress` 仍是 `u64` 别名，不能靠重载区分普通 64 位整数和地址。采样器等非图资源直接赋值，图的读写依赖、阶段和同步范围仍由任务声明决定，不从字段推断。
 
 ### 无窗口光追示例
 
@@ -163,6 +181,6 @@ ctest --test-dir build/core-only --output-on-failure
 
 ## 从代码开始
 
-- [Slang + TaskGraph](tests/slang_task_graph/main.cpp)：文件、内联源码、Bindless `BufferId` 三种路径。GPU 写入并复制 64 个整数，CPU 逐项检查 `3 * i + 39`。
+- [Slang + TaskGraph](tests/slang_task_graph/main.cpp)：覆盖设备地址、Bindless `BufferId`、存储图像 `ImageViewId`，同时测试运行时编译和离线 SPIR-V。GPU 写入并复制 64 个整数，CPU 逐项检查 `3 * i + 39`。
 - [Slang 诊断](tests/slang_diagnostics/main.cpp)：拒绝错误扩展名、缺失源码、缺失入口和不匹配的着色器阶段，随后继续编译有效入口。
 - [SBT 布局](tests/sbt_layout/main.cpp)：乱序着色器组、多个 RayGen、空区域和记录偏移边界，不依赖 GPU。
