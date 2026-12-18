@@ -211,6 +211,7 @@ namespace hatsune
         INDEPENDENT_BLEND,
         TESSELLATION_SHADER,
         MULTI_DRAW_INDIRECT,
+        DRAW_INDIRECT_COUNT,
         DEPTH_CLAMP,
         FILL_MODE_NON_SOLID,
         WIDE_LINES,

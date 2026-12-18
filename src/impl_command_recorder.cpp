@@ -488,7 +488,8 @@ static auto record_pipeline(ImplCommandRecorder * self, ImplRasterPipeline const
     if (result != BackendResult::SUCCESS)
         return result;
     flush_barriers(self);
-    self->current_pipeline = {VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->info.push_data_size};
+    self->current_pipeline = {.bind_point = VK_PIPELINE_BIND_POINT_GRAPHICS, .push_data_size = pipeline->info.push_data_size,
+                              .mesh = pipeline->info.mesh_shader_info.has_value()};
     auto const cmd = self->command_arena->vk_command_buffer;
     auto & d = *self->device;
     auto const & state = pipeline->info;
@@ -858,46 +859,44 @@ void RenderCommandRecorder::draw_indirect_count(DrawIndirectCountInfo const & in
     }
 }
 
+static auto mesh_recorder(ImplCommandRecorder * recorder) -> ImplCommandRecorder *
+{
+    if (!recording(recorder)->current_pipeline.mesh)
+        check_result(BackendResult::NO_PIPELINE_SET, "mesh draw requires a bound mesh shader");
+    return recorder;
+}
+
 void RenderCommandRecorder::draw_mesh_tasks(DrawMeshTasksInfo const & info)
 {
-    auto * self = recording(internal);
-    if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
-    {
-        self->device->vkCmdDrawMeshTasksEXT(self->command_arena->vk_command_buffer, info.x, info.y, info.z);
-    }
+    auto * self = mesh_recorder(internal);
+    self->device->vkCmdDrawMeshTasksEXT(self->command_arena->vk_command_buffer, info.x, info.y, info.z);
 }
 
 void RenderCommandRecorder::draw_mesh_tasks_indirect(DrawMeshTasksIndirectInfo const & info)
 {
-    auto * self = recording(internal);
+    auto * self = mesh_recorder(internal);
     track(self, info.indirect_buffer);
-    if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
-    {
-        self->device->vkCmdDrawMeshTasksIndirectEXT(
-            self->command_arena->vk_command_buffer,
-            self->device->hot_slot(info.indirect_buffer).vk_buffer,
-            info.offset,
-            info.draw_count,
-            info.stride);
-    }
+    self->device->vkCmdDrawMeshTasksIndirectEXT(
+        self->command_arena->vk_command_buffer,
+        self->device->hot_slot(info.indirect_buffer).vk_buffer,
+        info.offset,
+        info.draw_count,
+        info.stride);
 }
 
 void RenderCommandRecorder::draw_mesh_tasks_indirect_count(DrawMeshTasksIndirectCountInfo const & info)
 {
-    auto * self = recording(internal);
+    auto * self = mesh_recorder(internal);
     track(self, info.indirect_buffer);
     track(self, info.count_buffer);
-    if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
-    {
-        self->device->vkCmdDrawMeshTasksIndirectCountEXT(
-            self->command_arena->vk_command_buffer,
-            self->device->hot_slot(info.indirect_buffer).vk_buffer,
-            info.offset,
-            self->device->hot_slot(info.count_buffer).vk_buffer,
-            info.count_offset,
-            info.max_count,
-            info.stride);
-    }
+    self->device->vkCmdDrawMeshTasksIndirectCountEXT(
+        self->command_arena->vk_command_buffer,
+        self->device->hot_slot(info.indirect_buffer).vk_buffer,
+        info.offset,
+        self->device->hot_slot(info.count_buffer).vk_buffer,
+        info.count_offset,
+        info.max_count,
+        info.stride);
 }
 
 void CommandRecorder::write_timestamp(WriteTimestampInfo const & info)

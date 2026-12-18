@@ -108,22 +108,14 @@ namespace hatsune
     /// WARNING: DO NOT MOVE THIS STRUCT IN MEMORY, MUST NOT CHANGE ADDRESS!
     struct PhysicalDeviceFeaturesStruct
     {
-        VkPhysicalDeviceBufferDeviceAddressFeatures physical_device_buffer_device_address_features = {};
-        VkPhysicalDeviceDescriptorIndexingFeatures physical_device_descriptor_indexing_features = {};
-        VkPhysicalDeviceHostQueryResetFeatures physical_device_host_query_reset_features = {};
+        VkPhysicalDeviceVulkan12Features vulkan12 = {};
         VkPhysicalDeviceDynamicRenderingFeatures physical_device_dynamic_rendering_features = {};
         VkPhysicalDeviceSynchronization2Features physical_device_synchronization2_features = {};
-        VkPhysicalDeviceTimelineSemaphoreFeatures physical_device_timeline_semaphore_features = {};
         VkPhysicalDeviceSubgroupSizeControlFeatures physical_device_subgroup_size_control_features = {};
-        VkPhysicalDeviceScalarBlockLayoutFeatures physical_device_scalar_block_layout_features = {};
         VkPhysicalDeviceVariablePointerFeatures physical_device_variable_pointer_features = {};
         VkPhysicalDeviceExtendedDynamicState3FeaturesEXT physical_device_extended_dynamic_state3_features_ext = {};
-        VkPhysicalDeviceShaderFloat16Int8Features physical_device_shader_float16_int8_features = {};
-        VkPhysicalDevice8BitStorageFeatures physical_device_8bit_storage_features = {};
         VkPhysicalDevice16BitStorageFeatures physical_device_16bit_storage_features = {};
         VkPhysicalDeviceRobustness2FeaturesEXT physical_device_robustness2_features_ext = {};
-        VkPhysicalDeviceVulkanMemoryModelFeatures physical_device_vulkan_memory_model_features = {};
-        VkPhysicalDeviceShaderAtomicInt64Features physical_device_shader_atomic_int64_features = {};
         VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT physical_device_shader_image_atomic_int64_features_ext = {};
         VkPhysicalDeviceMeshShaderFeaturesEXT physical_device_mesh_shader_features_ext = {};
         VkPhysicalDeviceAccelerationStructureFeaturesKHR physical_device_acceleration_structure_features_khr = {};

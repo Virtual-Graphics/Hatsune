@@ -38,17 +38,10 @@ namespace hatsune
     {
         void * chain = {};
 
-        physical_device_buffer_device_address_features.pNext = chain;
-        physical_device_buffer_device_address_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
-        chain = static_cast<void *>(&physical_device_buffer_device_address_features);
-
-        physical_device_descriptor_indexing_features.pNext = chain;
-        physical_device_descriptor_indexing_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
-        chain = static_cast<void *>(&physical_device_descriptor_indexing_features);
-
-        physical_device_host_query_reset_features.pNext = chain;
-        physical_device_host_query_reset_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES;
-        chain = static_cast<void *>(&physical_device_host_query_reset_features);
+        // Use the promoted feature set once, never in combination with its extension structs.
+        vulkan12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+        vulkan12.pNext = chain;
+        chain = &vulkan12;
 
         physical_device_dynamic_rendering_features.pNext = chain;
         physical_device_dynamic_rendering_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
@@ -58,17 +51,9 @@ namespace hatsune
         physical_device_synchronization2_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
         chain = static_cast<void *>(&physical_device_synchronization2_features);
 
-        physical_device_timeline_semaphore_features.pNext = chain;
-        physical_device_timeline_semaphore_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES;
-        chain = static_cast<void *>(&physical_device_timeline_semaphore_features);
-
         physical_device_subgroup_size_control_features.pNext = chain;
         physical_device_subgroup_size_control_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES;
         chain = static_cast<void *>(&physical_device_subgroup_size_control_features);
-
-        physical_device_scalar_block_layout_features.pNext = chain;
-        physical_device_scalar_block_layout_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
-        chain = static_cast<void *>(&physical_device_scalar_block_layout_features);
 
         physical_device_variable_pointer_features.pNext = chain;
         physical_device_variable_pointer_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VARIABLE_POINTER_FEATURES;
@@ -81,14 +66,6 @@ namespace hatsune
             chain = static_cast<void *>(&physical_device_extended_dynamic_state3_features_ext);
         }
 
-        physical_device_shader_float16_int8_features.pNext = chain;
-        physical_device_shader_float16_int8_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES;
-        chain = static_cast<void *>(&physical_device_shader_float16_int8_features);
-
-        physical_device_8bit_storage_features.pNext = chain;
-        physical_device_8bit_storage_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES;
-        chain = static_cast<void *>(&physical_device_8bit_storage_features);
-
         physical_device_16bit_storage_features.pNext = chain;
         physical_device_16bit_storage_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES;
         chain = static_cast<void *>(&physical_device_16bit_storage_features);
@@ -99,14 +76,6 @@ namespace hatsune
             physical_device_robustness2_features_ext.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT;
             chain = static_cast<void *>(&physical_device_robustness2_features_ext);
         }
-
-        physical_device_vulkan_memory_model_features.pNext = chain;
-        physical_device_vulkan_memory_model_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES;
-        chain = static_cast<void *>(&physical_device_vulkan_memory_model_features);
-
-        physical_device_shader_atomic_int64_features.pNext = chain;
-        physical_device_shader_atomic_int64_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES;
-        chain = static_cast<void *>(&physical_device_shader_atomic_int64_features);
 
         if (extensions.extensions_present[extensions.physical_device_shader_image_atomic_int64_ext])
         {
@@ -267,18 +236,19 @@ namespace hatsune
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_features_2.features.shaderImageGatherExtended), MissingRequiredVkFeature::IMAGE_GATHER_EXTENDED}, // Slang constantly adds this SPIRV feature.
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_variable_pointer_features.variablePointersStorageBuffer), MissingRequiredVkFeature::VARIABLE_POINTERS_STORAGE_BUFFER},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_variable_pointer_features.variablePointers), MissingRequiredVkFeature::VARIABLE_POINTERS},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_buffer_device_address_features.bufferDeviceAddress), MissingRequiredVkFeature::BUFFER_DEVICE_ADDRESS},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.shaderSampledImageArrayNonUniformIndexing), MissingRequiredVkFeature::SHADER_SAMPLED_IMAGE_ARRAY_NON_UNIFORM_INDEXING},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.shaderStorageBufferArrayNonUniformIndexing), MissingRequiredVkFeature::SHADER_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.shaderStorageImageArrayNonUniformIndexing), MissingRequiredVkFeature::SHADER_STORAGE_IMAGE_ARRAY_NON_UNIFORM_INDEXING},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_descriptor_indexing_features.runtimeDescriptorArray), MissingRequiredVkFeature::RUNTIME_DESCRIPTOR_ARRAY},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_host_query_reset_features.hostQueryReset), MissingRequiredVkFeature::HOST_QUERY_RESET},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.drawIndirectCount), MissingRequiredVkFeature::DRAW_INDIRECT_COUNT},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.bufferDeviceAddress), MissingRequiredVkFeature::BUFFER_DEVICE_ADDRESS},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.shaderSampledImageArrayNonUniformIndexing), MissingRequiredVkFeature::SHADER_SAMPLED_IMAGE_ARRAY_NON_UNIFORM_INDEXING},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.shaderStorageBufferArrayNonUniformIndexing), MissingRequiredVkFeature::SHADER_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.shaderStorageImageArrayNonUniformIndexing), MissingRequiredVkFeature::SHADER_STORAGE_IMAGE_ARRAY_NON_UNIFORM_INDEXING},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.runtimeDescriptorArray), MissingRequiredVkFeature::RUNTIME_DESCRIPTOR_ARRAY},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.hostQueryReset), MissingRequiredVkFeature::HOST_QUERY_RESET},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_dynamic_rendering_features.dynamicRendering), MissingRequiredVkFeature::DYNAMIC_RENDERING},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_synchronization2_features.synchronization2), MissingRequiredVkFeature::SYNCHRONIZATION2},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_timeline_semaphore_features.timelineSemaphore), MissingRequiredVkFeature::TIMELINE_SEMAPHORE},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.timelineSemaphore), MissingRequiredVkFeature::TIMELINE_SEMAPHORE},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_subgroup_size_control_features.subgroupSizeControl), MissingRequiredVkFeature::SUBGROUP_SIZE_CONTROL},
         RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_subgroup_size_control_features.computeFullSubgroups), MissingRequiredVkFeature::COMPUTE_FULL_SUBGROUPS},
-        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, physical_device_scalar_block_layout_features.scalarBlockLayout), MissingRequiredVkFeature::SCALAR_BLOCK_LAYOUT},
+        RequiredFeature{offsetof(PhysicalDeviceFeaturesStruct, vulkan12.scalarBlockLayout), MissingRequiredVkFeature::SCALAR_BLOCK_LAYOUT},
     };
 
     // === Implicit Features ===
@@ -341,8 +311,8 @@ namespace hatsune
     };
 
     constexpr static std::array SHADER_ATOMIC_INT64_VK_FEATURES = std::array{
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_shader_atomic_int64_features.shaderBufferInt64Atomics),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_shader_atomic_int64_features.shaderSharedInt64Atomics),
+        offsetof(PhysicalDeviceFeaturesStruct, vulkan12.shaderBufferInt64Atomics),
+        offsetof(PhysicalDeviceFeaturesStruct, vulkan12.shaderSharedInt64Atomics),
     };
 
     constexpr static std::array IMAGE_ATOMIC64_VK_FEATURES = std::array{
@@ -350,14 +320,14 @@ namespace hatsune
     };
 
     constexpr static std::array SHADER_FLOAT16_VK_FEATURES = std::array{
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_shader_float16_int8_features.shaderFloat16),
+        offsetof(PhysicalDeviceFeaturesStruct, vulkan12.shaderFloat16),
     };
 
     constexpr static std::array SHADER_INT8_VK_FEATURES = std::array{
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_shader_float16_int8_features.shaderInt8),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_8bit_storage_features.storageBuffer8BitAccess),
-        // offsetof(PhysicalDeviceFeaturesStruct, physical_device_8bit_storage_features.uniformAndStorageBuffer8BitAccess),
-        // offsetof(PhysicalDeviceFeaturesStruct, physical_device_8bit_storage_features.storagePushConstant8),
+        offsetof(PhysicalDeviceFeaturesStruct, vulkan12.shaderInt8),
+        offsetof(PhysicalDeviceFeaturesStruct, vulkan12.storageBuffer8BitAccess),
+        // offsetof(PhysicalDeviceFeaturesStruct, vulkan12.uniformAndStorageBuffer8BitAccess),
+        // offsetof(PhysicalDeviceFeaturesStruct, vulkan12.storagePushConstant8),
     };
 
     constexpr static std::array DYNAMIC_STATE_3_VK_FEATURES = std::array{
@@ -457,7 +427,7 @@ namespace hatsune
     };
 
     constexpr static std::array PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_CAPTURE_REPLAY_VK_FEATURES = std::array{
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_buffer_device_address_features.bufferDeviceAddressCaptureReplay),
+        offsetof(PhysicalDeviceFeaturesStruct, vulkan12.bufferDeviceAddressCaptureReplay),
     };
 
     constexpr static std::array PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_CAPTURE_REPLAY_VK_FEATURES = std::array{
@@ -467,8 +437,8 @@ namespace hatsune
     };
 
     constexpr static std::array PHYSICAL_DEVICE_VK_MEMORY_MODEL_VK_FEATURES = std::array{
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_vulkan_memory_model_features.vulkanMemoryModel),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_vulkan_memory_model_features.vulkanMemoryModelDeviceScope),
+        offsetof(PhysicalDeviceFeaturesStruct, vulkan12.vulkanMemoryModel),
+        offsetof(PhysicalDeviceFeaturesStruct, vulkan12.vulkanMemoryModelDeviceScope),
     };
 
     constexpr static std::array PHYSICAL_DEVICE_PIPELINE_LIBRARY_GROUP_HANDLES_VK_FEATURES = std::array{

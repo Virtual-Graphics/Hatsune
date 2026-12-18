@@ -162,6 +162,7 @@ struct hatsune::ImplCommandRecorder final : ImplHandle
         VkPipelineBindPoint bind_point = VK_PIPELINE_BIND_POINT_MAX_ENUM;
         u32 push_data_size = {};
         u64 sbt_id = {};
+        bool mesh = {};
     } current_pipeline;
 
     ImplTransientCommandArena* command_arena = {};
