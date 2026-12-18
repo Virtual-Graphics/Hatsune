@@ -36,6 +36,7 @@ namespace hatsune
         std::string_view name = {};
     };
 
+    using TaskBlasInfo = TaskBufferInfo;
     using TaskTlasInfo = TaskBufferInfo;
 
     struct TaskImageInfo
@@ -105,6 +106,21 @@ namespace hatsune
 
     struct TaskCompleteInfo
     {
+    };
+
+    /// Last submission made by this execution on each queue it used. The indices
+    /// can also be passed to CommandSubmitInfo::wait_queue_submit_indices via span().
+    struct TaskGraphExecution
+    {
+        FixedList<std::pair<Queue, u64>, MAX_TOTAL_QUEUE_COUNT> submissions = {};
+
+        void wait(Device const & device) const
+        {
+            for (auto const & [queue, index] : submissions.span())
+            {
+                device.wait_on_submit({.queue = queue, .queue_submit_index = index});
+            }
+        }
     };
 
     struct ExecutionInfo
@@ -256,6 +272,11 @@ namespace hatsune
             requires std::is_same_v<TaskHeadT, NoTaskHeadStruct>
         {
             return TInlineTask(name, TaskType::COMPUTE);
+        }
+        static auto AccelerationStructureBuild(std::string_view name) -> TInlineTask
+            requires std::is_same_v<TaskHeadT, NoTaskHeadStruct>
+        {
+            return TInlineTask(name, TaskType::ACCELERATION_STRUCTURE_BUILD);
         }
         static auto RayTracing(std::string_view name) -> TInlineTask
             requires std::is_same_v<TaskHeadT, NoTaskHeadStruct>
@@ -849,6 +870,11 @@ namespace hatsune
         return Task::Compute(name);
     }
 
+    inline auto AccelerationStructureBuildTask(std::string_view name) -> Task
+    {
+        return Task::AccelerationStructureBuild(name);
+    }
+
     inline auto RayTracingTask(std::string_view name) -> Task
     {
         return Task::RayTracing(name);
@@ -911,10 +937,14 @@ namespace hatsune
         DAXA_EXPORT_CXX auto register_image(ExternalTaskImage const & image) -> TaskImageView;
 
         DAXA_EXPORT_CXX auto create_task_buffer(TaskBufferInfo info) -> TaskBufferView;
+        /// Also declare a BLAS read in every task that traverses a TLAS referencing it.
+        /// The graph cannot infer that lifetime from the GPU address stored in the instance.
+        DAXA_EXPORT_CXX auto create_task_blas(TaskBlasInfo info) -> TaskBlasView;
         DAXA_EXPORT_CXX auto create_task_tlas(TaskTlasInfo info) -> TaskTlasView;
         DAXA_EXPORT_CXX auto create_task_image(TaskImageInfo info) -> TaskImageView;
 
         DAXA_EXPORT_CXX auto task_buffer_info(TaskBufferView const & task_buffer) -> TaskBufferInfo;
+        DAXA_EXPORT_CXX auto task_blas_info(TaskBlasView const & task_blas) -> TaskBlasInfo;
         DAXA_EXPORT_CXX auto task_tlas_info(TaskTlasView const & task_tlas) -> TaskTlasInfo;
         DAXA_EXPORT_CXX auto task_image_info(TaskImageView const & task_image) -> TaskImageInfo;
 
@@ -955,10 +985,11 @@ namespace hatsune
         // TODO: make move only. Return ExecutableTaskGraph.
         DAXA_EXPORT_CXX void complete(TaskCompleteInfo const & info);
 
-        DAXA_EXPORT_CXX void execute(ExecutionInfo const & info);
+        /// Submits asynchronously. Wait on the returned execution before reading results on the CPU.
+        DAXA_EXPORT_CXX auto execute(ExecutionInfo const & info) -> TaskGraphExecution;
 
         // Alternative to clear_buffer and clear_image, these functions are only for persistent resources and they can only be called AFTER recording.
-        // All persistent resources are automatically cleared to zero before the first graph execution.
+        // Persistent buffers and images are zeroed before first use. BLAS/TLAS must be built explicitly.
         DAXA_EXPORT_CXX void request_persistent_buffer_clear(TaskBufferView const & task_buffer);
         DAXA_EXPORT_CXX void request_persistent_image_clear(TaskImageView const & task_image);
 

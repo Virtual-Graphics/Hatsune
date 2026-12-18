@@ -1,0 +1,5 @@
+add_executable(hatsune_test_task_graph_submission main.cpp)
+target_link_libraries(hatsune_test_task_graph_submission PRIVATE hatsune::task_graph)
+add_test(NAME task_graph_submission COMMAND hatsune_test_task_graph_submission)
+hatsune_gpu_tests(task_graph_submission)
+set_property(TEST task_graph_submission APPEND PROPERTY LABELS task_graph)

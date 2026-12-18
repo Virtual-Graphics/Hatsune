@@ -191,6 +191,9 @@ struct daxa_ImplDevice final : public ImplHandle
     void zombify_tlas(TlasId id);
     void zombify_blas(BlasId id);
 
+    auto create_as_from_block(MemoryBlockBlasInfo const & info, BlasId & id) -> daxa_Result;
+    auto create_as_from_block(MemoryBlockTlasInfo const & info, TlasId & id) -> daxa_Result;
+
     static auto create_2(daxa_Instance instance, daxa_DeviceInfo2 const & info, struct ImplPhysicalDevice const & physical_device, daxa_DeviceProperties const & properties, daxa_Device device) -> daxa_Result;
     static void zero_ref_callback(ImplHandle const * handle);
 };

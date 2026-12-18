@@ -969,27 +969,29 @@ auto daxa_dvc_create_buffer_from_memory_block(daxa_Device self, daxa_MemoryBlock
     return create_buffer_helper(self, &info->buffer_info, out_id, *info->memory_block, info->offset);
 }
 
-auto daxa_dvc_create_tlas_from_memory_block(daxa_Device self, daxa_MemoryBlockTlasInfo const * info, daxa_TlasId * out_id) -> daxa_Result
+static auto create_as_from_memory_block(daxa_Device device, auto & slots, VkAccelerationStructureTypeKHR type,
+                                        auto const & info, MemoryBlock & block, usize offset, auto & id) -> daxa_Result
 {
-    auto buffer_info = daxa_BufferInfo{
-        .size = info->tlas_info.size,
-        .memory_flags = DAXA_MEMORY_FLAG_NONE,
-        .name = info->tlas_info.name,
-    };
-    daxa_BufferId buffer = {};
-    daxa_Result result = create_buffer_helper(self, &buffer_info, &buffer, *info->memory_block, info->offset);
+    daxa_BufferInfo const buffer_info{.size = info.size, .name = info.name};
+    BufferId buffer = {};
+    auto const result = create_buffer_helper(device, &buffer_info, &buffer, block.get(), offset);
     _DAXA_RETURN_IF_ERROR(result, result);
 
-    u64 const buffer_offset = 0u; // the offset is used for sub allocating the memory block, the tlas is the whole buffer
-    return create_acceleration_structure_helper(
-        self,
-        self->gpu_sro_table.tlas_slots,
-        VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-        info->tlas_info,
-        &buffer,
-        &buffer_offset,
-        out_id,
-        true);
+    // The block offset has already been applied. The AS owns the entire bound buffer.
+    u64 const buffer_offset = 0;
+    return create_acceleration_structure_helper(device, slots, type, info, &buffer, &buffer_offset, &id, true);
+}
+
+auto daxa_ImplDevice::create_as_from_block(MemoryBlockBlasInfo const & info, BlasId & id) -> daxa_Result
+{
+    return create_as_from_memory_block(this, gpu_sro_table.blas_slots, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                                       std::bit_cast<daxa_BlasInfo>(info.blas_info), info.memory_block, info.offset, id);
+}
+
+auto daxa_ImplDevice::create_as_from_block(MemoryBlockTlasInfo const & info, TlasId & id) -> daxa_Result
+{
+    return create_as_from_memory_block(this, gpu_sro_table.tlas_slots, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
+                                       std::bit_cast<daxa_TlasInfo>(info.tlas_info), info.memory_block, info.offset, id);
 }
 
 auto daxa_dvc_create_image_from_block(daxa_Device self, daxa_MemoryBlockImageInfo const * info, daxa_ImageId * out_id) -> daxa_Result
@@ -1777,6 +1779,19 @@ auto daxa_dvc_collect_garbage(daxa_Device self) -> daxa_Result
             zombies.pop_back();
         }
     };
+    // Retire acceleration structures before their storage buffers and memory blocks.
+    check_and_cleanup_gpu_resources(
+        self->tlas_zombies,
+        [&](auto id)
+        {
+            self->cleanup_tlas(id);
+        });
+    check_and_cleanup_gpu_resources(
+        self->blas_zombies,
+        [&](auto id)
+        {
+            self->cleanup_blas(id);
+        });
     check_and_cleanup_gpu_resources(
         self->buffer_zombies,
         [&](auto id)
@@ -1800,18 +1815,6 @@ auto daxa_dvc_collect_garbage(daxa_Device self) -> daxa_Result
         [&](auto id)
         {
             self->cleanup_sampler(id);
-        });
-    check_and_cleanup_gpu_resources(
-        self->tlas_zombies,
-        [&](auto id)
-        {
-            self->cleanup_tlas(id);
-        });
-    check_and_cleanup_gpu_resources(
-        self->blas_zombies,
-        [&](auto id)
-        {
-            self->cleanup_blas(id);
         });
     check_and_cleanup_gpu_resources(
         self->pipeline_zombies,
@@ -3082,7 +3085,7 @@ void zombiefy(daxa_Device self, T id, auto & slots, auto & zombies)
         if (slot.owns_buffer)
         {
             [[maybe_unused]] auto result = daxa_dvc_destroy_buffer(self, slot.buffer_id);
-            DAXA_DBG_ASSERT_TRUE_M(result == DAXA_RESULT_SUCCESS, "Tlas owned buffer could not be destroyed.");
+            DAXA_DBG_ASSERT_TRUE_M(result == DAXA_RESULT_SUCCESS, "Acceleration structure owned buffer could not be destroyed.");
         }
     }
     u64 const submit_timeline_value = self->global_submit_timeline.load(std::memory_order::relaxed);

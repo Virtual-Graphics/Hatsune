@@ -427,6 +427,13 @@ namespace hatsune
         usize offset = {};
     };
 
+    struct MemoryBlockBlasInfo
+    {
+        BlasInfo blas_info = {};
+        MemoryBlock & memory_block;
+        usize offset = {};
+    };
+
     struct MemoryBlockTlasInfo
     {
         TlasInfo tlas_info = {};
@@ -578,6 +585,7 @@ namespace hatsune
         [[nodiscard]] auto create_buffer(BufferInfo const & info) -> BufferId;
         [[nodiscard]] auto create_image(ImageInfo const & info) -> ImageId;
         [[nodiscard]] auto create_buffer_from_memory_block(MemoryBlockBufferInfo const & info) -> BufferId;
+        [[nodiscard]] auto create_blas_from_memory_block(MemoryBlockBlasInfo const & info) -> BlasId;
         [[nodiscard]] auto create_tlas_from_memory_block(MemoryBlockTlasInfo const & info) -> TlasId;
         [[nodiscard]] auto create_image_from_memory_block(MemoryBlockImageInfo const & info) -> ImageId;
         [[nodiscard]] auto create_image_view(ImageViewInfo const & info) -> ImageViewId;
@@ -589,6 +597,8 @@ namespace hatsune
         [[nodiscard]] auto create(BufferInfo const & info) { return create_buffer(info); }
         [[nodiscard]] auto create(ImageInfo const & info) { return create_image(info); }
         [[nodiscard]] auto create(MemoryBlockBufferInfo const & info) { return create_buffer_from_memory_block(info); }
+        [[nodiscard]] auto create(MemoryBlockBlasInfo const & info) { return create_blas_from_memory_block(info); }
+        [[nodiscard]] auto create(MemoryBlockTlasInfo const & info) { return create_tlas_from_memory_block(info); }
         [[nodiscard]] auto create(MemoryBlockImageInfo const & info) { return create_image_from_memory_block(info); }
         [[nodiscard]] auto create(ImageViewInfo const & info) { return create_image_view(info); }
         [[nodiscard]] auto create(SamplerInfo const & info) { return create_sampler(info); }

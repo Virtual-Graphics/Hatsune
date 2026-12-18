@@ -273,7 +273,7 @@ namespace hatsune
         {
         }
         template <typename T2>
-            requires std::same_as<T2, std::remove_cv_t<T>>
+            requires std::is_convertible_v<T2 (*)[], T (*)[]>
         Span(std::span<T2> const & in) : m_data{in.data()}, m_size{in.size()}
         {
         }

@@ -256,6 +256,7 @@ namespace hatsune
         RASTER,
         COMPUTE,
         RAY_TRACING,
+        ACCELERATION_STRUCTURE_BUILD,
         TRANSFER
     };
 

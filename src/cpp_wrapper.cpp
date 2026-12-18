@@ -66,7 +66,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(LineRasterInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockBufferInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockImageInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockTlasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryToImageCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(PresentInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(PushConstantInfo);
@@ -455,15 +454,17 @@ namespace hatsune
         return id;
     }
 
+    auto Device::create_blas_from_memory_block(MemoryBlockBlasInfo const & info) -> BlasId
+    {
+        BlasId id = {};
+        check_result(object->create_as_from_block(info, id), "failed to create BLAS from memory block");
+        return id;
+    }
+
     auto Device::create_tlas_from_memory_block(MemoryBlockTlasInfo const & info) -> TlasId
     {
         TlasId id = {};
-        check_result(
-            daxa_dvc_create_tlas_from_memory_block(
-                r_cast<daxa_Device>(this->object),
-                r_cast<daxa_MemoryBlockTlasInfo const *>(&info),
-                r_cast<daxa_TlasId *>(&id)),
-            "failed to create tlas from memory block");
+        check_result(object->create_as_from_block(info, id), "failed to create TLAS from memory block");
         return id;
     }
 

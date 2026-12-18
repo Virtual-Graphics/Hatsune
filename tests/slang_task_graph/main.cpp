@@ -62,8 +62,7 @@ auto main(int argc, char ** argv) -> int
                            .executes([](hatsune::TaskInterface) {}));
         graph.submit({});
         graph.complete({});
-        graph.execute({});
-        device.wait_idle();
+        graph.execute({}).wait(device);
     }
 
     auto const * values = device.buffer_host_address_as<hatsune::u32>(readback).value();

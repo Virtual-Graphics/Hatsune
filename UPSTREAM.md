@@ -15,5 +15,6 @@ Hatsune 直接修改 Daxa 的实现，保留上游 Git 历史。资源 ID、Bind
 - 改为 C++23、`hatsune::` 命名空间和 `hatsune::core` 等模块化构建目标，公共头文件位于 `include/hatsune/`。不提供兼容 Daxa 的 C ABI。
 - 只保留 Slang 前端，拆开核心运行库与运行时着色器编译器。移除旧的 C、GLSL 等示例及未迁移的 ImGui、资源查看器和 FSR2 集成；其原始实现仍可在上游提交中查阅。
 - 以 Vulkan 1.4 为基线，分开检测加速结构、Ray Query、Ray Tracing Pipeline 与间接发射能力。调整默认 SBT 的分组、对齐和多 RayGen 存储，新增 CPU 与真实 GPU 回归。
+- 扩展 TaskGraph，使图可以分配 BLAS，显式声明加速结构构建任务，并返回每次执行的队列提交序号。
 
 `src/backend/` 和部分宏、内部函数名仍延续 Daxa 的实现方式。它们是迁移中的私有实现，不是面向用户的第二套 API。追溯某个文件时，可使用 `git log --follow -- <path>` 或 `git show fbfb358c:<upstream-path>`。

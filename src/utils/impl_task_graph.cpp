@@ -151,6 +151,7 @@ namespace hatsune
         case TaskType::GENERAL: return "GENERAL";
         case TaskType::RASTER: return "RASTER";
         case TaskType::COMPUTE: return "COMPUTE";
+        case TaskType::ACCELERATION_STRUCTURE_BUILD: return "ACCELERATION_STRUCTURE_BUILD";
         case TaskType::RAY_TRACING: return "RAY_TRACING";
         case TaskType::TRANSFER: return "TRANSFER";
         default: return "UNKNOWN";
@@ -242,6 +243,7 @@ namespace hatsune
         case TaskType::GENERAL: return TaskStages::NONE;
         case TaskType::RASTER: return TaskStages::RASTER_SHADER;
         case TaskType::COMPUTE: return TaskStages::COMPUTE_SHADER;
+        case TaskType::ACCELERATION_STRUCTURE_BUILD: return TaskStages::AS_BUILD;
         case TaskType::RAY_TRACING: return TaskStages::RAY_TRACING_SHADER;
         case TaskType::TRANSFER: return TaskStages::TRANSFER;
         default: return TaskStages::NONE;
@@ -476,20 +478,6 @@ namespace hatsune
         TaskAccessConcurrency const concurrent = (static_cast<u8>(taccess.type) & static_cast<u8>(TaskAccessType::CONCURRENT_BIT)) != 0 ? TaskAccessConcurrency::CONCURRENT : TaskAccessConcurrency::EXCLUSIVE;
         Access const access = Access{task_stage_to_pipeline_stage(taccess.stage), to_access_type(taccess.type)};
         return {access, concurrent};
-    }
-
-    auto task_access_type_to_access_type(TaskAccessType const & taccess_type) -> AccessTypeFlags
-    {
-        AccessTypeFlags ret = {};
-        if ((static_cast<u32>(taccess_type) & static_cast<u32>(TaskAccessType::READ)) != 0)
-        {
-            ret |= AccessTypeFlagBits::READ;
-        }
-        if ((static_cast<u32>(taccess_type) & static_cast<u32>(TaskAccessType::WRITE)) != 0)
-        {
-            ret |= AccessTypeFlagBits::WRITE;
-        }
-        return ret;
     }
 
     /// =======================================
@@ -1026,12 +1014,13 @@ namespace hatsune
     {
         DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "completed task graphs can not record new tasks");
         DAXA_DBG_ASSERT_TRUE_M(!impl.name_to_resource_table.contains(name), "task buffer names must be unique");
+        DAXA_DBG_ASSERT_TRUE_M(lifetime_type != TaskResourceLifetimeType::EXTERNAL, "Use register_buffer, register_blas or register_tlas for external resources");
 
         ImplTaskResource buffer = {};
         buffer.name = impl.task_memory.allocate_copy_string(name);
         buffer.kind = kind;
         buffer.external = {};
-        buffer.lifetime_type = lifetime_type,
+        buffer.lifetime_type = lifetime_type;
         buffer.id = {};
         buffer.info.buffer.size = size;
 
@@ -1061,13 +1050,19 @@ namespace hatsune
 
     auto TaskGraph::create_task_buffer(TaskBufferInfo info) -> TaskBufferView
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *object;
         return TaskBufferView{.task_graph_index = impl.unique_index, .index = create_buffer_helper(impl, TaskResourceKind::BUFFER, info.size, info.lifetime_type, info.name)};
+    }
+
+    auto TaskGraph::create_task_blas(TaskBlasInfo info) -> TaskBlasView
+    {
+        auto & impl = *object;
+        return TaskBlasView{.task_graph_index = impl.unique_index, .index = create_buffer_helper(impl, TaskResourceKind::BLAS, info.size, info.lifetime_type, info.name)};
     }
 
     auto TaskGraph::create_task_tlas(TaskTlasInfo info) -> TaskTlasView
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *object;
         return TaskTlasView{.task_graph_index = impl.unique_index, .index = create_buffer_helper(impl, TaskResourceKind::TLAS, info.size, info.lifetime_type, info.name)};
     }
 
@@ -1127,34 +1122,31 @@ namespace hatsune
 
     auto validate_resource_view_is_owned_by_graph(ImplTaskGraph & impl, auto transient)
     {
-        [[maybe_unused]] bool const is_external = !transient.is_external() && impl.resources[transient.index].external != nullptr;
-        DAXA_DBG_ASSERT_TRUE_M(!is_external, "ERROR: TaskGraph can only return task image infos for non external resources!");
         DAXA_DBG_ASSERT_TRUE_M(transient.task_graph_index == impl.unique_index, "ERROR: Given resource view was created by different TaskGraph!");
         DAXA_DBG_ASSERT_TRUE_M(transient.index < impl.resources.size(), "ERROR: Given resource view is invalid!");
+        DAXA_DBG_ASSERT_TRUE_M(impl.resources[transient.index].external == nullptr, "TaskGraph can only return info for graph-owned resources");
+    }
+
+    static auto graph_buffer_info(ImplTaskGraph & impl, auto view) -> TaskBufferInfo
+    {
+        validate_resource_view_is_owned_by_graph(impl, view);
+        auto const & resource = impl.resources[view.index];
+        return {.size = resource.info.buffer.size, .lifetime_type = resource.lifetime_type, .name = resource.name};
     }
 
     auto TaskGraph::task_buffer_info(TaskBufferView const & task_buffer) -> TaskBufferInfo
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
-        validate_resource_view_is_owned_by_graph(impl, task_buffer);
-
-        return TaskBufferInfo{
-            .size = impl.resources[task_buffer.index].info.buffer.size,
-            .lifetime_type = impl.resources[task_buffer.index].lifetime_type,
-            .name = impl.resources[task_buffer.index].name,
-        };
+        return graph_buffer_info(*object, task_buffer);
     }
 
-    auto TaskGraph::task_tlas_info(TaskTlasView const & task_blas) -> TaskTlasInfo
+    auto TaskGraph::task_blas_info(TaskBlasView const & task_blas) -> TaskBlasInfo
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
-        validate_resource_view_is_owned_by_graph(impl, task_blas);
+        return graph_buffer_info(*object, task_blas);
+    }
 
-        return TaskTlasInfo{
-            .size = impl.resources[task_blas.index].info.buffer.size,
-            .lifetime_type = impl.resources[task_blas.index].lifetime_type,
-            .name = impl.resources[task_blas.index].name,
-        };
+    auto TaskGraph::task_tlas_info(TaskTlasView const & task_tlas) -> TaskTlasInfo
+    {
+        return graph_buffer_info(*object, task_tlas);
     }
 
     auto TaskGraph::task_image_info(TaskImageView const & task_image) -> TaskImageInfo
@@ -1305,7 +1297,7 @@ namespace hatsune
     {
         ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
 
-        DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: all persistent resources are automatically cleared before the first execution.");
+        DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: persistent buffers and images are automatically cleared before the first execution.");
 
         TaskAttachmentInfo attachment = TaskBufferAttachmentInfo{.name = "persistent buffer clear request", .view = task_buffer};
         validate_and_translate_view(impl, attachment, "request_persistent_buffer_clear", 0);
@@ -1328,7 +1320,7 @@ namespace hatsune
     {
         ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
 
-        DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: all persistent resources are automatically cleared before the first execution.");
+        DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: persistent buffers and images are automatically cleared before the first execution.");
 
         TaskAttachmentInfo attachment = TaskImageAttachmentInfo{.name = "persistent image clear request", .view = task_image};
         validate_and_translate_view(impl, attachment, "request_persistent_image_clear", 0);
@@ -1602,7 +1594,7 @@ namespace hatsune
         }
         TaskAttachmentInfo & attachment_info = task.attachments[attach_i];
 
-        DAXA_DBG_ASSERT_TRUE_M(!attachment_info.value.image.translated_view.is_null(), "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NULL ATTACHMENTS!");
+        DAXA_DBG_ASSERT_TRUE_M(task.attachment_resources[attach_i].first == &resource, "Cannot patch an unrelated attachment");
         DAXA_DBG_ASSERT_TRUE_M(resource.external != nullptr || resource.lifetime_type == TaskResourceLifetimeType::PERSISTENT_DOUBLE_BUFFER, "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NON EXTERNAL, NON DOUBLE BUFFER RESOURCE ATTACHMENTS!");
 
         switch (attachment_info.type)
@@ -1641,7 +1633,7 @@ namespace hatsune
             return;
         }
 
-        DAXA_DBG_ASSERT_TRUE_M(!attachment_info.value.image.translated_view.is_null(), "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NULL ATTACHMENTS!");
+        DAXA_DBG_ASSERT_TRUE_M(task.attachment_resources[attach_i].first == &resource, "Cannot patch an unrelated attachment");
         DAXA_DBG_ASSERT_TRUE_M(resource.external != nullptr || resource.lifetime_type == TaskResourceLifetimeType::PERSISTENT_DOUBLE_BUFFER, "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NON EXTERNAL, NON DOUBLE BUFFER RESOURCE ATTACHMENTS!");
 
         if (attachment_info.value.image.is_mip_array)
@@ -1720,7 +1712,7 @@ namespace hatsune
         TaskAttachmentInfo const & attachment_info = task.attachments[attach_i];
         auto asb_section = task.attachment_shader_blob_sections[attach_i];
 
-        DAXA_DBG_ASSERT_TRUE_M(!attachment_info.value.image.translated_view.is_null(), "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NULL ATTACHMENTS!");
+        DAXA_DBG_ASSERT_TRUE_M(task.attachment_resources[attach_i].first == &resource, "Cannot patch an unrelated attachment");
         DAXA_DBG_ASSERT_TRUE_M(resource.external != nullptr || resource.lifetime_type == TaskResourceLifetimeType::PERSISTENT_DOUBLE_BUFFER, "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NON EXTERNAL, NON DOUBLE BUFFER RESOURCE ATTACHMENTS!");
 
         switch (attachment_info.type)
@@ -1828,6 +1820,9 @@ namespace hatsune
             allowed_pipeline_stages = std::bit_cast<PipelineStageFlags>(allowed_stages);
             break;
         }
+        case TaskType::ACCELERATION_STRUCTURE_BUILD:
+            allowed_pipeline_stages = PipelineStageFlagBits::ACCELERATION_STRUCTURE_BUILD;
+            break;
         case TaskType::RAY_TRACING:
         {
             static constexpr TaskStages allowed_stages = TaskStages::RAY_TRACING_SHADER |
@@ -1838,9 +1833,7 @@ namespace hatsune
         }
         case TaskType::TRANSFER:
         {
-            static constexpr TaskStages allowed_stages = TaskStages::TRANSFER |
-                                                         TaskStages::HOST |
-                                                         TaskStages::AS_BUILD;
+            static constexpr TaskStages allowed_stages = TaskStages::TRANSFER | TaskStages::HOST;
             allowed_pipeline_stages = std::bit_cast<PipelineStageFlags>(allowed_stages);
             break;
         }
@@ -1879,9 +1872,7 @@ namespace hatsune
         }
         case QueueType::TRANSFER:
         {
-            static constexpr TaskStages allowed_stages = TaskStages::TRANSFER |
-                                                         TaskStages::HOST |
-                                                         TaskStages::AS_BUILD;
+            static constexpr TaskStages allowed_stages = TaskStages::TRANSFER | TaskStages::HOST;
             allowed_pipeline_stages = std::bit_cast<PipelineStageFlags>(allowed_stages);
             break;
         }
@@ -2017,6 +2008,18 @@ namespace hatsune
         };
     }
 
+    static auto translated_resource_index(TaskAttachmentInfo const & attachment) -> u32
+    {
+        switch (attachment.type)
+        {
+        case TaskAttachmentType::BUFFER: return attachment.value.buffer.translated_view.index;
+        case TaskAttachmentType::BLAS: return attachment.value.blas.translated_view.index;
+        case TaskAttachmentType::TLAS: return attachment.value.tlas.translated_view.index;
+        case TaskAttachmentType::IMAGE: return attachment.value.image.translated_view.index;
+        default: return ~0u;
+        }
+    }
+
     void TaskGraph::complete(TaskCompleteInfo const & /*unused*/)
     {
         ImplTaskGraph & impl = *r_cast<ImplTaskGraph *>(this->object);
@@ -2075,26 +2078,10 @@ namespace hatsune
 
                     if (attachment.type == other_attachment.type)
                     {
-                        u32 resource_index = {};
-                        u32 other_resource_index = {};
-                        [[maybe_unused]] char const * attachment_name = {};
-                        [[maybe_unused]] char const * other_attachment_name = {};
-                        if (attachment.type != TaskAttachmentType::IMAGE)
-                        {
-                            // buffer, blas, tlas attach infos are identical memory layout :)
-                            resource_index = attachment.value.buffer.translated_view.index;
-                            other_resource_index = other_attachment.value.buffer.translated_view.index;
-                            attachment_name = attachment.value.buffer.name;
-                            other_attachment_name = other_attachment.value.buffer.name;
-                        }
-                        else
-                        {
-                            resource_index = attachment.value.image.translated_view.index;
-                            other_resource_index = other_attachment.value.image.translated_view.index;
-                            attachment_name = attachment.value.image.name;
-                            other_attachment_name = other_attachment.value.image.name;
-                        }
-
+                        u32 const resource_index = translated_resource_index(attachment);
+                        u32 const other_resource_index = translated_resource_index(other_attachment);
+                        [[maybe_unused]] auto const * attachment_name = attachment.value.common.name;
+                        [[maybe_unused]] auto const * other_attachment_name = other_attachment.value.common.name;
                         [[maybe_unused]] bool const either_resource_null = resource_index == ~0u || other_resource_index == ~0u;
                         DAXA_DBG_ASSERT_TRUE_M(
                             resource_index != other_resource_index || either_resource_null,
@@ -2133,78 +2120,47 @@ namespace hatsune
                 task.attachment_access_groups[attach_i] = {nullptr, ~0u}; // Zero init attachment_access_groups. Only non-null attachments are assigned access groups later.
                 task.attachment_resources[attach_i] = {nullptr, ~0u};
 
-                TaskAccessType access_type = {};
-                ArenaDynamicArray8k<TmpAccessGroup> * access_timeline = nullptr;
-                u32 * latest_access_submit_index = nullptr;
-                TaskStages attachment_stages = {};
-                ImplTaskResource * resource = nullptr;
-                u32 resource_index = ~0u;
-                if (attachment.type != TaskAttachmentType::IMAGE)
+                u32 const resource_index = translated_resource_index(attachment);
+                if (resource_index == ~0u)
                 {
-                    // buffer, blas, tlas attach infos are identical memory layout :)
-                    access_type = attachment.value.buffer.task_access.type;
-                    if (!attachment.value.buffer.translated_view.is_null())
+                    continue;
+                }
+
+                auto & resource = impl.resources[resource_index];
+                task.attachment_resources[attach_i] = {&resource, resource_index};
+                auto const access = attachment.value.common.task_access;
+                if (attachment.type == TaskAttachmentType::IMAGE)
+                {
+                    resource.info.image.usage |= access_to_image_usage(access);
+                    if (attachment.value.image.view_type == ImageViewType::CUBE)
                     {
-                        resource_index = attachment.value.buffer.translated_view.index;
-                        access_timeline = &tmp_resource_access_timelines[resource_index];
-                        latest_access_submit_index = &tmp_resource_latest_submit_access[resource_index];
-                        attachment_stages = attachment.value.buffer.task_access.stage;
-                        resource = &impl.resources[resource_index];
+                        resource.info.image.flags |= ImageCreateFlagBits::COMPATIBLE_CUBE;
+                    }
+                    if (attachment.value.image.view_type == ImageViewType::REGULAR_2D_ARRAY && resource.info.image.dimensions == 3u)
+                    {
+                        resource.info.image.flags |= ImageCreateFlagBits::COMPATIBLE_2D_ARRAY;
                     }
                 }
-                else
+
+                auto & timeline = tmp_resource_access_timelines[resource_index];
+                auto & latest_submit = tmp_resource_latest_submit_access[resource_index];
+                if (timeline.size() == 0 || !are_accesses_compatible(timeline.back().type, access.type) || latest_submit != task.submit_index)
                 {
-                    access_type = attachment.value.image.task_access.type;
-                    if (!attachment.value.image.translated_view.is_null())
-                    {
-                        resource_index = attachment.value.image.translated_view.index;
-                        access_timeline = &tmp_resource_access_timelines[resource_index];
-                        latest_access_submit_index = &tmp_resource_latest_submit_access[resource_index];
-                        resource = &impl.resources[resource_index];
-                        resource->info.image.usage |= access_to_image_usage(attachment.value.image.task_access);
-                        if (attachment.value.image.view_type == ImageViewType::CUBE)
-                        {
-                            resource->info.image.flags |= ImageCreateFlagBits::COMPATIBLE_CUBE;
-                        }
-                        if (attachment.value.image.view_type == ImageViewType::REGULAR_2D_ARRAY && resource->info.image.dimensions == 3u)
-                        {
-                            resource->info.image.flags |= ImageCreateFlagBits::COMPATIBLE_2D_ARRAY;
-                        }
-                        attachment_stages = attachment.value.image.task_access.stage;
-                    }
+                    timeline.push_back(TmpAccessGroup{
+                        .type = access.type,
+                        .tasks = ArenaDynamicArray8k<TaskAttachmentAccess>(&tmp_memory),
+                    });
                 }
-                task.attachment_resources[attach_i] = {resource, resource_index};
+                latest_submit = task.submit_index;
+                auto & group = timeline.back();
+                group.tasks.push_back(TaskAttachmentAccess{&task, task_i, attach_i});
+                group.stages = group.stages | access.stage;
 
-                if (access_timeline != nullptr && latest_access_submit_index != nullptr)
-                {
-                    bool const append_new_group =
-                        access_timeline->size() == 0 ||
-                        !are_accesses_compatible(access_timeline->back().type, access_type) ||
-                        *latest_access_submit_index != task.submit_index;
-                    if (append_new_group)
-                    {
-                        access_timeline->push_back(TmpAccessGroup{
-                            .stages = {},
-                            .type = access_type,
-                            .queue_bits = 0u,
-                            .tasks = ArenaDynamicArray8k<TaskAttachmentAccess>(&tmp_memory),
-                        });
-                    }
-
-                    *latest_access_submit_index = task.submit_index;
-                    access_timeline->back().tasks.push_back(TaskAttachmentAccess{&task, task_i, attach_i});
-                    access_timeline->back().stages = access_timeline->back().stages | attachment_stages;
-
-                    u32 queue_bit = (1u << queue_to_queue_index(task.queue)); // set queue bit to every relevant field:
-                    // AccessGroup:
-                    access_timeline->back().queue_bits |= queue_bit;
-                    // Resource:
-                    resource->queue_bits |= queue_bit;
-                    // Submit:
-                    impl.submits[task.submit_index].queue_bits |= queue_bit;
-                    // TaskGraph:
-                    impl.queue_bits |= queue_bit;
-                }
+                u32 const queue_bit = queue_index_to_queue_bit(queue_to_queue_index(task.queue));
+                group.queue_bits |= queue_bit;
+                resource.queue_bits |= queue_bit;
+                impl.submits[task.submit_index].queue_bits |= queue_bit;
+                impl.queue_bits |= queue_bit;
             }
         }
 
@@ -2407,35 +2363,22 @@ namespace hatsune
             }
             for (u32 attach_i = 0; attach_i < task.attachments.size(); ++attach_i)
             {
-                TaskAttachmentInfo const & attachment = task.attachments[attach_i];
+                auto const [resource, resource_index] = task.attachment_resources[attach_i];
+                if (resource == nullptr)
+                {
+                    continue;
+                }
                 AccessGroup const * access_group = task.attachment_access_groups[attach_i].first;
-
-                TmpLatestAccessGroup * tmp_latest_access_group = nullptr;
-                if (attachment.type != TaskAttachmentType::IMAGE)
+                auto & latest = tmp_minsh_resource_latest_access_groups[resource_index];
+                if (latest.access_group != nullptr)
                 {
-                    // buffer, blas, tlas attach infos are identical memory layout :)
-                    if (!attachment.value.buffer.translated_view.is_null())
+                    if (latest.access_group == access_group)
                     {
-                        tmp_latest_access_group = &tmp_minsh_resource_latest_access_groups[attachment.value.buffer.translated_view.index];
-                    }
-                }
-                else
-                {
-                    if (!attachment.value.image.translated_view.is_null())
-                    {
-                        tmp_latest_access_group = &tmp_minsh_resource_latest_access_groups[attachment.value.image.translated_view.index];
-                    }
-                }
-
-                if (tmp_latest_access_group != nullptr && tmp_latest_access_group->access_group != nullptr)
-                {
-                    if (tmp_latest_access_group->access_group == access_group)
-                    {
-                        min_batch_index = std::max(min_batch_index, tmp_latest_access_group->min_batch_index);
+                        min_batch_index = std::max(min_batch_index, latest.min_batch_index);
                     }
                     else
                     {
-                        min_batch_index = std::max(min_batch_index, tmp_latest_access_group->max_batch_index + 1);
+                        min_batch_index = std::max(min_batch_index, latest.max_batch_index + 1);
                     }
                 }
             }
@@ -2443,36 +2386,20 @@ namespace hatsune
             // Update tmp latest access groups
             for (u32 attach_i = 0; attach_i < task.attachments.size(); ++attach_i)
             {
-                TaskAttachmentInfo const & attachment = task.attachments[attach_i];
+                auto const [resource, resource_index] = task.attachment_resources[attach_i];
+                if (resource == nullptr)
+                {
+                    continue;
+                }
                 AccessGroup const * access_group = task.attachment_access_groups[attach_i].first;
-
-                TmpLatestAccessGroup * tmp_latest_access_group = nullptr;
-                if (attachment.type != TaskAttachmentType::IMAGE)
+                auto & latest = tmp_minsh_resource_latest_access_groups[resource_index];
+                // Remember the first possible batch when the access group changes.
+                if (latest.access_group != access_group)
                 {
-                    // buffer, blas, tlas attach infos are identical memory layout :)
-                    if (!attachment.value.buffer.translated_view.is_null())
-                    {
-                        tmp_latest_access_group = &tmp_minsh_resource_latest_access_groups[attachment.value.buffer.translated_view.index];
-                    }
+                    latest.min_batch_index = latest.max_batch_index + 1;
                 }
-                else
-                {
-                    if (!attachment.value.image.translated_view.is_null())
-                    {
-                        tmp_latest_access_group = &tmp_minsh_resource_latest_access_groups[attachment.value.image.translated_view.index];
-                    }
-                }
-
-                if (tmp_latest_access_group != nullptr)
-                {
-                    // Remember the first possible batch we can go in when the access group changed.
-                    if (tmp_latest_access_group->access_group != access_group)
-                    {
-                        tmp_latest_access_group->min_batch_index = tmp_latest_access_group->max_batch_index + 1;
-                    }
-                    tmp_latest_access_group->max_batch_index = std::max(tmp_latest_access_group->max_batch_index, min_batch_index);
-                    tmp_latest_access_group->access_group = access_group;
-                }
+                latest.max_batch_index = std::max(latest.max_batch_index, min_batch_index);
+                latest.access_group = access_group;
             }
 
             // Update batches
@@ -3084,7 +3011,11 @@ namespace hatsune
             }
             break;
             case TaskResourceKind::BLAS:
-                DAXA_DBG_ASSERT_TRUE_M(false, "IMPOSSIBLE CASE! THERE IS NO SUPPORT FOR GRAPH OWNED TASK BLAS!");
+                allocation.resource->id.blas = impl.info.device.create_blas_from_memory_block({
+                    .blas_info = {.size = allocation.resource->info.buffer.size, .name = allocation.resource->name},
+                    .memory_block = impl.resource_memory_block,
+                    .offset = allocation.offset,
+                });
                 break;
             case TaskResourceKind::IMAGE:
             {
@@ -3263,7 +3194,7 @@ namespace hatsune
             auto const submit_index = first_access_group.tasks[0].task->submit_index;
             auto const queue_index = queue_bits_to_first_queue_index(first_access_group.queue_bits);
             auto const stages = task_stage_to_pipeline_stage(first_access_group.stages);
-            auto const access_type_flags = task_access_type_to_access_type(first_access_group.type);
+            auto const access_type_flags = to_access_type(first_access_group.type);
             DAXA_DBG_ASSERT_TRUE_M(impl.submits[submit_index].final_schedule_first_batch <= first_access_group.final_schedule_first_batch, "IMPOSSIBLE CASE! COULD INDICATE ERROR IN SUBMIT CONSTRUCTION PHASE!");
             auto const submit_local_batch_index = first_access_group.final_schedule_first_batch - impl.submits[submit_index].final_schedule_first_batch;
 
@@ -3288,7 +3219,7 @@ namespace hatsune
                 bool const same_queue = other_last_access_group.queue_bits == first_access_group.queue_bits;
                 if (other_used_before && same_submit && same_queue)
                 {
-                    aliased_src_access = aliased_src_access | Access{task_stage_to_pipeline_stage(other_last_access_group.stages), task_access_type_to_access_type(other_last_access_group.type)};
+                    aliased_src_access = aliased_src_access | Access{task_stage_to_pipeline_stage(other_last_access_group.stages), to_access_type(other_last_access_group.type)};
                 }
             }
 
@@ -3324,8 +3255,8 @@ namespace hatsune
             {
                 AccessGroup & first_ag = resource.access_timeline[ag - 1];
                 AccessGroup & second_ag = resource.access_timeline[ag];
-                auto const first_ag_access = Access{task_stage_to_pipeline_stage(first_ag.stages), task_access_type_to_access_type(first_ag.type)};
-                auto const second_ag_access = Access{task_stage_to_pipeline_stage(second_ag.stages), task_access_type_to_access_type(second_ag.type)};
+                auto const first_ag_access = Access{task_stage_to_pipeline_stage(first_ag.stages), to_access_type(first_ag.type)};
+                auto const second_ag_access = Access{task_stage_to_pipeline_stage(second_ag.stages), to_access_type(second_ag.type)};
 
                 // If access 0 and access 1 are between two different queues, memory and execution dependencies are done via semaphores.
                 // In this case, we generate no barrier at all.
@@ -3479,7 +3410,10 @@ namespace hatsune
                 impl.external_resources[tmp_current_external_resource++] = std::pair{&impl.resources[r], r};
             }
 
-            if (impl.resources[r].lifetime_type == TaskResourceLifetimeType::PERSISTENT || impl.resources[r].lifetime_type == TaskResourceLifetimeType::PERSISTENT_DOUBLE_BUFFER)
+            // Acceleration structures must be built before use, never zero-filled.
+            auto const & resource = impl.resources[r];
+            bool const clearable = resource.kind == TaskResourceKind::BUFFER || resource.kind == TaskResourceKind::IMAGE;
+            if (clearable && (resource.lifetime_type == TaskResourceLifetimeType::PERSISTENT || resource.lifetime_type == TaskResourceLifetimeType::PERSISTENT_DOUBLE_BUFFER))
             {
                 impl.resources[r].clear_request_index = impl.resource_clear_request_count;
                 impl.resource_clear_requests[impl.resources[r].clear_request_index] = { &impl.resources[r], r };
@@ -3501,7 +3435,7 @@ namespace hatsune
         return impl.resource_memory_block.info().requirements.size;
     }
 
-    void TaskGraph::execute([[maybe_unused]] ExecutionInfo const & info)
+    auto TaskGraph::execute([[maybe_unused]] ExecutionInfo const & info) -> TaskGraphExecution
     {
         auto & impl = *r_cast<ImplTaskGraph *>(this->object);
         DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: TaskGraph must be completed before execution!");
@@ -3730,8 +3664,7 @@ namespace hatsune
         /// ==== PRE PROCESS PERSISTENT RESOURCES CLEARS ====
         /// =================================================
 
-        // Persistent resources are are initialized and cleared via the clear request list.
-        // When a graph is completed, it automatically adds all persistent resources to the clear request list.
+        // Graph completion enqueues initial clears for persistent buffers and images.
         // The clear list is reset after each execution.
 
         // For practical purposes, the api allows users to mark persistent resources to be cleared.
@@ -3808,6 +3741,7 @@ namespace hatsune
         /// ====================================
 
         hatsune::Device & device = impl.info.device;
+        std::array<u64, MAX_TOTAL_QUEUE_COUNT> queue_submissions = {};
         for (u32 submit_index = 0; submit_index < impl.submits.size(); ++submit_index)
         {
             TasksSubmit & submit = impl.submits[submit_index];
@@ -3843,7 +3777,7 @@ namespace hatsune
                 {
                     u32 queue_index = previous_submit.queue_indices[qi];
                     Queue queue = queue_index_to_queue(queue_index);
-                    wait_queue_submit_indices[qi] = std::pair{queue, device.latest_queue_submit_index(queue)};
+                    wait_queue_submit_indices[qi] = std::pair{queue, queue_submissions[queue_index]};
                 }
             }
 
@@ -4150,7 +4084,7 @@ namespace hatsune
 
             for (u32 qi = 0; qi < submit.queue_indices.size(); ++qi)
             {
-                impl.info.device.submit_commands(submit_infos[qi]);
+                queue_submissions[submit.queue_indices[qi]] = device.submit_commands(submit_infos[qi]);
             }
 
             /// =================
@@ -4200,6 +4134,16 @@ namespace hatsune
                 }
             }
         }
+
+        TaskGraphExecution execution = {};
+        for (u32 i = 0; i < queue_submissions.size(); ++i)
+        {
+            if (queue_submissions[i] != 0)
+            {
+                execution.submissions.push_back({queue_index_to_queue(i), queue_submissions[i]});
+            }
+        }
+        return execution;
     }
 
     ImplTaskGraph::ImplTaskGraph(TaskGraphInfo a_info)

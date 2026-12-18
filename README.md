@@ -6,7 +6,7 @@ Hatsune is an independent fork of Daxa by Patrick Ahrens (Ipotrick) and contribu
 
 Hatsune 是面向 Vulkan 1.4 的 C++23 框架。公共接口只有 C++，源码着色器只支持 Slang。不依赖 VulcalEngine 或 Vulchovy，也不在 Daxa 之上再封装一层 RHI。
 
-目前已经能通过资源 ID 或 GPU 地址访问缓冲区，用 TaskGraph 调度计算与复制，以及在同一场景上执行 Ray Tracing Pipeline 和 Ray Query。**当前 Bindless 实现仍使用上游的全局描述符集，参数通过 Push Constants 传递。** Descriptor Heap、Push Data、Shader Object 和反射生成 C++ 类型属于[后续迁移](HATSUNE.md)。
+目前已经能通过资源 ID 或 GPU 地址访问缓冲区，用 TaskGraph 调度计算、复制、加速结构构建和光追。Ray Tracing Pipeline 和 Ray Query 共用同一个三角形场景。**当前 Bindless 实现仍使用上游的全局描述符集，参数通过 Push Constants 传递。** Descriptor Heap、Push Data、Shader Object 和反射生成 C++ 类型属于[后续迁移](HATSUNE.md)。
 
 ## 构建与运行
 
@@ -23,8 +23,11 @@ ctest --preset hatsune
 ### 无窗口光追示例
 
 ```sh
-./build/hatsune/examples/ray_tracing/hatsune_ray_tracing
-./build/hatsune/examples/ray_tracing/hatsune_ray_tracing --query
+rt=./build/hatsune/examples/ray_tracing/hatsune_ray_tracing
+"$rt"                   # 显式命令 + TraceRays
+"$rt" --query           # 显式命令 + Compute Ray Query
+"$rt" --graph           # TaskGraph + TraceRays
+"$rt" --graph --query   # TaskGraph + Compute Ray Query
 ```
 
 [示例](examples/ray_tracing/main.cpp) 构建一个三角形的 BLAS 和含一个实例的 TLAS。[同一份 Slang 源码](examples/ray_tracing/triangle.slang) 通过 `hatsune::TlasId` 访问场景，通过设备地址写回结果。两条射线分别穿过三角形中心和外侧，预期输出：
@@ -34,15 +37,30 @@ TraceRays: hit=39 miss=7
 RayQuery: hit=39 miss=7
 ```
 
+[TaskGraph 版本](examples/ray_tracing/graph.cpp) 用两个 `AccelerationStructureBuildTask` 分别构建 BLAS 和 TLAS。两者都声明 `.reads_writes(scratch)`，由图安排同一块 scratch 的复用。随后图调度光追、复制和主机读取，不需要手写屏障。管线任务还声明读取 SBT。**遍历 TLAS 的任务必须同时声明读取它引用的 BLAS**：图无法从实例中的 GPU 地址推断依赖，遗漏后可能提前复用 BLAS 所占的显存。
+
+`--graph` 只编译一次图。首次执行后，示例用 `set_buffer()` 换入向右平移的三角形顶点，再次执行并验证读回值从 `[39, 7]` 变为 `[7, 39]`。默认 BLAS/TLAS 是临时资源，允许按生命周期复用显存。加上 `--persistent` 可保留两者的存储；两种模式都会在顶点变化后重新构建加速结构。
+
 光追始终是核心 API 的一部分，不需要打开编译选项。示例分别通过 `Instance::try_choose_device()` 请求 `RAY_TRACING_PIPELINE` 或 `RAY_QUERY`，不要求两者同时存在。找不到满足条件的设备时返回 `77`，CTest 将对应测试标为跳过。无 GPU 时可以单独运行 CPU 测试。
 
 ```sh
 ctest --preset hatsune -LE gpu  # 只验证 SBT 布局与记录选择
-ctest --preset hatsune -L rt -V # 只运行两条光追路径
+ctest --preset hatsune -L rt -V # 显式命令与 TaskGraph 光追回归
 VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 ctest --preset hatsune -V
 ```
 
 最后一条命令需要安装 Vulkan 验证层。GPU 测试也会检查输出中的 `VUID-` 和 `SYNC-HAZARD`，避免只看进程退出码而漏掉验证错误。
+
+### 等待一张图完成
+
+`TaskGraph::execute()` 异步提交，返回 `TaskGraphExecution`，记录本次执行在每条使用过的队列上的最后一个提交序号。CPU 读回前既要在图中声明 `.host.reads(...)`，也要等待提交完成。无需等待整个设备空闲。
+
+```cpp
+auto const execution = graph.execute({});
+execution.wait(device);
+```
+
+如果消费者是后续 GPU 提交，可以不阻塞 CPU，直接把 `execution.submissions.span()` 传给 `CommandSubmitInfo::wait_queue_submit_indices`。见[跨队列回归](tests/task_graph_submission/main.cpp)。
 
 ## 作为子项目使用
 

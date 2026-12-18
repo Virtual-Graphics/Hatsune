@@ -1,29 +1,128 @@
-#include <hatsune/hatsune.hpp>
+#include "triangle.hpp"
+
 #include <hatsune/utils/pipeline_manager.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cstring>
 #include <iostream>
 #include <string_view>
 
-namespace hs = hatsune;
-
-struct Params
+static auto upload(hs::Device & device, auto const & data, char const * name) -> hs::BufferId
 {
-    hs::TlasId tlas;
-    hs::DeviceAddress results;
-};
+    auto buffer = device.create_buffer({
+        .size = sizeof(data),
+        .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE,
+        .name = name,
+    });
+    std::memcpy(device.buffer_host_address(buffer).value(), &data, sizeof(data));
+    return buffer;
+}
 
-// Two parallel rays: one through the center of the triangle, one outside it.
+auto upload_triangle(hs::Device & device, float x_offset) -> hs::BufferId
+{
+    return upload(device, std::array{x_offset - 1.f, -1.f, 0.f, x_offset + 1.f, -1.f, 0.f, x_offset, 1.f, 0.f}, "vertices");
+}
+
+void Triangle::trace(hs::CommandRecorder & recorder, Params params) const
+{
+    if (compute)
+    {
+        recorder.set_pipeline(*compute);
+        recorder.push_constant(params);
+        recorder.dispatch({1, 1, 1});
+    }
+    else
+    {
+        recorder.set_pipeline(*pipeline);
+        recorder.push_constant(params);
+        recorder.trace_rays({.width = 2, .shader_binding_table = sbt.table});
+    }
+}
+
+auto Triangle::check(hs::Device & device, bool shifted) const -> bool
+{
+    auto const * values = device.buffer_host_address_as<hs::u32>(readback).value();
+    std::cout << (compute ? "RayQuery" : "TraceRays");
+    if (shifted)
+        std::cout << " replay: miss=" << values[0] << " hit=" << values[1] << '\n';
+    else
+        std::cout << ": hit=" << values[0] << " miss=" << values[1] << '\n';
+    return values[shifted ? 1 : 0] == 39 && values[shifted ? 0 : 1] == 7;
+}
+
+static auto run_explicit(hs::Device & device, Triangle const & scene) -> bool
+{
+    auto const blas = device.create_blas({.size = scene.blas_size, .name = "triangle"});
+    auto const tlas = device.create_tlas({.size = scene.tlas_size, .name = "scene"});
+    auto const instances = upload(device, hs::BlasInstanceData{.blas_device_address = device.device_address(blas).value()}, "instances");
+    auto const scratch = device.create_buffer({.size = scene.scratch_size, .name = "AS scratch"});
+    auto const address = scene.aligned_scratch(device.device_address(scratch).value());
+    auto const triangles = triangle_geometry(device.device_address(scene.vertices).value());
+    auto const descriptions = std::array{hs::TlasInstanceInfo{.data = device.device_address(instances).value(), .count = 1}};
+    auto const blas_build = hs::BlasBuildInfo{
+        .dst_blas = blas,
+        .geometries = hs::Span<hs::BlasTriangleGeometryInfo const>{triangles},
+        .scratch_data = address,
+    };
+    auto const tlas_build = hs::TlasBuildInfo{.dst_tlas = tlas, .instances = descriptions, .scratch_data = address};
+    auto recorder = device.create_command_recorder({});
+    recorder.build_acceleration_structures({.blas_build_infos = std::array{blas_build}});
+    recorder.pipeline_barrier({
+        .src_access = hs::AccessConsts::ACCELERATION_STRUCTURE_BUILD_READ_WRITE,
+        .dst_access = hs::AccessConsts::ACCELERATION_STRUCTURE_BUILD_READ_WRITE,
+    });
+    recorder.build_acceleration_structures({.tlas_build_infos = std::array{tlas_build}});
+    recorder.pipeline_barrier({
+        .src_access = hs::AccessConsts::ACCELERATION_STRUCTURE_BUILD_WRITE,
+        .dst_access = scene.compute ? hs::AccessConsts::COMPUTE_SHADER_READ : hs::AccessConsts::RAY_TRACING_SHADER_READ,
+    });
+    scene.trace(recorder, {tlas, device.device_address(scene.readback).value()});
+    recorder.pipeline_barrier({
+        .src_access = scene.compute ? hs::AccessConsts::COMPUTE_SHADER_WRITE : hs::AccessConsts::RAY_TRACING_SHADER_WRITE,
+        .dst_access = hs::AccessConsts::HOST_READ,
+    });
+    auto const submission = device.submit_commands({.command_lists = std::array{recorder.complete_current_commands()}});
+    device.wait_on_submit({.queue = hs::QUEUE_MAIN, .queue_submit_index = submission});
+    device.destroy_buffer(scratch);
+    device.destroy_tlas(tlas);
+    device.destroy_buffer(instances);
+    device.destroy_blas(blas);
+    return scene.check(device);
+}
+
+// The two rays pass through x=0 and x=2. Moving the triangle swaps their results.
 auto main(int argc, char ** argv) -> int
 {
-    bool const query = argc == 2 && std::string_view{argv[1]} == "--query";
-    if (argc > 1 && !query)
+    bool query = false;
+    bool graph = false;
+    bool persistent = false;
+    for (int i = 1; i < argc; ++i)
     {
-        std::cerr << "Usage: hatsune_ray_tracing [--query]\n";
+        auto const arg = std::string_view{argv[i]};
+        if (arg == "--query")
+            query = true;
+        else if (arg == "--graph")
+            graph = true;
+        else if (arg == "--persistent")
+            persistent = true;
+        else
+        {
+            std::cerr << "Usage: hatsune_ray_tracing [--query] [--graph [--persistent]]\n";
+            return 1;
+        }
+    }
+    if (persistent && !graph)
+    {
+        std::cerr << "--persistent requires --graph\n";
         return 1;
     }
+#ifndef HATSUNE_SAMPLE_TASK_GRAPH
+    if (graph)
+    {
+        std::cerr << "--graph requires HATSUNE_BUILD_TASK_GRAPH=ON\n";
+        return 1;
+    }
+#endif
     auto instance = hs::create_instance({});
     auto const feature = query ? hs::ImplicitFeatureFlagBits::RAY_QUERY : hs::ImplicitFeatureFlagBits::RAY_TRACING_PIPELINE;
     auto const selected = instance.try_choose_device(feature);
@@ -78,90 +177,34 @@ auto main(int argc, char ** argv) -> int
         sbt = pipeline->create_default_sbt();
     }
 
-    auto upload = [&](auto const & data, char const * name)
-    {
-        auto buffer = device.create_buffer({
-            .size = sizeof(data),
-            .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE,
-            .name = name,
-        });
-        std::memcpy(device.buffer_host_address(buffer).value(), &data, sizeof(data));
-        return buffer;
-    };
-    auto vertices = upload(std::array{-1.f, -1.f, 0.f, 1.f, -1.f, 0.f, 0.f, 1.f, 0.f}, "vertices");
-    auto triangles = std::array{hs::BlasTriangleGeometryInfo{
-        .vertex_data = device.device_address(vertices).value(),
-        .max_vertex = 2,
-        .index_type = hs::IndexType::none,
-        .count = 1,
-    }};
-    auto blas_build = hs::BlasBuildInfo{.geometries = hs::Span<hs::BlasTriangleGeometryInfo const>{triangles}};
-    auto const blas_sizes = device.blas_build_sizes(blas_build);
-    blas_build.dst_blas = device.create_blas({.size = blas_sizes.acceleration_structure_size, .name = "triangle"});
-
-    auto instances = upload(hs::BlasInstanceData{
-                                .blas_device_address = device.device_address(blas_build.dst_blas).value(),
-                            },
-                            "instances");
-    auto descriptions = std::array{hs::TlasInstanceInfo{.data = device.device_address(instances).value(), .count = 1}};
-    auto tlas_build = hs::TlasBuildInfo{.instances = descriptions};
-    auto const tlas_sizes = device.tlas_build_sizes(tlas_build);
-    tlas_build.dst_tlas = device.create_tlas({.size = tlas_sizes.acceleration_structure_size, .name = "scene"});
-
-    // The BLAS -> TLAS barrier also allows the two builds to share scratch storage.
+    auto const vertices = upload_triangle(device, 0.f);
+    auto const triangles = triangle_geometry(device.device_address(vertices).value());
+    auto const blas_sizes = device.blas_build_sizes({.geometries = hs::Span<hs::BlasTriangleGeometryInfo const>{triangles}});
+    auto const tlas_sizes = device.tlas_build_sizes({.instances = std::array{hs::TlasInstanceInfo{.count = 1}}});
     hs::u64 const alignment = device.properties().acceleration_structure_properties.value().min_acceleration_structure_scratch_offset_alignment;
-    auto scratch = device.create_buffer({
-        .size = std::max(blas_sizes.build_scratch_size, tlas_sizes.build_scratch_size) + alignment - 1,
-        .name = "AS scratch",
-    });
-    blas_build.scratch_data = (device.device_address(scratch).value() + alignment - 1) & ~(alignment - 1);
-    tlas_build.scratch_data = blas_build.scratch_data;
-    auto readback = device.create_buffer({
-        .size = 2 * sizeof(hs::u32),
-        .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_RANDOM,
-        .name = "hit and miss",
-    });
-    auto const params = Params{tlas_build.dst_tlas, device.device_address(readback).value()};
-    auto recorder = device.create_command_recorder({});
-    recorder.build_acceleration_structures({.blas_build_infos = std::array{blas_build}});
-    recorder.pipeline_barrier({
-        .src_access = hs::AccessConsts::ACCELERATION_STRUCTURE_BUILD_READ_WRITE,
-        .dst_access = hs::AccessConsts::ACCELERATION_STRUCTURE_BUILD_READ_WRITE,
-    });
-    recorder.build_acceleration_structures({.tlas_build_infos = std::array{tlas_build}});
-    recorder.pipeline_barrier({
-        .src_access = hs::AccessConsts::ACCELERATION_STRUCTURE_BUILD_WRITE,
-        .dst_access = query ? hs::AccessConsts::COMPUTE_SHADER_READ : hs::AccessConsts::RAY_TRACING_SHADER_READ,
-    });
-    if (query)
-    {
-        recorder.set_pipeline(*compute);
-        recorder.push_constant(params);
-        recorder.dispatch({1, 1, 1});
-    }
-    else
-    {
-        recorder.set_pipeline(*pipeline);
-        recorder.push_constant(params);
-        recorder.trace_rays({.width = 2, .shader_binding_table = sbt.table});
-    }
-    recorder.pipeline_barrier({
-        .src_access = query ? hs::AccessConsts::COMPUTE_SHADER_WRITE : hs::AccessConsts::RAY_TRACING_SHADER_WRITE,
-        .dst_access = hs::AccessConsts::HOST_READ,
-    });
-    device.submit_commands({.command_lists = std::array{recorder.complete_current_commands()}});
-    device.wait_idle();
-
-    auto const * values = device.buffer_host_address_as<hs::u32>(readback).value();
-    std::cout << (query ? "RayQuery" : "TraceRays") << ": hit=" << values[0] << " miss=" << values[1] << '\n';
-    bool const passed = values[0] == 39 && values[1] == 7;
+    auto const scene = Triangle{
+        .compute = compute,
+        .pipeline = pipeline,
+        .sbt = sbt,
+        .vertices = vertices,
+        .readback = device.create_buffer({
+            .size = 2 * sizeof(hs::u32),
+            .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_RANDOM,
+            .name = "hit and miss",
+        }),
+        .blas_size = blas_sizes.acceleration_structure_size,
+        .tlas_size = tlas_sizes.acceleration_structure_size,
+        .scratch_size = std::max(blas_sizes.build_scratch_size, tlas_sizes.build_scratch_size) + alignment - 1,
+        .scratch_alignment = alignment,
+    };
+#ifdef HATSUNE_SAMPLE_TASK_GRAPH
+    bool const passed = graph ? run_graph(device, scene, persistent) : run_explicit(device, scene);
+#else
+    bool const passed = run_explicit(device, scene);
+#endif
     if (pipeline)
         device.destroy_buffer(sbt.buffer);
-    device.destroy_buffer(readback);
-    device.destroy_buffer(scratch);
-    device.destroy_tlas(tlas_build.dst_tlas);
-    device.destroy_buffer(instances);
-    device.destroy_blas(blas_build.dst_blas);
+    device.destroy_buffer(scene.readback);
     device.destroy_buffer(vertices);
     device.collect_garbage();
     return passed ? 0 : 1;
