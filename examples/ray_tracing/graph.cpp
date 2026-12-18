@@ -78,11 +78,11 @@ auto run_graph(hs::Device & device, Triangle const & scene, bool persistent) -> 
         auto task = hs::RayTracingTask("trace rays");
         task.reads(blas, tlas, sbt).writes(output);
         if (!dimensions.is_empty())
-            task.indirect_cmd.reads(dimensions);
+            task.reads(hs::TaskStages::INDIRECT_COMMAND_READ, dimensions);
         graph.add_task(task.executes(trace));
     }
     graph.copy_buffer_to_buffer({.src_buffer = output, .dst_buffer = readback});
-    graph.add_task(hs::TransferTask("host read").host.reads(readback).executes([](hs::TaskInterface) {}));
+    graph.add_task(hs::TransferTask("host read").reads(hs::TaskStages::HOST, readback).executes([](hs::TaskInterface) {}));
     graph.submit({});
     graph.complete({});
 

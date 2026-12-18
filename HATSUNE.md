@@ -34,7 +34,12 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 - [热重载回归](tests/slang_reload)覆盖首次编译失败后恢复、同尺寸字段及矩阵变更、缓存命中、并行阶段编译和部分管线更新。缓存 v3 保存每个入口的布局描述。布局不兼容时保留旧管线，[光追回归](tests/ray_tracing_reload)也检查旧 SBT 是否仍能发射。
 - `TaskInterface::bind` 将图资源写入生成的字段。计算任务和光追图均不需要共享 `.inl`，读写依赖仍显式声明。支持缓冲区地址、`BufferId`、`ImageViewId` 和 `TlasId`。
 
+## 7. 原生 C++ 任务与后端清理
+
+- 已删除 Task Head 宏、共享 `.inl` 和附件参数打包器。图只负责声明依赖、解析资源和安排同步，Slang 生成的参数类型决定字段布局。
+- `Task` 通过 `.reads(TaskStages::HOST, buffer)` 等显式指定阶段，未选队列时使用图的 `default_queue`。回调按 C++ 对象生命周期管理，支持只移动捕获。[图回放测试](tests/task_graph_replay)覆盖重复执行、外部图像替换、逐 mip 视图和捕获释放。
+
 ### 后续工作
 
 - 将构建期布局与运行时首次编译对照。目前首次编译只检查大小范围，布局比较从首次成功编译后开始。
-- 继续迁移旧 Task Head 共享宏和 `src/backend/` 的私有镜像声明。绑定字段不等于自动生成依赖图，尤其不能仅凭 `BufferId` 判断读写方向。
+- 移除 `src/backend/` 中重复定义的私有镜像结构，直接使用 C++ 描述。

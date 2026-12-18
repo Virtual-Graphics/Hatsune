@@ -84,7 +84,7 @@ auto run(hs::Device & device, [[maybe_unused]] bool inline_source = false) -> in
             graph.add_task(hs::ComputeTask("fill").writes(output).executes(fill(output)));
             graph.copy_buffer_to_buffer({.src_buffer = output, .dst_buffer = staging});
         }
-        graph.add_task(hs::TransferTask("host read").host.reads(staging).executes([](hs::TaskInterface) {}));
+        graph.add_task(hs::TransferTask("host read").reads(hs::TaskStages::HOST, staging).executes([](hs::TaskInterface) {}));
         graph.submit({});
         graph.complete({});
         graph.execute({}).wait(device);

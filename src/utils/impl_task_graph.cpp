@@ -1,108 +1,16 @@
 #include "../impl_core.hpp"
 
 #include <algorithm>
-#include <iostream>
-#include <set>
-
+#include <format>
 #include <utility>
 
 #include "impl_task_graph.hpp"
-#include "impl_task_graph_debug.hpp"
 
 namespace hatsune
 {
-    void test_ArenaDynamicArray8k()
+    static void validate_not_compiled([[maybe_unused]] ImplTaskGraph const & impl)
     {
-        std::array<u8, 256> mem = {};
-        MemoryArena arena = {"Test Arena", mem};
-
-        ArenaDynamicArray8k<u32> a{&arena};
-
-        for (u32 i = 0; i < 5; ++i)
-            a.push_back(i);
-
-        printf("a init 0:\n");
-        for (auto e : a)
-        {
-            printf("  %i\n", e);
-        }
-
-        a.insert(a.begin() + 2, 128);
-
-        printf("a insert 128 at 2:\n");
-        for (auto e : a)
-        {
-            printf("  %i\n", e);
-        }
-
-        for (u32 i = 8; i < 10; ++i)
-            a.push_back(i);
-
-        printf("a init 2:\n");
-        for (auto e : a)
-        {
-            printf("  %i\n", e);
-        }
-
-        ArenaDynamicArray8k<u32> b{&arena};
-
-        for (u32 i = 5; i < 8; ++i)
-            b.push_back(i);
-
-        printf("b init:\n");
-        for (auto e : a)
-        {
-            printf("  %i\n", e);
-        }
-
-        a.insert(a.begin() + 6, b.begin(), b.end());
-        printf("a after b insert into a at 6:\n");
-        for (auto e : a)
-        {
-            printf("  %i\n", e);
-        }
-
-        a.erase(a.begin() + 2);
-        printf("a after erase 2:\n");
-        for (auto e : a)
-        {
-            printf("  %i\n", e);
-        }
-        printf("hurray!\n");
-    }
-
-    /// ========================
-    /// ==== ERROR MESSAGES ====
-    /// ========================
-
-    auto error_message_unassigned_buffer_view(std::string_view task_name, std::string_view attachment_name) -> std::string
-    {
-        return std::format("Detected empty TaskBufferView in attachment \"{}\" view assignment in task \"{}\"!", attachment_name, task_name);
-    }
-
-    auto error_message_unassigned_image_view(std::string_view task_name, std::string_view attachment_name) -> std::string
-    {
-        return std::format("Detected empty TaskImageView in attachment \"{}\" view assignment in task \"{}\"!", attachment_name, task_name);
-    }
-
-    auto error_message_unassigned_tlas_view(std::string_view task_name, std::string_view attachment_name) -> std::string
-    {
-        return std::format("Detected empty TaskTlasView in attachment \"{}\" view assignment in task \"{}\"!", attachment_name, task_name);
-    }
-
-    auto error_message_unassigned_blas_view(std::string_view task_name, std::string_view attachment_name) -> std::string
-    {
-        return std::format("Detected empty TaskBlasView in attachment \"{}\" view assignment in task \"{}\"!", attachment_name, task_name);
-    }
-
-    auto error_message_no_access_sage(std::string_view task_name, std::string_view attachment_name, TaskAccess access) -> std::string
-    {
-        return std::format(
-            "ERROR: Attachment \"{}\" of task/task-head \"{}\" declared access \"{}\" that does not specify a stage!\n"
-            "This is allowed ONLY IF the task/task-head is typed. When the task/task-head is typed, it provides a default stage that is set for all attachments that do not specify a stage.\n"
-            "But task/task-head \"{}\" declares no default stage because it is an untyped task/task-head!\n"
-            "When the task/task-head should not have a type for whatever reason, the stage has to be declared in the access, for example: VERTEX_SHADER::READ instead of just READ.\n",
-            attachment_name, task_name, to_string(access), task_name);
+        DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "Completed task graphs cannot record new tasks");
     }
 
     /// ===========================
@@ -285,7 +193,7 @@ namespace hatsune
             return;
         }
         std::string_view const type_name = to_string(attachment.type);
-        std::string_view const attach_name = attachment.value.common.name != nullptr ? attachment.value.common.name : "";
+        std::string_view const attach_name = attachment.value.common.name;
 
         DAXA_DBG_ASSERT_TRUE_M(
             !view.is_empty(),
@@ -374,9 +282,9 @@ namespace hatsune
         return ret;
     }
 
-    auto task_stage_to_pipeline_stage(TaskStages stage) -> PipelineStageFlags
+    auto to_pipeline_stage_flags(TaskStages stage) -> PipelineStageFlags
     {
-        return static_cast<hatsune::PipelineStageFlags>(static_cast<u64>(stage) & ~static_cast<u64>(TaskStages::JOKER));
+        return static_cast<hatsune::PipelineStageFlags>(static_cast<u64>(stage));
     }
 
     auto is_task_stage_shader_access(TaskStages stage) -> bool
@@ -391,7 +299,7 @@ namespace hatsune
             static_cast<u64>(TaskStages::SHADER) |
             static_cast<u64>(TaskStages::PRE_RASTERIZATION_SHADERS) |
             static_cast<u64>(TaskStages::RASTER_SHADER);
-        u64 const stage_bits = static_cast<u64>(stage) & ~static_cast<u64>(TaskStages::JOKER);
+        u64 const stage_bits = static_cast<u64>(stage);
         return (stage_bits & shader_stage_bits) != 0;
     }
 
@@ -476,7 +384,7 @@ namespace hatsune
     auto task_access_to_access(TaskAccess const & taccess) -> std::pair<Access, TaskAccessConcurrency>
     {
         TaskAccessConcurrency const concurrent = (static_cast<u8>(taccess.type) & static_cast<u8>(TaskAccessType::CONCURRENT_BIT)) != 0 ? TaskAccessConcurrency::CONCURRENT : TaskAccessConcurrency::EXCLUSIVE;
-        Access const access = Access{task_stage_to_pipeline_stage(taccess.stage), to_access_type(taccess.type)};
+        Access const access = Access{to_pipeline_stage_flags(taccess.stage), to_access_type(taccess.type)};
         return {access, concurrent};
     }
 
@@ -930,7 +838,7 @@ namespace hatsune
 
     auto TaskGraph::register_buffer(ExternalTaskBuffer const & buffer) -> TaskBufferView
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *this->object;
         register_external_buffer_helper(impl, TaskResourceKind::BUFFER, buffer.get());
 
         return TaskBufferView{.task_graph_index = impl.unique_index, .index = static_cast<u32>(impl.resources.size() - 1u)};
@@ -938,7 +846,7 @@ namespace hatsune
 
     auto TaskGraph::register_blas(ExternalTaskBlas const & blas) -> TaskBlasView
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *this->object;
         register_external_buffer_helper(impl, TaskResourceKind::BLAS, blas.get());
 
         return TaskBlasView{.task_graph_index = impl.unique_index, .index = static_cast<u32>(impl.resources.size() - 1u)};
@@ -946,7 +854,7 @@ namespace hatsune
 
     auto TaskGraph::register_tlas(ExternalTaskTlas const & tlas) -> TaskTlasView
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *this->object;
         register_external_buffer_helper(impl, TaskResourceKind::TLAS, tlas.get());
 
         return TaskTlasView{.task_graph_index = impl.unique_index, .index = static_cast<u32>(impl.resources.size() - 1u)};
@@ -954,7 +862,7 @@ namespace hatsune
 
     auto TaskGraph::register_image(ExternalTaskImage const & timg) -> TaskImageView
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *this->object;
 
         ImplExternalResource * external = timg.get();
         u32 const global_unique_external_index = external->unique_index;
@@ -1068,7 +976,7 @@ namespace hatsune
 
     auto TaskGraph::create_task_image(TaskImageInfo info) -> TaskImageView
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *this->object;
         DAXA_DBG_ASSERT_TRUE_M(!impl.compiled, "completed task graphs can not record new tasks");
         DAXA_DBG_ASSERT_TRUE_M(!impl.name_to_resource_table.contains(info.name), "task image names must be unique");
 
@@ -1151,7 +1059,7 @@ namespace hatsune
 
     auto TaskGraph::task_image_info(TaskImageView const & task_image) -> TaskImageInfo
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
         validate_resource_view_is_owned_by_graph(impl, task_image);
 
         auto const & resource_image_info = impl.resources[task_image.index].info.image;
@@ -1169,7 +1077,7 @@ namespace hatsune
 
     void TaskGraph::clear_buffer(TaskBufferClearInfo const & info)
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
 
         TaskAttachmentInfo attachment = TaskBufferAttachmentInfo{.name = "clear buffer", .view = info.buffer};
         validate_and_translate_view(impl, attachment, info.name.empty() ? "clear buffer" : info.name, 0);
@@ -1178,7 +1086,7 @@ namespace hatsune
         auto name = info.name.size() > 0 ? std::string(info.name) : std::string("clear buffer: ") + std::string(impl.resources[view.index].name);
 
         TaskBufferClearInfo cinfo = info;
-        add_task(InlineTask::Transfer(name).writes(view).uses_queue(info.queue).executes([=](TaskInterface ti)
+        add_task(TransferTask(name).writes(view).uses_queue(info.queue).executes([=](TaskInterface ti)
                                                                                          {
                 auto actual_size = ti.info(TaskBufferAttachmentIndex{0}).value().size;
                 DAXA_DBG_ASSERT_TRUE_M(cinfo.offset < actual_size, "clear buffer offset must be smaller then actual buffer size");
@@ -1194,7 +1102,7 @@ namespace hatsune
 
     void TaskGraph::clear_image(TaskImageClearInfo const & info)
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
 
         TaskAttachmentInfo attachment = TaskImageAttachmentInfo{.name = "clear image", .view = info.view};
         validate_and_translate_view(impl, attachment, info.name.empty() ? "clear image" : info.name, 0);
@@ -1204,7 +1112,7 @@ namespace hatsune
 
         TaskImageClearInfo cinfo = info;
         add_task(
-            InlineTask::Transfer(name)
+            TransferTask(name)
                 .writes(view)
                 .uses_queue(info.queue)
                 .executes(
@@ -1220,7 +1128,7 @@ namespace hatsune
 
     void TaskGraph::copy_buffer_to_buffer(TaskBufferCopyInfo const & info)
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
         TaskAttachmentInfo src_attachment = TaskBufferAttachmentInfo{.name = "copy src", .view = info.src_buffer};
         TaskAttachmentInfo dst_attachment = TaskBufferAttachmentInfo{.name = "copy dst", .view = info.dst_buffer};
         validate_and_translate_view(impl, src_attachment, info.name.empty() ? "copy buffer to buffer" : info.name, 0);
@@ -1234,7 +1142,7 @@ namespace hatsune
         auto name = info.name.size() > 0 ? std::string(info.name) : std::string("copy ") + std::string(impl.resources[src.index].name) + " to " + std::string(impl.resources[dst.index].name);
 
         add_task(
-            InlineTask::Transfer(name)
+            TransferTask(name)
                 .reads(src)
                 .writes(dst)
                 .uses_queue(info.queue)
@@ -1252,7 +1160,7 @@ namespace hatsune
 
     void TaskGraph::copy_image_to_image(TaskImageCopyInfo const & info)
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
         TaskAttachmentInfo src_attachment = TaskImageAttachmentInfo{.name = "copy src", .view = info.src_image};
         TaskAttachmentInfo dst_attachment = TaskImageAttachmentInfo{.name = "copy dst", .view = info.dst_image};
         validate_and_translate_view(impl, src_attachment, info.name.empty() ? "copy image to image" : info.name, 0);
@@ -1266,7 +1174,7 @@ namespace hatsune
         auto name = info.name.size() > 0 ? std::string(info.name) : std::string("copy ") + std::string(impl.resources[src.index].name) + " to " + std::string(impl.resources[dst.index].name);
 
         add_task(
-            InlineTask::Transfer(name)
+            TransferTask(name)
                 .reads(src)
                 .writes(dst)
                 .uses_queue(info.queue)
@@ -1295,7 +1203,7 @@ namespace hatsune
 
     void TaskGraph::request_persistent_buffer_clear(TaskBufferView const & task_buffer)
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
 
         DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: persistent buffers and images are automatically cleared before the first execution.");
 
@@ -1318,7 +1226,7 @@ namespace hatsune
 
     void TaskGraph::request_persistent_image_clear(TaskImageView const & task_image)
     {
-        ImplTaskGraph & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
 
         DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: Persistent resource clear requests can ONLY be done outside of graph recording. Hint: persistent buffers and images are automatically cleared before the first execution.");
 
@@ -1339,453 +1247,63 @@ namespace hatsune
         }
     }
 
-    auto initialize_attachment_ids(ImplTaskGraph & impl, ImplTask & task)
+    static void release_attachment_view(Device & device, ImageViewId view)
     {
-        for (u32 attach_i = 0; attach_i < task.attachments.size(); ++attach_i)
-        {
-            if (task.attachment_resources[attach_i].first == nullptr)
-            {
-                continue;
-            }
-            TaskAttachmentInfo & attachment_info = task.attachments[attach_i];
-            switch (attachment_info.type)
-            {
-            case TaskAttachmentType::UNDEFINED:
-                DAXA_DBG_ASSERT_TRUE_M(false, "IMPOSSIBLE CASE, POSSIBLY CAUSED BY DATA CORRUPTION!");
-                break;
-            case TaskAttachmentType::BUFFER:
-            {
-                ImplTaskResource const & resource = impl.resources[attachment_info.value.buffer.translated_view.index];
-                attachment_info.value.buffer.id = resource.id.buffer;
-            }
-            break;
-            case TaskAttachmentType::TLAS:
-            {
-                ImplTaskResource const & resource = impl.resources[attachment_info.value.tlas.translated_view.index];
-                attachment_info.value.tlas.id = resource.id.tlas;
-            }
-            break;
-            case TaskAttachmentType::BLAS:
-            {
-                ImplTaskResource const & resource = impl.resources[attachment_info.value.blas.translated_view.index];
-                attachment_info.value.blas.id = resource.id.blas;
-            }
-            break;
-            case TaskAttachmentType::IMAGE:
-            {
-                ImplTaskResource const & resource = impl.resources[attachment_info.value.image.translated_view.index];
-                attachment_info.value.image.id = resource.id.image;
-            }
-            break;
-            }
-        }
+        if (!view.is_empty() && device.is_id_valid(view) && device.image_view_info(view).value().image.default_view() != view)
+            device.destroy_image_view(view);
     }
 
-    auto initialize_attachment_image_views(ImplTaskGraph & impl, ImplTask & task)
+    // Initial resolution and replay must use the same slice and view type. The graph owns
+    // custom views, but never the default view supplied by the image itself.
+    static void resolve_attachment(Device & device, ImplTask & task, u32 index)
     {
-        for (u32 attach_i = 0; attach_i < task.attachments.size(); ++attach_i)
+        auto const & resource = *task.attachment_resources[index].first;
+        auto & attachment = task.attachments[index];
+        switch (attachment.type)
         {
-            TaskAttachmentInfo & attachment_info = task.attachments[attach_i];
-            if (attachment_info.type == TaskAttachmentType::IMAGE)
-            {
-                ImplTaskResource const * resource = nullptr;
-                if (!attachment_info.value.image.translated_view.is_null())
-                {
-                    resource = &impl.resources[attachment_info.value.image.translated_view.index];
-                }
-
-                if (attachment_info.value.image.is_mip_array)
-                {
-                    for (u32 mip = 0; mip < attachment_info.value.image.shader_array_size; ++mip)
-                    {
-                        ImageViewId view = {};
-                        if (resource != nullptr && resource->external == nullptr && mip < attachment_info.value.image.translated_view.slice.level_count)
-                        {
-                            ImageId id = resource->id.image;
-                            view = id.default_view();
-                            ImageMipArraySlice mip_slice = attachment_info.value.image.translated_view.slice;
-                            mip_slice.base_mip_level = mip + attachment_info.value.image.translated_view.slice.base_mip_level;
-                            mip_slice.level_count = 1u;
-                            auto default_view_info = impl.info.device.image_view_info(id.default_view()).value();
-                            auto attachment_view_type = attachment_info.value.image.view_type != ImageViewType::MAX_ENUM ? attachment_info.value.image.view_type : default_view_info.type;
-                            auto identical_type = default_view_info.type == attachment_view_type;
-                            auto identical_slice = default_view_info.slice == mip_slice;
-                            if (!identical_type || !identical_slice)
-                            {
-                                auto new_view_info = impl.info.device.image_view_info(id.default_view()).value();
-                                new_view_info.type = attachment_view_type;
-                                new_view_info.slice = mip_slice;
-                                view = impl.info.device.create_image_view(new_view_info);
-                            }
-                        }
-                        task.attachment_image_views[attach_i][mip] = view;
-                    }
-                }
-                else
-                {
-                    ImageViewId view = {};
-                    if (resource != nullptr && resource->external == nullptr)
-                    {
-                        ImageId id = resource->id.image;
-                        view = id.default_view();
-                        auto default_view_info = impl.info.device.image_view_info(id.default_view()).value();
-                        auto attachment_view_type = attachment_info.value.image.view_type != ImageViewType::MAX_ENUM ? attachment_info.value.image.view_type : default_view_info.type;
-                        auto identical_type = default_view_info.type == attachment_view_type;
-                        auto identical_slice = default_view_info.slice == attachment_info.value.image.translated_view.slice;
-                        if (!identical_type || !identical_slice)
-                        {
-                            auto new_view_info = impl.info.device.image_view_info(id.default_view()).value();
-                            new_view_info.type = attachment_view_type;
-                            new_view_info.slice = attachment_info.value.image.translated_view.slice;
-                            view = impl.info.device.create_image_view(new_view_info);
-                        }
-                    }
-                    task.attachment_image_views[attach_i][0] = view;
-                }
-
-                task.attachments[attach_i].value.image.view_ids = task.attachment_image_views[attach_i];
-            }
-        }
-    }
-
-    auto initialize_attachment_shader_blob(ImplTaskGraph & impl, ImplTask & task)
-    {
-        u64 current_offset = {};
-        for (u32 attach_i = 0; attach_i < task.attachments.size(); ++attach_i)
-        {
-            TaskAttachmentInfo const & attachment_info = task.attachments[attach_i];
-            u64 additional_size = {};
-            switch (attachment_info.type)
-            {
-            case TaskAttachmentType::UNDEFINED:
-                DAXA_DBG_ASSERT_TRUE_M(false, "IMPOSSIBLE CASE, POSSIBLY CAUSED BY DATA CORRUPTION!");
-                break;
-            case TaskAttachmentType::BUFFER:
-            {
-                if (attachment_info.value.buffer.shader_access_type == TaskBufferShaderAccessType::NONE)
-                {
-                    task.attachment_shader_blob_sections[attach_i].buffer_address = {};
-                    break;
-                }
-                ImplTaskResource const * resource = nullptr;
-                if (!attachment_info.value.buffer.translated_view.is_null())
-                {
-                    resource = &impl.resources[attachment_info.value.buffer.translated_view.index];
-                }
-                if (attachment_info.value.buffer.shader_access_type == TaskBufferShaderAccessType::ADDRESS)
-                {
-                    current_offset = align_up(current_offset, sizeof(DeviceAddress));
-                    additional_size = sizeof(DeviceAddress);
-
-                    DeviceAddress address = {};
-                    if (resource != nullptr && resource->external == nullptr)
-                    {
-                        address = impl.info.device.device_address(resource->id.buffer).value();
-                    }
-                    task.attachment_shader_blob_sections[attach_i].buffer_address = reinterpret_cast<DeviceAddress *>(task.attachment_shader_blob.data() + current_offset);
-                    *task.attachment_shader_blob_sections[attach_i].buffer_address = address;
-                }
-                else
-                {
-                    current_offset = align_up(current_offset, sizeof(BufferId));
-                    additional_size = sizeof(BufferId);
-
-                    BufferId id = {};
-                    if (resource != nullptr && resource->external == nullptr)
-                    {
-                        id = resource->id.buffer;
-                    }
-                    *reinterpret_cast<BufferId *>(task.attachment_shader_blob.data() + current_offset) = id;
-                    task.attachment_shader_blob_sections[attach_i].buffer_id = reinterpret_cast<BufferId *>(task.attachment_shader_blob.data() + current_offset);
-                    *task.attachment_shader_blob_sections[attach_i].buffer_id = id;
-                }
-            }
-            break;
-            case TaskAttachmentType::TLAS:
-            {
-                if (attachment_info.value.tlas.shader_access_type == TaskBufferShaderAccessType::NONE)
-                {
-                    task.attachment_shader_blob_sections[attach_i].tlas_id = {};
-                    break;
-                }
-                ImplTaskResource const * resource = nullptr;
-                if (!attachment_info.value.tlas.translated_view.is_null())
-                {
-                    resource = &impl.resources[attachment_info.value.tlas.translated_view.index];
-                }
-                if (attachment_info.value.tlas.shader_access_type == TaskBufferShaderAccessType::ADDRESS)
-                {
-                    current_offset = align_up(current_offset, sizeof(DeviceAddress));
-                    additional_size = sizeof(DeviceAddress);
-
-                    DeviceAddress address = {};
-                    if (resource != nullptr && resource->external == nullptr)
-                    {
-                        address = impl.info.device.device_address(resource->id.tlas).value();
-                    }
-                    task.attachment_shader_blob_sections[attach_i].tlas_address = reinterpret_cast<DeviceAddress *>(task.attachment_shader_blob.data() + current_offset);
-                    *task.attachment_shader_blob_sections[attach_i].tlas_address = address;
-                }
-                else
-                {
-                    current_offset = align_up(current_offset, sizeof(TlasId));
-                    additional_size = sizeof(TlasId);
-
-                    TlasId id = {};
-                    if (resource != nullptr && resource->external == nullptr)
-                    {
-                        id = resource->id.tlas;
-                    }
-                    task.attachment_shader_blob_sections[attach_i].tlas_id = reinterpret_cast<TlasId *>(task.attachment_shader_blob.data() + current_offset);
-                    *task.attachment_shader_blob_sections[attach_i].tlas_id = id;
-                }
-            }
-            break;
-            case TaskAttachmentType::BLAS:
-                if (attachment_info.value.blas.shader_access_type != TaskBufferShaderAccessType::NONE)
-                {
-                    DAXA_DBG_ASSERT_TRUE_M(false, "IMPOSSIBLE CASE! THIS STRONGLY INDICATES A DATA CORRUPTION OR UNINITIALIZED DATA!");
-                }
-                break;
-            case TaskAttachmentType::IMAGE:
-            {
-                if (attachment_info.value.image.shader_array_size == 0)
-                {
-                    task.attachment_shader_blob_sections[attach_i].image_view_ids = {};
-                    break;
-                }
-                if (attachment_info.value.image.shader_as_index)
-                {
-                    current_offset = align_up(current_offset, sizeof(ImageViewIndex));
-                    additional_size = sizeof(ImageViewIndex) * attachment_info.value.image.shader_array_size;
-                    task.attachment_shader_blob_sections[attach_i].image_view_indices = {reinterpret_cast<ImageViewIndex *>(task.attachment_shader_blob.data() + current_offset), attachment_info.value.image.shader_array_size};
-                }
-                else
-                {
-                    current_offset = align_up(current_offset, sizeof(ImageViewId));
-                    additional_size = sizeof(ImageViewId) * attachment_info.value.image.shader_array_size;
-                    task.attachment_shader_blob_sections[attach_i].image_view_ids = {reinterpret_cast<ImageViewId *>(task.attachment_shader_blob.data() + current_offset), attachment_info.value.image.shader_array_size};
-                }
-                for (u32 i = 0; i < attachment_info.value.image.shader_array_size; ++i)
-                {
-                    ImageViewId id = task.attachment_image_views[attach_i][i];
-                    if (attachment_info.value.image.shader_as_index)
-                    {
-                        task.attachment_shader_blob_sections[attach_i].image_view_indices[i] = static_cast<ImageViewIndex>(id.index);
-                    }
-                    else
-                    {
-                        task.attachment_shader_blob_sections[attach_i].image_view_ids[i] = id;
-                    }
-                }
-            }
-            break;
-            }
-
-            current_offset += additional_size;
-        }
-    }
-
-    auto patch_attachment_id([[maybe_unused]] ImplTaskGraph & impl, ImplTask & task, u32 attach_i, ImplTaskResource & resource)
-    {
-        if (task.attachment_resources[attach_i].first == nullptr)
-        {
-            return;
-        }
-        TaskAttachmentInfo & attachment_info = task.attachments[attach_i];
-
-        DAXA_DBG_ASSERT_TRUE_M(task.attachment_resources[attach_i].first == &resource, "Cannot patch an unrelated attachment");
-        DAXA_DBG_ASSERT_TRUE_M(resource.external != nullptr || resource.lifetime_type == TaskResourceLifetimeType::PERSISTENT_DOUBLE_BUFFER, "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NON EXTERNAL, NON DOUBLE BUFFER RESOURCE ATTACHMENTS!");
-
-        switch (attachment_info.type)
-        {
-        case TaskAttachmentType::UNDEFINED:
-            DAXA_DBG_ASSERT_TRUE_M(false, "IMPOSSIBLE CASE, POSSIBLY CAUSED BY DATA CORRUPTION!");
-            break;
-        case TaskAttachmentType::BUFFER:
-        {
-            attachment_info.value.buffer.id = resource.id.buffer;
-        }
-        break;
-        case TaskAttachmentType::TLAS:
-        {
-            attachment_info.value.tlas.id = resource.id.tlas;
-        }
-        break;
-        case TaskAttachmentType::BLAS:
-        {
-            attachment_info.value.blas.id = resource.id.blas;
-        }
-        break;
+        case TaskAttachmentType::BUFFER: attachment.value.buffer.id = resource.id.buffer; break;
+        case TaskAttachmentType::BLAS: attachment.value.blas.id = resource.id.blas; break;
+        case TaskAttachmentType::TLAS: attachment.value.tlas.id = resource.id.tlas; break;
         case TaskAttachmentType::IMAGE:
         {
-            attachment_info.value.image.id = resource.id.image;
-        }
-        break;
-        }
-    }
-
-    auto patch_attachment_image_views(ImplTaskGraph & impl, ImplTask & task, u32 attach_i, ImplTaskResource & resource)
-    {
-        TaskAttachmentInfo const & attachment_info = task.attachments[attach_i];
-        if (attachment_info.type != TaskAttachmentType::IMAGE)
-        {
-            return;
-        }
-
-        DAXA_DBG_ASSERT_TRUE_M(task.attachment_resources[attach_i].first == &resource, "Cannot patch an unrelated attachment");
-        DAXA_DBG_ASSERT_TRUE_M(resource.external != nullptr || resource.lifetime_type == TaskResourceLifetimeType::PERSISTENT_DOUBLE_BUFFER, "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NON EXTERNAL, NON DOUBLE BUFFER RESOURCE ATTACHMENTS!");
-
-        if (attachment_info.value.image.is_mip_array)
-        {
-            for (u32 mip = 0; mip < attachment_info.value.image.shader_array_size; ++mip)
+            auto & image = attachment.value.image;
+            image.id = resource.id.image;
+            auto const default_view = image.id.default_view();
+            auto const default_info = device.image_view_info(default_view).value();
+            auto info = default_info;
+            if (image.view_type != ImageViewType::MAX_ENUM)
+                info.type = image.view_type;
+            auto const views = task.attachment_image_views[index];
+            for (u32 mip = 0; mip < views.size(); ++mip)
             {
-                ImageViewId & view = task.attachment_image_views[attach_i][mip];
-
-                if (!view.is_empty() && impl.info.device.is_id_valid(view))
+                release_attachment_view(device, views[mip]);
+                info.slice = image.translated_view.slice;
+                if (image.per_mip)
                 {
-                    ImageId parent_image = impl.info.device.image_view_info(view).value().image;
-                    ImageViewId default_view = parent_image.default_view();
-                    bool is_default_view = default_view == view;
-                    if (!is_default_view)
-                    {
-                        impl.info.device.destroy_image_view(view);
-                    }
+                    info.slice.base_mip_level += mip;
+                    info.slice.level_count = 1;
                 }
-
-                view = {};
-
-                if (mip < attachment_info.value.image.translated_view.slice.level_count)
-                {
-                    ImageId id = resource.id.image;
-                    view = id.default_view();
-                    ImageMipArraySlice mip_slice = attachment_info.value.image.translated_view.slice;
-                    mip_slice.base_mip_level = mip + attachment_info.value.image.translated_view.slice.base_mip_level;
-                    mip_slice.level_count = 1u;
-                    auto default_view_info = impl.info.device.image_view_info(id.default_view()).value();
-                    auto attachment_view_type = attachment_info.value.image.view_type != ImageViewType::MAX_ENUM ? attachment_info.value.image.view_type : default_view_info.type;
-                    auto identical_type = default_view_info.type == attachment_view_type;
-                    auto identical_slice = default_view_info.slice == mip_slice;
-                    if (!identical_type || !identical_slice)
-                    {
-                        auto new_view_info = impl.info.device.image_view_info(id.default_view()).value();
-                        new_view_info.type = attachment_view_type;
-                        new_view_info.slice = mip_slice;
-                        view = impl.info.device.create_image_view(new_view_info);
-                    }
-                }
+                views[mip] = info.type == default_info.type && info.slice == default_info.slice
+                                 ? default_view
+                                 : device.create_image_view(info);
             }
-        }
-        else
-        {
-            ImageViewId & view = task.attachment_image_views[attach_i][0];
-
-            if (!view.is_empty() && impl.info.device.is_id_valid(view))
-            {
-                ImageId parent_image = impl.info.device.image_view_info(view).value().image;
-                ImageViewId default_view = parent_image.default_view();
-                bool is_default_view = default_view == view;
-                if (!is_default_view)
-                {
-                    impl.info.device.destroy_image_view(view);
-                }
-            }
-
-            ImageId id = resource.id.image;
-            view = id.default_view();
-            auto default_view_info = impl.info.device.image_view_info(id.default_view()).value();
-            auto attachment_view_type = attachment_info.value.image.view_type != ImageViewType::MAX_ENUM ? attachment_info.value.image.view_type : default_view_info.type;
-            auto identical_type = default_view_info.type == attachment_view_type;
-            auto identical_slice = default_view_info.slice == attachment_info.value.image.translated_view.slice;
-            if (!identical_type || !identical_slice)
-            {
-                auto new_view_info = impl.info.device.image_view_info(id.default_view()).value();
-                new_view_info.type = attachment_view_type;
-                new_view_info.slice = attachment_info.value.image.translated_view.slice;
-                view = impl.info.device.create_image_view(new_view_info);
-            }
-        }
-    }
-
-    auto patch_attachment_shader_blob(ImplTaskGraph & impl, ImplTask & task, u32 attach_i, ImplTaskResource & resource)
-    {
-        TaskAttachmentInfo const & attachment_info = task.attachments[attach_i];
-        auto asb_section = task.attachment_shader_blob_sections[attach_i];
-
-        DAXA_DBG_ASSERT_TRUE_M(task.attachment_resources[attach_i].first == &resource, "Cannot patch an unrelated attachment");
-        DAXA_DBG_ASSERT_TRUE_M(resource.external != nullptr || resource.lifetime_type == TaskResourceLifetimeType::PERSISTENT_DOUBLE_BUFFER, "IMPOSSIBLE CASE, WE SHOULD NEVER TRY TO PATCH NON EXTERNAL, NON DOUBLE BUFFER RESOURCE ATTACHMENTS!");
-
-        switch (attachment_info.type)
-        {
-        case TaskAttachmentType::UNDEFINED:
-            DAXA_DBG_ASSERT_TRUE_M(false, "IMPOSSIBLE CASE, POSSIBLY CAUSED BY DATA CORRUPTION!");
             break;
-        case TaskAttachmentType::BUFFER:
-        {
-            if (attachment_info.value.buffer.shader_access_type == TaskBufferShaderAccessType::NONE)
-            {
-                break;
-            }
-            if (attachment_info.value.buffer.shader_access_type == TaskBufferShaderAccessType::ADDRESS)
-            {
-                *asb_section.buffer_address = impl.info.device.device_address(resource.id.buffer).value();
-            }
-            else
-            {
-                *asb_section.buffer_id = resource.id.buffer;
-            }
         }
-        break;
-        case TaskAttachmentType::TLAS:
-        {
-            if (attachment_info.value.tlas.shader_access_type == TaskBufferShaderAccessType::NONE)
-            {
-                break;
-            }
-            if (attachment_info.value.tlas.shader_access_type == TaskBufferShaderAccessType::ADDRESS)
-            {
-                *asb_section.tlas_address = impl.info.device.device_address(resource.id.tlas).value();
-            }
-            else
-            {
-                *asb_section.tlas_id = resource.id.tlas;
-            }
-        }
-        break;
-        case TaskAttachmentType::BLAS:
-            // BLAS can not be in the attachment blob
-            break;
-        case TaskAttachmentType::IMAGE:
-        {
-            for (u32 i = 0; i < attachment_info.value.image.shader_array_size; ++i)
-            {
-                ImageViewId id = task.attachment_image_views[attach_i][i];
-                if (attachment_info.value.image.shader_as_index)
-                {
-                    asb_section.image_view_indices[i] = static_cast<ImageViewIndex>(id.index);
-                }
-                else
-                {
-                    asb_section.image_view_ids[i] = id;
-                }
-            }
-        }
-        break;
+        case TaskAttachmentType::UNDEFINED: std::unreachable();
         }
     }
 
-    auto TaskGraph::allocate_task_memory(usize size, usize align) -> void *
+    static void refresh_attachments(Device & device, ImplTaskResource const & resource)
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
-        auto task_memory = impl.task_memory.allocate(size, align);
-        DAXA_DBG_ASSERT_TRUE_M(task_memory != nullptr, "TaskGraph ran out of task memory, please increase the task memory pool");
-        return task_memory;
+        for (auto const & group : resource.access_timeline)
+            for (auto const & access : group.tasks)
+                resolve_attachment(device, *access.task, access.attachment_index);
     }
 
     void validate_attachment_stages(ImplTask & task, TaskAttachmentInfo const & attachment, u32 attach_i)
     {
         TaskStages const stage = attachment.value.common.task_access.stage;
-        std::string_view const attach_name = attachment.value.common.name != nullptr ? attachment.value.common.name : "";
+        std::string_view const attach_name = attachment.value.common.name;
         std::string_view const attach_type_name = to_string(attachment.type);
 
         // Validate stages based on task type:
@@ -1890,103 +1408,56 @@ namespace hatsune
                 .c_str());
     }
 
-    void TaskGraph::add_task(
-        void (*task_callback)(hatsune::TaskInterface, void *),
-        u64 * task_callback_memory,
-        std::span<TaskAttachmentInfo> attachments,
-        u32 attachment_shader_blob_size,
-        u32 attachment_shader_blob_alignment,
-        TaskType task_type,
-        std::string_view name,
-        Queue queue)
+    void TaskGraph::add_task(Task task)
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *object;
         validate_not_compiled(impl);
+        if (!task.callback)
+            throw std::invalid_argument("TaskGraph::add_task requires a callback supplied by executes()");
 
-        /// ============================
-        /// ==== CREATE UNIQUE NAME ====
-        /// ============================
-
-        static constexpr u64 DUP_TEXT_CHARS = 3;
-        static constexpr u64 DUP_NUMBER_CHARS = 4;
-        static constexpr u64 NAME_BUFFER_SIZE = 256;
-        DAXA_DBG_ASSERT_TRUE_M(name.size() < (NAME_BUFFER_SIZE - (DUP_TEXT_CHARS + DUP_NUMBER_CHARS)), "IMPOSSIBLE CASE, Bump Buffer Size!");
-        std::array<char, NAME_BUFFER_SIZE> name_buffer = {};
-        u64 name_buffer_used_size = name.size();
-        std::memcpy(name_buffer.data(), name.data(), name.size());
-        if (impl.name_to_task_table.contains(name))
+        if (auto it = impl.task_name_counts.find(task.name); it != impl.task_name_counts.end())
         {
-            u32 & occurances = std::get<2>(impl.name_to_task_table[name]);
-            occurances += 1; // Increment collision counter
-
-            // DUP_NUMBER_CHARS decimal digits fit the counter.
-            DAXA_DBG_ASSERT_TRUE_M(occurances < 10'000u, "IMPOSSIBLE CASE, Bump Buffer Size!");
-            name_buffer_used_size = name_buffer_used_size + static_cast<u64>(std::format_to_n(name_buffer.data() + name_buffer_used_size, (DUP_TEXT_CHARS + DUP_NUMBER_CHARS), " ({})", occurances).size);
-        }
-        name = impl.task_memory.allocate_copy_string(std::string_view{name_buffer.data(), name_buffer_used_size});
-
-        /// ==========================================
-        /// ==== CONSTRUCT AND ALLOCATE TASK DATA ====
-        /// ==========================================
-
-        queue = queue == QUEUE_NONE ? impl.info.default_queue : queue;
-
-        std::span<std::span<ImageViewId>> attachment_image_views = impl.task_memory.allocate_trivial_span<std::span<ImageViewId>>(attachments.size());
-        for (u32 attach_i = 0u; attach_i < attachments.size(); ++attach_i)
-        {
-            if (attachments[attach_i].type == TaskAttachmentType::IMAGE)
+            auto const base = std::move(task.name);
+            do
             {
-                TaskImageAttachmentInfo const & attachment_info = attachments[attach_i].value.image;
-                attachment_image_views[attach_i] = impl.task_memory.allocate_trivial_span<ImageViewId>(std::max(1u, static_cast<u32>(attachment_info.shader_array_size)));
-            }
-            else
-            {
-                attachment_image_views[attach_i] = std::span<ImageViewId>{};
-            }
+                task.name = std::format("{} ({})", base, ++it->second);
+            } while (impl.task_name_counts.contains(task.name));
         }
 
-        ImplTask impl_task = ImplTask{
-            .name = name,
-            .task_callback = task_callback,
-            .task_callback_memory = task_callback_memory,
-            .attachments = attachments,
-            .attachment_resources = impl.task_memory.allocate_trivial_span_fill<std::pair<ImplTaskResource *, u32>>(attachments.size(), {nullptr, ~0u}),
-            .attachment_access_groups = impl.task_memory.allocate_trivial_span_fill<std::pair<AccessGroup *, u32>>(attachments.size(), {nullptr, ~0u}),
-            .attachment_shader_blob_size = attachment_shader_blob_size,
-            .attachment_shader_blob_alignment = attachment_shader_blob_alignment,
-            .attachment_shader_blob = impl.task_memory.allocate_trivial_span<std::byte>(attachment_shader_blob_size, attachment_shader_blob_alignment),
-            .attachment_shader_blob_sections = impl.task_memory.allocate_trivial_span<AttachmentShaderBlobSection>(attachments.size()),
-            .attachment_image_views = attachment_image_views,
-            .task_type = task_type,
-            .queue = queue,
+        auto const count = task.attachments.size();
+        ImplTask recorded{
+            .name = std::move(task.name),
+            .callback = std::move(task.callback),
+            .attachments = std::move(task.attachments),
+            .attachment_resources = impl.task_memory.allocate_trivial_span_fill<std::pair<ImplTaskResource *, u32>>(count, {nullptr, ~0u}),
+            .attachment_access_groups = impl.task_memory.allocate_trivial_span_fill<std::pair<AccessGroup *, u32>>(count, {nullptr, ~0u}),
+            .attachment_image_views = impl.task_memory.allocate_trivial_span_fill<std::span<ImageViewId>>(count, {}),
+            .task_type = task.type,
+            .queue = task.queue == QUEUE_NONE ? impl.info.default_queue : task.queue,
             .submit_index = static_cast<u32>(impl.submits.size()),
         };
-
-        /// ===============================
-        /// ==== EARLY TASK VALIDATION ====
-        /// ===============================
-
-        // Translate external to native ids.
-        // Validate attachment stages.
+        for (u32 i = 0; i < count; ++i)
         {
-            for (u32 attach_i = 0; attach_i < impl_task.attachments.size(); ++attach_i)
+            auto & attachment = recorded.attachments[i];
+            if (attachment.value.common.task_access.stage == TaskStages::NONE)
+                throw std::invalid_argument("A general task requires an explicit access stage");
+            validate_and_translate_view(impl, attachment, recorded.name, i);
+            validate_attachment_stages(recorded, attachment, i);
+            if (attachment.type == TaskAttachmentType::IMAGE)
             {
-                TaskAttachmentInfo & attachment = impl_task.attachments[attach_i];
-                validate_and_translate_view(impl, attachment, impl_task.name, attach_i);
-                validate_attachment_stages(impl_task, attachment, attach_i);
+                auto & image = attachment.value.image;
+                auto const view_count = image.per_mip ? image.view.slice.level_count : 1u;
+                recorded.attachment_image_views[i] = impl.task_memory.allocate_trivial_span_fill<ImageViewId>(view_count, {});
+                image.view_ids = recorded.attachment_image_views[i];
             }
         }
-
-        impl.tasks.push_back(impl_task);
-
-        // Store task name loopup value:
-        u32 const task_index = static_cast<u32>(impl.tasks.size()) - 1u;
-        impl.name_to_task_table[name] = {&impl.tasks[task_index], task_index, 1};
+        impl.tasks.push_back(std::move(recorded));
+        impl.task_name_counts.emplace(impl.tasks.back().name, 1u);
     }
 
     void TaskGraph::submit([[maybe_unused]] TaskSubmitInfo const & info)
     {
-        auto & impl = *reinterpret_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *this->object;
         validate_not_compiled(impl);
 
         impl.submits.push_back(TasksSubmit{
@@ -1996,7 +1467,7 @@ namespace hatsune
 
     void TaskGraph::present(TaskPresentInfo const & info)
     {
-        ImplTaskGraph & impl = *r_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
 
         DAXA_DBG_ASSERT_TRUE_M(!impl.present.has_value(), "ERROR: A task graph can only record up to a single present!");
         DAXA_DBG_ASSERT_TRUE_M(impl.info.swapchain.has_value(), "ERROR: Can only record a present to a task graph that has a swapchain given on creation!");
@@ -2022,7 +1493,7 @@ namespace hatsune
 
     void TaskGraph::complete(TaskCompleteInfo const & /*unused*/)
     {
-        ImplTaskGraph & impl = *r_cast<ImplTaskGraph *>(this->object);
+        ImplTaskGraph & impl = *this->object;
         u32 required_tmp_size = 1u << 23u; /* 8MB */
         MemoryArena tmp_memory = MemoryArena{"TaskGraph::complete tmp memory", required_tmp_size};
 
@@ -3193,7 +2664,7 @@ namespace hatsune
             DAXA_DBG_ASSERT_TRUE_M(std::popcount(first_access_group.queue_bits) == 1, "IMPOSSIBLE CASE! First resource access can never be concurrent on two queues");
             auto const submit_index = first_access_group.tasks[0].task->submit_index;
             auto const queue_index = queue_bits_to_first_queue_index(first_access_group.queue_bits);
-            auto const stages = task_stage_to_pipeline_stage(first_access_group.stages);
+            auto const stages = to_pipeline_stage_flags(first_access_group.stages);
             auto const access_type_flags = to_access_type(first_access_group.type);
             DAXA_DBG_ASSERT_TRUE_M(impl.submits[submit_index].final_schedule_first_batch <= first_access_group.final_schedule_first_batch, "IMPOSSIBLE CASE! COULD INDICATE ERROR IN SUBMIT CONSTRUCTION PHASE!");
             auto const submit_local_batch_index = first_access_group.final_schedule_first_batch - impl.submits[submit_index].final_schedule_first_batch;
@@ -3219,7 +2690,7 @@ namespace hatsune
                 bool const same_queue = other_last_access_group.queue_bits == first_access_group.queue_bits;
                 if (other_used_before && same_submit && same_queue)
                 {
-                    aliased_src_access = aliased_src_access | Access{task_stage_to_pipeline_stage(other_last_access_group.stages), to_access_type(other_last_access_group.type)};
+                    aliased_src_access = aliased_src_access | Access{to_pipeline_stage_flags(other_last_access_group.stages), to_access_type(other_last_access_group.type)};
                 }
             }
 
@@ -3255,8 +2726,8 @@ namespace hatsune
             {
                 AccessGroup & first_ag = resource.access_timeline[ag - 1];
                 AccessGroup & second_ag = resource.access_timeline[ag];
-                auto const first_ag_access = Access{task_stage_to_pipeline_stage(first_ag.stages), to_access_type(first_ag.type)};
-                auto const second_ag_access = Access{task_stage_to_pipeline_stage(second_ag.stages), to_access_type(second_ag.type)};
+                auto const first_ag_access = Access{to_pipeline_stage_flags(first_ag.stages), to_access_type(first_ag.type)};
+                auto const second_ag_access = Access{to_pipeline_stage_flags(second_ag.stages), to_access_type(second_ag.type)};
 
                 // If access 0 and access 1 are between two different queues, memory and execution dependencies are done via semaphores.
                 // In this case, we generate no barrier at all.
@@ -3361,17 +2832,15 @@ namespace hatsune
         /// ==== INITIALIZE TASK ATTACHMENT DATA ====
         /// =========================================
 
-        // TaskAttachmentInfo ids and view are initialized here.
-        // The AttachmentShaderBlob is precalculated and filled here as well.
-        // External resource values are left empty here.
-        // The external resource ids, views and attachment shader blob entries are patched when external resources change once before execution.
-
-        for (u32 task_i = 0; task_i < impl.tasks.size(); ++task_i)
+        // External resources are resolved just before execution, including on replay.
+        for (auto & task : impl.tasks)
         {
-            ImplTask & task = impl.tasks[task_i];
-            initialize_attachment_ids(impl, task);
-            initialize_attachment_image_views(impl, task);
-            initialize_attachment_shader_blob(impl, task);
+            for (u32 i = 0; i < task.attachments.size(); ++i)
+            {
+                auto const * resource = task.attachment_resources[i].first;
+                if (resource != nullptr && resource->external == nullptr)
+                    resolve_attachment(impl.info.device, task, i);
+            }
         }
 
         /// ========================================================================================================
@@ -3431,13 +2900,13 @@ namespace hatsune
 
     auto TaskGraph::get_resource_memory_block_size() -> hatsune::usize
     {
-        auto & impl = *r_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *this->object;
         return impl.resource_memory_block.info().requirements.size;
     }
 
     auto TaskGraph::execute([[maybe_unused]] ExecutionInfo const & info) -> TaskGraphExecution
     {
-        auto & impl = *r_cast<ImplTaskGraph *>(this->object);
+        auto & impl = *this->object;
         DAXA_DBG_ASSERT_TRUE_M(impl.compiled, "ERROR: TaskGraph must be completed before execution!");
 
         std::array<u8, 1u << 16u> tmp_stack_mem;
@@ -3447,15 +2916,8 @@ namespace hatsune
         /// ==== VALIDATE, PATCH AND GENERATE CONNECTING SYNC FOR EXTERNAL RESOURCES ====
         /// =============================================================================
 
-        // External resources can be changed outside of the taskgraph.
-        // Calculate required sync from the pre graph access to the first access of external resources here.
-        // Validate all external resources: Are the ids valid? Do the resources match the access requirements?
-        // Update ids and data of the external resource inside taskgraph.
-        // If the id changed, patch attachment blobs and recreate image views for tasks accessing the resource.
-        // All image views and attachment blobs are pre-created and kept between executions.
-        // Only patch the outdated parts of attachment blobs and image view arrays when a external resource changed.
-
-        // Memory and exeuction dependencies are done via semaphores.
+        // Reuse resolved IDs and views across executions until an external resource changes.
+        // Memory and execution dependencies are handled via semaphores.
         // Only image initializations require additional pipeline barriers.
         // Image initialization is inserted in the first submit for the queue that uses the image, before all other commands.
         auto image_initializations = tmp_memory.allocate_trivial_span<std::array<ArenaDynamicArray8k<TaskBarrier>, DAXA_QUEUE_COUNT>>(impl.submits.size());
@@ -3502,7 +2964,7 @@ namespace hatsune
                 DAXA_DBG_ASSERT_TRUE_M(
                     impl.info.device.is_id_valid(id),
                     std::format(
-                        "ERROR: All external task resources must have non valid id assigned to them when executing a TaskGraph! "
+                        "ERROR: All external task resources must have a valid id assigned to them when executing a TaskGraph! "
                         "Detected invalid id for task resource \"{}\" (index: {}).",
                         resource->name, resource_i)
                         .c_str());
@@ -3544,28 +3006,8 @@ namespace hatsune
             break;
             }
 
-            // Only have to patch when id changed
-            // Patch all image views that reference the external image
-            // Patch all attachments that reference the external resource
             if (did_id_change)
-            {
-                for (u32 access_group_i = 0; access_group_i < resource->access_timeline.size(); ++access_group_i)
-                {
-                    AccessGroup const & access_group = resource->access_timeline[access_group_i];
-
-                    for (u32 t = 0; t < access_group.tasks.size(); ++t)
-                    {
-                        TaskAttachmentAccess const & task_attachment_access = access_group.tasks[t];
-
-                        patch_attachment_id(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *resource);
-                        if (resource->kind == TaskResourceKind::IMAGE)
-                        {
-                            patch_attachment_image_views(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *resource);
-                        }
-                        patch_attachment_shader_blob(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *resource);
-                    }
-                }
-            }
+                refresh_attachments(impl.info.device, *resource);
 
             // Determine synchronization needs
             if (resource->kind != TaskResourceKind::IMAGE)
@@ -3600,7 +3042,7 @@ namespace hatsune
                             .src_access_group = nullptr,
                             .dst_access_group = &first_access_group,
                             .src_access = {},
-                            .dst_access = Access{task_stage_to_pipeline_stage(first_access_group.stages), to_access_type(first_access_group.type)},
+                            .dst_access = Access{to_pipeline_stage_flags(first_access_group.stages), to_access_type(first_access_group.type)},
                             .resource = resource,
                             .layout_operation = ImageLayoutOperation::TO_GENERAL,
                         });
@@ -3619,45 +3061,12 @@ namespace hatsune
 
             DAXA_DBG_ASSERT_TRUE_M(resource->double_buffer_index == 0, "IMPOSSIBLE CASE! ONLY PRIMARY DOUBLE BUFFER RESOURCES SHOULD BE IN THE primary_double_buffer_resources SPAN!");
 
-            // swap current and prevous double buffer
+            // Swap current and previous double buffer.
             ImplTaskResource* back_buffer_resource = resource->double_buffer_pair_resource.first;
             std::swap(resource->id, back_buffer_resource->id);
 
-            // As the ids changed, all datastructures must be patched.
-            for (u32 access_group_i = 0; access_group_i < resource->access_timeline.size(); ++access_group_i)
-            {
-                AccessGroup const & access_group = resource->access_timeline[access_group_i];
-
-                for (u32 t = 0; t < access_group.tasks.size(); ++t)
-                {
-                    TaskAttachmentAccess const & task_attachment_access = access_group.tasks[t];
-
-                    patch_attachment_id(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *resource);
-                    if (resource->kind == TaskResourceKind::IMAGE)
-                    {
-                        patch_attachment_image_views(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *resource);
-                    }
-                    patch_attachment_shader_blob(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *resource);
-                }
-            }
-
-            // Also patch back buffer resource.
-            for (u32 access_group_i = 0; access_group_i < back_buffer_resource->access_timeline.size(); ++access_group_i)
-            {
-                AccessGroup const & access_group = back_buffer_resource->access_timeline[access_group_i];
-
-                for (u32 t = 0; t < access_group.tasks.size(); ++t)
-                {
-                    TaskAttachmentAccess const & task_attachment_access = access_group.tasks[t];
-
-                    patch_attachment_id(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *back_buffer_resource);
-                    if (back_buffer_resource->kind == TaskResourceKind::IMAGE)
-                    {
-                        patch_attachment_image_views(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *back_buffer_resource);
-                    }
-                    patch_attachment_shader_blob(impl, *task_attachment_access.task, task_attachment_access.attachment_index, *back_buffer_resource);
-                }
-            }
+            refresh_attachments(impl.info.device, *resource);
+            refresh_attachments(impl.info.device, *back_buffer_resource);
         }
 
         /// =================================================
@@ -3876,7 +3285,7 @@ namespace hatsune
                     if (resource_clear.resource->access_timeline.size() > 0)
                     {
                         auto const & first_access_group = resource_clear.resource->access_timeline[0];
-                        auto first_access = Access{task_stage_to_pipeline_stage(first_access_group.stages), to_access_type(first_access_group.type)};
+                        auto first_access = Access{to_pipeline_stage_flags(first_access_group.stages), to_access_type(first_access_group.type)};
                         post_clear_first_access_merged = post_clear_first_access_merged | first_access;
                     }
                 }
@@ -3930,69 +3339,11 @@ namespace hatsune
 
                         DAXA_DBG_ASSERT_TRUE_M(&task == batch.tasks[batch_task_i].first, "IMPOSSIBLE CASE! THIS INDICATES UNINITIALIZED MEMORY OR DATA CORRUPTION!");
 
-// Validate Shader Attachment Blob
-#if 0
-                        {
-                            for (u32 attach_i = 0; attach_i < task.attachments.size(); ++attach_i)
-                            {
-                                bool const is_null_attachment = task.attachment_resources[attach_i].first == nullptr;
-                                AttachmentShaderBlobSection asb_section = task.attachment_shader_blob_sections[attach_i];
-                                if (task.attachments[attach_i].type == TaskAttachmentType::BUFFER && task.attachments[attach_i].value.buffer.shader_as_address && task.attachments[attach_i].value.buffer.shader_array_size > 0)
-                                {
-                                    DeviceAddress const real_address = is_null_attachment ? DeviceAddress{} : device.device_address(task.attachment_resources[attach_i].first->id.buffer).value();
-                                    DeviceAddress const test_address = *asb_section.buffer_address;
-                                    DAXA_DBG_ASSERT_TRUE_M(real_address == test_address, "IMPOSSIBLE CASE! INVALID ATTACHMENT SHADER BLOB DATA DETECTED!");
-                                }
-                                if (task.attachments[attach_i].type == TaskAttachmentType::BUFFER && !task.attachments[attach_i].value.buffer.shader_as_address && task.attachments[attach_i].value.buffer.shader_array_size > 0)
-                                {
-                                    BufferId const real_id = is_null_attachment ? BufferId{} : task.attachment_resources[attach_i].first->id.buffer;
-                                    BufferId const test_id = *asb_section.buffer_id;
-                                    DAXA_DBG_ASSERT_TRUE_M(real_id == test_id && device.is_id_valid(test_id), "IMPOSSIBLE CASE! INVALID ATTACHMENT SHADER BLOB DATA DETECTED!");
-                                }
-                                if (task.attachments[attach_i].type == TaskAttachmentType::TLAS && task.attachments[attach_i].value.tlas.shader_as_address && task.attachments[attach_i].value.tlas.shader_array_size > 0)
-                                {
-                                    DeviceAddress const real_address = is_null_attachment ? DeviceAddress{} : device.device_address(task.attachment_resources[attach_i].first->id.tlas).value();
-                                    DeviceAddress const test_address = *asb_section.tlas_address;
-                                    DAXA_DBG_ASSERT_TRUE_M(real_address == test_address, "IMPOSSIBLE CASE! INVALID ATTACHMENT SHADER BLOB DATA DETECTED!");
-                                }
-                                if (task.attachments[attach_i].type == TaskAttachmentType::TLAS && !task.attachments[attach_i].value.tlas.shader_as_address && task.attachments[attach_i].value.tlas.shader_array_size > 0)
-                                {
-                                    TlasId const real_id = is_null_attachment ? TlasId{} : task.attachment_resources[attach_i].first->id.tlas;
-                                    TlasId const test_id = *asb_section.tlas_id;
-                                    DAXA_DBG_ASSERT_TRUE_M(real_id == test_id && device.is_id_valid(test_id), "IMPOSSIBLE CASE! INVALID ATTACHMENT SHADER BLOB DATA DETECTED!");
-                                }
-                                if (task.attachments[attach_i].type == TaskAttachmentType::IMAGE && !task.attachments[attach_i].value.image.translated_view.is_null())
-                                {
-                                    if (task.attachments[attach_i].value.image.shader_as_index)
-                                    {
-                                        for (u32 i = 0; i < asb_section.image_view_indices.size(); ++i)
-                                        {
-                                            ImageViewId const real_id = is_null_attachment ? ImageViewId{} : task.attachment_image_views[attach_i][i];
-                                            u32 const real_index = real_id.index;
-                                            u32 const test_index = asb_section.image_view_indices[i].value;
-                                            DAXA_DBG_ASSERT_TRUE_M(real_index == test_index, "IMPOSSIBLE CASE! INVALID ATTACHMENT SHADER BLOB DATA DETECTED!");
-                                        }
-                                    }
-                                    else
-                                    {
-                                        for (u32 i = 0; i < asb_section.image_view_ids.size(); ++i)
-                                        {
-                                            ImageViewId const real_id = is_null_attachment ? ImageViewId{} : task.attachment_image_views[attach_i][i];
-                                            ImageViewId const test_id = asb_section.image_view_ids[i];
-                                            DAXA_DBG_ASSERT_TRUE_M(real_id == test_id, "IMPOSSIBLE CASE! INVALID ATTACHMENT SHADER BLOB DATA DETECTED!");
-                                        }
-                                    }
-                                }
-                            }
-                        }
-#endif
-
                         auto interface = TaskInterface{
                             .device = impl.info.device,
                             .recorder = impl_runtime.recorder,
                             .attachment_infos = task.attachments,
                             .allocator = impl.staging_memory.has_value() ? &impl.staging_memory.value() : nullptr,
-                            .attachment_shader_blob = task.attachment_shader_blob,
                             .task_name = task.name,
                             .task_index = task_i,
                             .queue = queue,
@@ -4008,7 +3359,7 @@ namespace hatsune
                         {
                             impl.info.pre_task_callback(interface);
                         }
-                        task.task_callback(interface, task.task_callback_memory);
+                        task.callback(interface);
                         if (impl.info.post_task_callback)
                         {
                             impl.info.post_task_callback(interface);
@@ -4057,7 +3408,7 @@ namespace hatsune
                         push_back_static(signal_semaphores, signal_semaphore_count, impl.info.swapchain->current_present_semaphore());
                         push_back_static(signal_timeline_semaphores, signal_timeline_semaphore_count, impl.info.swapchain->current_timeline_pair());
                         cr.pipeline_image_barrier(ImageBarrierInfo{
-                            .src_access = Access{task_stage_to_pipeline_stage(last_access.stages), to_access_type(last_access.type)},
+                            .src_access = Access{to_pipeline_stage_flags(last_access.stages), to_access_type(last_access.type)},
                             .image = impl.swapchain_image->id.image,
                             .layout_operation = ImageLayoutOperation::TO_PRESENT_SRC,
                         });
@@ -4151,7 +3502,6 @@ namespace hatsune
           task_memory{"TaskGraph task memory pool", a_info.task_memory_pool_size}
     {
         info.name = task_memory.allocate_copy_string(info.name);
-        tasks = ArenaDynamicArray8k<ImplTask>(&task_memory);
         resources = ArenaDynamicArray8k<ImplTaskResource>(&task_memory);
         submits = ArenaDynamicArray8k<TasksSubmit>(&task_memory);
         if (a_info.staging_memory_pool_size != 0)
@@ -4162,40 +3512,10 @@ namespace hatsune
 
     ImplTaskGraph::~ImplTaskGraph()
     {
-        // Destroy image views
-        for (u32 t = 0u; t < this->tasks.size(); ++t)
-        {
-            ImplTask & task = this->tasks[t];
-            for (u32 attach_i = 0; attach_i < task.attachments.size(); ++attach_i)
-            {
-                // Null Attachments have to be skipped
-                if (task.attachment_access_groups[attach_i].first == nullptr)
-                {
-                    continue;
-                }
-
-                std::span<ImageViewId> views = task.attachment_image_views[attach_i];
-                for (u32 view_i = 0u; view_i < views.size(); ++view_i)
-                {
-                    // Tail of image views can be empty when the task image view slice is smaller than the shader array size.
-                    // Skip tail views.
-                    if (views[view_i].is_empty())
-                    {
-                        break;
-                    }
-                    if (this->info.device.is_id_valid(views[view_i]))
-                    {
-                        ImageId parent_image = this->info.device.image_view_info(views[view_i]).value().image;
-                        ImageViewId default_view = parent_image.default_view();
-                        bool is_default_view = default_view == views[view_i];
-                        if (!is_default_view)
-                        {
-                            this->info.device.destroy_image_view(views[view_i]);
-                        }
-                    }
-                }
-            }
-        }
+        for (auto & task : tasks)
+            for (auto views : task.attachment_image_views)
+                for (auto view : views)
+                    release_attachment_view(info.device, view);
 
         // Destroy transient resources
         // Decrement external resource reference counters

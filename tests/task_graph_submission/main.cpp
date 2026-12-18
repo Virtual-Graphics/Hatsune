@@ -27,7 +27,7 @@ auto main() -> int
         graph.clear_buffer({.buffer = data, .clear_value = 39, .queue = producer});
         graph.submit({});
         graph.copy_buffer_to_buffer({.src_buffer = data, .dst_buffer = readback});
-        graph.add_task(hs::TransferTask("host read").host.reads(readback).executes([](hs::TaskInterface) {}));
+        graph.add_task(hs::TransferTask("host read").reads(hs::TaskStages::HOST, readback).executes([](hs::TaskInterface) {}));
         graph.submit({});
         graph.complete({});
         return graph.execute({});

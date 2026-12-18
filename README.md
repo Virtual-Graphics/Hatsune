@@ -10,6 +10,8 @@ Graphics 和 Compute 使用 **Shader Object**，Ray Tracing 使用专用 `VkPipe
 
 运行设备必须支持 Vulkan 1.4、`VK_EXT_descriptor_heap`（至少 256 字节 Push Data）、`VK_EXT_shader_object` 和 Shader Draw Parameters；不提供旧描述符集或传统图形、计算管线回退。光追按设备能力单独检测。`try_choose_device()` 与创建设备共用同一套堆布局检查：`DeviceInfo::max_allowed_*` 受资源 ID 位宽和实际堆容量约束，不再受传统描述符集上限约束。
 
+开发阶段不承诺旧 API、ABI 或磁盘缓存兼容。旧缓存失效后重新编译；这与运行中的热重载保护是两件事。宿主仍在使用原参数布局时，不会用布局不匹配的着色器替换当前管线。
+
 ## 构建与运行
 
 在仓库根目录运行。需要 CMake 3.28+、Ninja、C++23 编译器、含以上扩展头文件的 Vulkan 1.4 SDK 和 `vk_mem_alloc.h`。默认构建还需要提供 `slang::slang` 的 Slang CMake 包、`slangc` 和 Python 3.9+（仅在构建期使用标准库生成头文件）。Linux 下先加载 Vulkan SDK 环境，确认 `VULKAN_SDK` 已设置。开发环境使用 GCC 16、Vulkan SDK 1.4.357.1 和 Slang 2026.13.1。
@@ -70,7 +72,7 @@ recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
 
 ### 在 TaskGraph 里绑定生成的参数
 
-[计算任务](tests/slang_task_graph/main.cpp)使用上面的 `fill::Params`，无需在 `.inl` 里再声明一次参数。创建任务时声明访问，执行时才解析资源，因此图回放不会把首次录制的地址写死：
+[计算任务](tests/slang_task_graph/main.cpp)直接使用生成的 `fill::Params`。创建任务时声明访问，执行时才解析资源，因此图回放不会把首次录制的地址写死：
 
 ```cpp
 // output 是图内的 TaskBufferView，pipeline 的生命周期覆盖图执行。
@@ -84,7 +86,11 @@ graph.add_task(hatsune::ComputeTask("fill").writes(output).executes(
     }));
 ```
 
-`bind` 根据目标字段的 C++ 类型选用 `BufferId` 或缓冲区 `DeviceAddress`，也支持 `ImageViewId` 和 `TlasId`。图像任务要声明视图类型，例如 `.writes(hatsune::ImageViewType::REGULAR_2D, output)`。对嵌套字段和数组元素可直接传入 `params.items[i].buffer`。`DeviceAddress` 仍是 `u64` 别名，不能靠重载区分普通 64 位整数和地址。采样器等非图资源直接赋值，图的读写依赖、阶段和同步范围仍由任务声明决定，不从字段推断。
+`bind` 根据目标字段的 C++ 类型选用 `BufferId` 或缓冲区 `DeviceAddress`，也支持 `ImageViewId` 和 `TlasId`。图像默认沿用原视图类型，也可以显式指定，例如 `.writes(hatsune::ImageViewType::REGULAR_2D, output)`。对嵌套字段和数组元素可直接传入 `params.items[i].buffer`。`DeviceAddress` 仍是 `u64` 别名，不能靠重载区分普通 64 位整数和地址。采样器等非图资源直接赋值，图的读写依赖、阶段和同步范围仍由任务声明决定，不从字段推断。
+
+`.reads()`、`.writes()` 等使用任务的默认阶段，也可以把 `TaskStages` 放在第一个参数。`.samples()` 只接受图像。需要逐 mip 视图时，先取 `auto slice = image.mips(1, 2);`，再声明 `.samples(slice).as_mip_array()`。执行时用 `ti.bind(field, slice, i)` 访问切片内第 `i` 个视图。
+
+`.executes()` 消耗任务并将回调交给图，可以捕获 `std::unique_ptr` 等只移动对象。回放复用同一份回调，图释放时销毁捕获；引用捕获的生命周期仍由调用者负责。见[图回放测试](tests/task_graph_replay/main.cpp)。
 
 ### 无窗口光追示例
 
@@ -109,7 +115,7 @@ RayQuery: hit=39 miss=7
 
 `--graph` 只编译一次图。首次执行后，示例用 `set_buffer()` 换入向右平移的三角形顶点，再次执行并验证读回值从 `[39, 7]` 变为 `[7, 39]`。默认 BLAS/TLAS 是临时资源，允许按生命周期复用显存。加上 `--persistent` 可保留两者的存储；两种模式都会在顶点变化后重新构建加速结构。
 
-`--materials` 让两个 TLAS 实例共享同一个 BLAS，以 `instance_shader_binding_table_record_offset` 选择不同的 Closest Hit 着色器。`--indirect` 额外要求 `TRACE_RAYS_INDIRECT`。图内将发射尺寸复制到临时缓冲区，使用 `.indirect_cmd.reads(dimensions)` 声明依赖。两项与 `--graph` 合用时，读回 `[39, 23, 7]`，回放后为 `[7, 39, 23]`。这两个选项都只用于光追管线，不能与 `--query` 合用。
+`--materials` 让两个 TLAS 实例共享同一个 BLAS，以 `instance_shader_binding_table_record_offset` 选择不同的 Closest Hit 着色器。`--indirect` 额外要求 `TRACE_RAYS_INDIRECT`。图内将发射尺寸复制到临时缓冲区，使用 `.reads(hatsune::TaskStages::INDIRECT_COMMAND_READ, dimensions)` 声明依赖。两项与 `--graph` 合用时，读回 `[39, 23, 7]`，回放后为 `[7, 39, 23]`。这两个选项都只用于光追管线，不能与 `--query` 合用。
 
 `PipelineManager` 热重载成功后，原来的 SBT 不能用于新管线。`create_default_sbt()` 生成的表带有管线标识，直接和间接发射都会检查。可在帧边界更新表，示例见[热重载回归](tests/ray_tracing_reload/main.cpp)：
 
@@ -136,7 +142,7 @@ VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 ctest --
 
 ### 等待一张图完成
 
-`TaskGraph::execute()` 异步提交，返回 `TaskGraphExecution`，记录本次执行在每条使用过的队列上的最后一个提交序号。CPU 读回前既要在图中声明 `.host.reads(...)`，也要等待提交完成。无需等待整个设备空闲。
+`TaskGraph::execute()` 异步提交，返回 `TaskGraphExecution`，记录本次执行在每条使用过的队列上的最后一个提交序号。CPU 读回前既要在图中声明 `.reads(hatsune::TaskStages::HOST, ...)`，也要等待提交完成。无需等待整个设备空闲。
 
 ```cpp
 auto const execution = graph.execute({});

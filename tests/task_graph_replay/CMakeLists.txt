@@ -1,0 +1,5 @@
+add_executable(hatsune_test_task_graph_replay main.cpp)
+target_link_libraries(hatsune_test_task_graph_replay PRIVATE hatsune::task_graph)
+add_test(NAME task_graph_replay COMMAND hatsune_test_task_graph_replay)
+hatsune_gpu_tests(task_graph_replay)
+set_property(TEST task_graph_replay APPEND PROPERTY LABELS task_graph)

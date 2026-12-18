@@ -2,33 +2,11 @@
 
 #include "../impl_core.hpp"
 
-#include <variant>
-#include <sstream>
 #include <hatsune/utils/task_graph.hpp>
-#include <hatsune/utils/task_graph_types.hpp>
-#include <memory_resource>
+
 #include <atomic>
-
-// This file should house the rewrite of taskgraph.
-// Please DO NOT INCLUDE ANY existing impl TG headers.
-// Please ONLY INCLUDE public api task graph headers.
-
-///
-/// === Design Notes === Important Implementation Details ===
-///
-/// Memory Allocation
-/// * allocations are made using the MemoryArena/StackAllocator classes
-/// * persistent allocations go into the task_memory MemoryArena.
-/// * transient allocations go into the transient_memory StackAllocator.
-/// * all input data to spans/string views is reallocated and copied internally
-/// * the PagedVector and StaticVector classes are used for all arrays that can grow/ when the size of an array can not be known upfront.
-///
-
-#include "../impl_core.hpp"
-
-#include <variant>
-#include <sstream>
-#include <hatsune/utils/task_graph.hpp>
+#include <deque>
+#include <unordered_map>
 
 namespace hatsune
 {
@@ -187,28 +165,13 @@ namespace hatsune
         } info;
     };
 
-    union AttachmentShaderBlobSection
-    {
-        BufferId* buffer_id;
-        DeviceAddress* buffer_address;
-        TlasId* tlas_id;
-        DeviceAddress* tlas_address;
-        std::span<ImageViewId> image_view_ids;
-        std::span<ImageViewIndex> image_view_indices;
-    };
-
     struct ImplTask
     {
-        std::string_view name = {};
-        void (*task_callback)(hatsune::TaskInterface, void*) = {};
-        u64* task_callback_memory = {};                             // holds callback captured variables
-        std::span<TaskAttachmentInfo> attachments = {};
+        std::string name;
+        std::move_only_function<void(TaskInterface)> callback;
+        std::vector<TaskAttachmentInfo> attachments;
         std::span<std::pair<ImplTaskResource*, u32>> attachment_resources = {};
         std::span<std::pair<AccessGroup*, u32>> attachment_access_groups = {};      // set when compiling
-        u32 attachment_shader_blob_size = {};
-        u32 attachment_shader_blob_alignment = {};
-        std::span<std::byte> attachment_shader_blob = {};
-        std::span<AttachmentShaderBlobSection> attachment_shader_blob_sections = {};
         std::span<std::span<ImageViewId>> attachment_image_views = {};
         TaskType task_type = {};
         Queue queue = {};
@@ -312,9 +275,10 @@ namespace hatsune
         MemoryArena task_memory = {};
         bool compiled = {};
 
-        ArenaDynamicArray8k<ImplTask> tasks = {};
+        // Schedules and task name keys point into these objects. Callbacks own their captures.
+        std::deque<ImplTask> tasks;
         ArenaDynamicArray8k<ImplTaskResource> resources = {};
-        std::unordered_map<std::string_view, std::tuple<ImplTask*, u32, u32>> name_to_task_table = {};          // unique task name -> local id into task. Duplicate Task names are modified to be unique
+        std::unordered_map<std::string_view, u32> task_name_counts;
         std::span<std::pair<ImplTaskResource*, u32>> external_resources = {};
         std::span<std::pair<ImplTaskResource*, u32>> primary_double_buffer_resources = {};
         std::span<std::pair<ImplTaskResource*, u32>> resource_clear_requests = {};
