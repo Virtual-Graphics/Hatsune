@@ -655,6 +655,43 @@ namespace hatsune
         return reload;
     };
 
+    // Both reload paths commit only after all of this pipeline's stages passed.
+    // A registered null pipeline has no baseline until its first successful compile.
+    template <typename State>
+    static auto apply_reload(State & state, Result<State> & candidate) -> std::optional<PipelineReloadError>
+    {
+        if (candidate.is_err() || !candidate.value().pipeline_ptr->is_valid())
+            return PipelineReloadError{candidate.message()};
+
+        auto & next = candidate.value();
+        // Watch the edited source tree even if its ABI was rejected. An edit to
+        // a newly introduced include can restore compatibility on the next try.
+        state.observed_hotload_files = std::move(next.observed_hotload_files);
+        if (state.pipeline_ptr->is_valid() && state.push_layouts != next.push_layouts)
+        {
+            auto const [old_stage, new_stage] = std::ranges::mismatch(state.push_layouts, next.push_layouts);
+            if (old_stage == state.push_layouts.end() || new_stage == next.push_layouts.end())
+                return PipelineReloadError{"Incompatible shader stage count"};
+            auto before = std::istringstream{*old_stage};
+            auto after = std::istringstream{*new_stage};
+            std::string stage, old_field, new_field;
+            std::getline(before, stage);
+            std::getline(after, new_field);
+            do
+            {
+                old_field.clear();
+                new_field.clear();
+                std::getline(before, old_field);
+                std::getline(after, new_field);
+            } while (before && after && old_field == new_field);
+            return PipelineReloadError{std::format("{}[{}] incompatible Slang push-data layout; rebuild host parameters.\nOld: {}\nNew: {}",
+                                                   state.info.name, stage, old_field, new_field)};
+        }
+        *state.pipeline_ptr = std::move(*next.pipeline_ptr);
+        state.push_layouts = std::move(next.push_layouts);
+        return std::nullopt;
+    }
+
     auto PipelineManager::reload_all_parallel(PipelineManagerParallelInfo parallel_info) -> PipelineReloadResult
     {
         auto & impl = *r_cast<ImplPipelineManager *>(this->object);
@@ -824,19 +861,8 @@ namespace hatsune
         std::optional<PipelineReloadError> first_error = {};
         auto apply = [&](auto & state, auto & new_pipe)
         {
-            bool const is_valid = impl.info.register_null_pipelines_when_first_compile_fails
-                ? (new_pipe.is_ok() && new_pipe.value().pipeline_ptr->is_valid())
-                : new_pipe.is_ok();
-            if (is_valid)
-            {
-                *state.pipeline_ptr = std::move(*new_pipe.value().pipeline_ptr);
-                // The edit may have added or removed includes, watch what the new compile actually read.
-                state.observed_hotload_files = std::move(new_pipe.value().observed_hotload_files);
-            }
-            else if (!first_error.has_value())
-            {
-                first_error = PipelineReloadError{new_pipe.m};
-            }
+            if (auto error = apply_reload(state, new_pipe); error && !first_error)
+                first_error = std::move(error);
         };
         for (auto const & item : work)
         {
@@ -944,7 +970,7 @@ namespace hatsune
         {
             ShaderCompileInfo compile_info;
             ShaderStage stage;
-            ShaderFileTimeSet hotload_files;
+            StageMetadata metadata;
             hatsune::Result<std::vector<unsigned int>> * spv_dest;
         };
         auto rt_active_stages = std::vector<RtStageWork>{};
@@ -966,7 +992,7 @@ namespace hatsune
                     auto & s = *static_cast<RtState *>(ud);
                     auto & w = (*s.work)[i];
                     auto const t0 = std::chrono::steady_clock::now();
-                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.name, w.stage, s.push_data_size, w.hotload_files);
+                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.name, w.stage, s.push_data_size, w.metadata);
                     bool const from_cache = ImplPipelineManager::tl_last_spirv_from_cache;
                     auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                     auto * completed = s.impl->current_completed_stages;
@@ -995,7 +1021,7 @@ namespace hatsune
             for (auto & w : rt_active_stages)
             {
                 auto const t0 = std::chrono::steady_clock::now();
-                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, a_info.push_data_size, w.hotload_files);
+                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, a_info.push_data_size, w.metadata);
                 bool const from_cache = tl_last_spirv_from_cache;
                 auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                 if (from_cache && current_stage_cache_hits) { ++(*current_stage_cache_hits); }
@@ -1015,7 +1041,7 @@ namespace hatsune
                 }
             }
         }
-        for (auto & w : rt_active_stages) pipe_result.observed_hotload_files.merge(w.hotload_files);
+        for (auto & w : rt_active_stages) pipe_result.add_stage(w.metadata);
 
         // Check results and build final shader infos in group order (order matters for SBT indices).
         for (auto [pipe_result_shader_info, final_shader_info, spv_results, stage] : result_shader_compile_infos)
@@ -1074,7 +1100,9 @@ namespace hatsune
             .last_hotload_time = std::chrono::file_clock::now(),
             .observed_hotload_files = {},
         };
-        auto spirv_result = get_spirv(to_shader_compile_info(pipe_result.info), pipe_result.info.name, ShaderStage::COMP, a_info.push_data_size, pipe_result.observed_hotload_files);
+        StageMetadata metadata;
+        auto spirv_result = get_spirv(to_shader_compile_info(pipe_result.info), pipe_result.info.name, ShaderStage::COMP, a_info.push_data_size, metadata);
+        pipe_result.add_stage(metadata);
         if (spirv_result.is_err())
         {
             if (this->info.register_null_pipelines_when_first_compile_fails)
@@ -1147,7 +1175,7 @@ namespace hatsune
         {
             ShaderCompileInfo compile_info;
             ShaderStage stage;
-            ShaderFileTimeSet hotload_files;
+            StageMetadata metadata;
             hatsune::Result<std::vector<unsigned int>> * spv_dest;
         };
         auto raster_active_stages = std::vector<RasterStageWork>{};
@@ -1169,7 +1197,7 @@ namespace hatsune
                     auto & s = *static_cast<StState *>(ud);
                     auto & w = (*s.work)[i];
                     auto const t0 = std::chrono::steady_clock::now();
-                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.pipe_name, w.stage, s.push_data_size, w.hotload_files);
+                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.pipe_name, w.stage, s.push_data_size, w.metadata);
                     bool const from_cache = ImplPipelineManager::tl_last_spirv_from_cache;
                     auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                     auto * completed = s.impl->current_completed_stages;
@@ -1196,7 +1224,7 @@ namespace hatsune
             for (auto & w : raster_active_stages)
             {
                 auto const t0 = std::chrono::steady_clock::now();
-                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, a_info.push_data_size, w.hotload_files);
+                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, a_info.push_data_size, w.metadata);
                 bool const from_cache = tl_last_spirv_from_cache;
                 auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                 if (from_cache && current_stage_cache_hits) { ++(*current_stage_cache_hits); }
@@ -1214,7 +1242,7 @@ namespace hatsune
                 }
             }
         }
-        for (auto & w : raster_active_stages) pipe_result.observed_hotload_files.merge(w.hotload_files);
+        for (auto & w : raster_active_stages) pipe_result.add_stage(w.metadata);
 
         // Check results and assign shader infos (serial, original order preserved).
         for (auto [pipe_result_shader_info, final_shader_info, spv_result, stage] : result_shader_compile_infos)
@@ -1318,89 +1346,25 @@ namespace hatsune
         // filesystem for the same file's write-time. Filesystem checks are really slow...
         auto lookup_table = FileWriteTimeLookupTable{};
 
-        for (auto & [pipeline, compile_info, last_hotload_time, observed_hotload_files] : this->compute_pipelines)
+        auto reload = [&](auto & pipelines, auto create) -> std::optional<PipelineReloadError>
         {
-            if (check_if_sources_changed(last_hotload_time, observed_hotload_files, virtual_files, lookup_table))
+            for (auto & state : pipelines)
             {
+                if (!check_if_sources_changed(state.last_hotload_time, state.observed_hotload_files, virtual_files, lookup_table))
+                    continue;
                 reloaded = true;
-                auto new_pipeline = create_compute_pipeline(compile_info);
-                bool is_valid = true;
-                if (this->info.register_null_pipelines_when_first_compile_fails)
-                {
-                    is_valid = new_pipeline.is_ok() && new_pipeline.value().pipeline_ptr->is_valid();
-                }
-                else
-                {
-                    is_valid = new_pipeline.is_ok();
-                }
-                if (is_valid)
-                {
-                    *pipeline = std::move(*new_pipeline.value().pipeline_ptr);
-                    // The edit may have added or removed includes, watch what the new compile actually read.
-                    observed_hotload_files = std::move(new_pipeline.value().observed_hotload_files);
-                }
-                else
-                {
-                    return PipelineReloadError{new_pipeline.m};
-                }
+                auto candidate = (this->*create)(state.info);
+                if (auto error = apply_reload(state, candidate))
+                    return error;
             }
-        }
-
-        for (auto & [pipeline, compile_info, last_hotload_time, observed_hotload_files] : this->raster_pipelines)
-        {
-            if (check_if_sources_changed(last_hotload_time, observed_hotload_files, virtual_files, lookup_table))
-            {
-                reloaded = true;
-                auto new_pipeline = create_raster_pipeline(compile_info);
-                bool is_valid = true;
-                if (this->info.register_null_pipelines_when_first_compile_fails)
-                {
-                    is_valid = new_pipeline.is_ok() && new_pipeline.value().pipeline_ptr->is_valid();
-                }
-                else
-                {
-                    is_valid = new_pipeline.is_ok();
-                }
-                if (is_valid)
-                {
-                    *pipeline = std::move(*new_pipeline.value().pipeline_ptr);
-                    // The edit may have added or removed includes, watch what the new compile actually read.
-                    observed_hotload_files = std::move(new_pipeline.value().observed_hotload_files);
-                }
-                else
-                {
-                    return PipelineReloadError{new_pipeline.m};
-                }
-            }
-        }
-
-        for (auto & [pipeline, compile_info, last_hotload_time, observed_hotload_files] : this->ray_tracing_pipelines)
-        {
-            if (check_if_sources_changed(last_hotload_time, observed_hotload_files, virtual_files, lookup_table))
-            {
-                reloaded = true;
-                auto new_pipeline = create_ray_tracing_pipeline(compile_info);
-                bool is_valid = true;
-                if (this->info.register_null_pipelines_when_first_compile_fails)
-                {
-                    is_valid = new_pipeline.is_ok() && new_pipeline.value().pipeline_ptr->is_valid();
-                }
-                else
-                {
-                    is_valid = new_pipeline.is_ok();
-                }
-                if (is_valid)
-                {
-                    *pipeline = std::move(*new_pipeline.value().pipeline_ptr);
-                    // The edit may have added or removed includes, watch what the new compile actually read.
-                    observed_hotload_files = std::move(new_pipeline.value().observed_hotload_files);
-                }
-                else
-                {
-                    return PipelineReloadError{new_pipeline.m};
-                }
-            }
-        }
+            return std::nullopt;
+        };
+        if (auto error = reload(compute_pipelines, &ImplPipelineManager::create_compute_pipeline))
+            return *error;
+        if (auto error = reload(raster_pipelines, &ImplPipelineManager::create_raster_pipeline))
+            return *error;
+        if (auto error = reload(ray_tracing_pipelines, &ImplPipelineManager::create_ray_tracing_pipeline))
+            return *error;
 
         if (reloaded)
         {
@@ -1487,7 +1451,7 @@ namespace hatsune
 
     static constexpr auto CACHE_FILE_MAGIC_NUMBER = std::bit_cast<uint64_t>(std::to_array("hsnpipe"));
     // Hatsune Slang-only cache.
-    static constexpr auto CACHE_FILE_VERSION = uint64_t{2};
+    static constexpr auto CACHE_FILE_VERSION = uint64_t{3};
     // Sanity limits for reading cache files, anything above is treated as a corrupt file.
     static constexpr auto CACHE_FILE_MAX_STRING_SIZE = uint64_t{1} << 26;
     static constexpr auto CACHE_FILE_MAX_SPIRV_SIZE = uint64_t{1} << 30;
@@ -1498,9 +1462,10 @@ namespace hatsune
         uint64_t version;
         uint64_t dependency_n;
         uint64_t spirv_size;
+        uint64_t layout_size;
     };
 
-    void ImplPipelineManager::save_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, std::vector<u32> const & spirv, ShaderFileTimeSet const & dependencies)
+    void ImplPipelineManager::save_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, std::vector<u32> const & spirv, StageMetadata const & metadata)
     {
         std::filesystem::create_directories(cache_folder);
         // Written to a temporary file first and renamed when complete, so that a crash or a concurrent
@@ -1512,12 +1477,13 @@ namespace hatsune
         auto header = ShaderCacheFileHeader{};
         header.magic_number = CACHE_FILE_MAGIC_NUMBER;
         header.version = CACHE_FILE_VERSION;
-        header.dependency_n = dependencies.size();
+        header.dependency_n = metadata.dependencies.size();
+        header.layout_size = metadata.push_layout.size();
         header.spirv_size = spirv.size() * sizeof(u32);
 
         out_file.write(reinterpret_cast<char const *>(&header), sizeof(header));
-        // TODO: Save more granular dependency info
-        for (auto const & [path, time_point] : dependencies)
+        out_file.write(metadata.push_layout.data(), static_cast<std::streamsize>(header.layout_size));
+        for (auto const & [path, time_point] : metadata.dependencies)
         {
             auto flags = uint64_t{};
             auto path_string = path.string();
@@ -1554,7 +1520,7 @@ namespace hatsune
         }
     }
 
-    auto ImplPipelineManager::try_load_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
+    auto ImplPipelineManager::try_load_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, StageMetadata & metadata) -> Result<std::vector<u32>>
     {
         auto in_file = std::ifstream{cache_folder / std::filesystem::path{std::to_string(shader_info_hash)}, std::ios::binary};
         if (in_file.good())
@@ -1570,6 +1536,12 @@ namespace hatsune
             {
                 return Result<std::vector<u32>>(std::string_view{"needs update"});
             }
+
+            if (header.layout_size == 0 || header.layout_size > CACHE_FILE_MAX_STRING_SIZE)
+                return bad_cache_file;
+            metadata.push_layout.resize(header.layout_size);
+            if (!in_file.read(metadata.push_layout.data(), static_cast<std::streamsize>(header.layout_size)))
+                return bad_cache_file;
 
             for (uint64_t dep_i = 0; dep_i < header.dependency_n; ++dep_i)
             {
@@ -1638,7 +1610,7 @@ namespace hatsune
                 }
                 // NOTE(grundlett): Setting the time to now is fine, as we successfully handle
                 // any temporal changes above. This is a bus sus tho.
-                dependencies.insert({path, std::chrono::file_clock::now()});
+                metadata.dependencies.insert({path, std::chrono::file_clock::now()});
             }
 
             if (header.spirv_size == 0 || header.spirv_size % sizeof(u32) != 0 || header.spirv_size > CACHE_FILE_MAX_SPIRV_SIZE)
@@ -1657,7 +1629,7 @@ namespace hatsune
         return Result<std::vector<u32>>(std::string_view{"no cache found"});
     }
 
-    auto ImplPipelineManager::get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
+    auto ImplPipelineManager::get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size, StageMetadata & metadata) -> Result<std::vector<u32>>
     {
         tl_last_spirv_from_cache = false;
         std::vector<u32> spirv = {};
@@ -1684,6 +1656,8 @@ namespace hatsune
                 {
                     return Result<std::vector<u32>>(ret.message());
                 }
+                // A failed first compile can still be repaired and reloaded from this file.
+                metadata.dependencies.emplace(ret.value(), std::chrono::file_clock::now());
                 // Let Slang resolve nested includes and report the files for hot reload.
                 code.string = "#include \"" + ret.value().generic_string() + "\"\n";
             }
@@ -1700,16 +1674,16 @@ namespace hatsune
             if (this->info.spirv_cache_folder.has_value())
             {
                 shader_info_hash = hash_shader_info(code.string, shader_info, shader_stage, push_data_size);
-                ShaderFileTimeSet cached_files;
-                auto cache_ret = try_load_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash, cached_files);
+                StageMetadata cached;
+                auto cache_ret = try_load_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash, cached);
                 if (cache_ret.is_ok())
                 {
-                    dependencies = std::move(cached_files);
+                    metadata = std::move(cached);
                     tl_last_spirv_from_cache = true;
                     return cache_ret;
                 }
             }
-            auto ret = get_spirv_slang(shader_info, shader_stage, push_data_size, code, dependencies);
+            auto ret = get_spirv_slang(shader_info, shader_stage, push_data_size, code, metadata);
 
             if (ret.is_err())
             {
@@ -1771,7 +1745,7 @@ namespace hatsune
 
             if (this->info.spirv_cache_folder.has_value())
             {
-                save_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash, spirv, dependencies);
+                save_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash, spirv, metadata);
             }
         }
 
@@ -1836,7 +1810,50 @@ namespace hatsune
         return Result<std::filesystem::path>(std::string_view(error_msg));
     }
 
-    auto ImplPipelineManager::get_spirv_slang(ShaderCompileInfo const & shader_info, ShaderStage shader_stage, u32 push_data_size, ShaderCode const & code, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
+    // Keep the descriptor, not just a byte count or a hash. getFullName preserves
+    // resource ID and pointer target types. Never follow pointers into recursive data.
+    static auto describe_push_type(slang::TypeLayoutReflection * layout, std::string const & path, usize offset, std::string & out) -> bool
+    {
+        using Kind = slang::TypeReflection::Kind;
+        constexpr auto uniform = SLANG_PARAMETER_CATEGORY_UNIFORM;
+        if (!layout || !layout->getType())
+            return false;
+        Slang::ComPtr<slang::IBlob> name;
+        if (SLANG_FAILED(layout->getType()->getFullName(name.writeRef())) || !name)
+            return false;
+        out += std::format("\n{}@{}: ", path, offset);
+        out.append(static_cast<char const *>(name->getBufferPointer()), name->getBufferSize());
+        out += std::format("({}B)", layout->getSize(uniform));
+        switch (layout->getKind())
+        {
+        case Kind::Struct:
+            for (unsigned i = 0; i < layout->getFieldCount(); ++i)
+            {
+                auto * field = layout->getFieldByIndex(i);
+                if (!field || !field->getName())
+                    return false;
+                if (!describe_push_type(field->getTypeLayout(), path + "." + field->getName(), offset + field->getOffset(uniform), out))
+                    return false;
+            }
+            break;
+        case Kind::Array:
+            out += std::format("[{} stride={}]", layout->getElementCount(), layout->getElementStride(uniform));
+            return describe_push_type(layout->getElementTypeLayout(), path + "[]", offset, out);
+        case Kind::Matrix:
+        {
+            auto const mode = layout->getMatrixLayoutMode();
+            if (mode == SLANG_MATRIX_LAYOUT_MODE_UNKNOWN)
+                return false;
+            out += std::format("[{}x{} {}]", layout->getRowCount(), layout->getColumnCount(),
+                               mode == SLANG_MATRIX_LAYOUT_ROW_MAJOR ? "row_major" : "column_major");
+            break;
+        }
+        default: break; // Fully qualified leaf type and size above.
+        }
+        return true;
+    }
+
+    auto ImplPipelineManager::get_spirv_slang(ShaderCompileInfo const & shader_info, ShaderStage shader_stage, u32 push_data_size, ShaderCode const & code, StageMetadata & metadata) -> Result<std::vector<u32>>
     {
         // IGlobalSession is NOT thread-safe: concurrent compile() calls on sessions derived
         // from a shared global session race on its internal type registry and module cache.
@@ -1920,7 +1937,7 @@ namespace hatsune
         {
             int virtualFileIndex = slangRequest->addTranslationUnit(SLANG_SOURCE_LANGUAGE_SLANG, virtual_path.c_str());
             slangRequest->addTranslationUnitSourceString(virtualFileIndex, virtual_path.c_str(), virtual_file.contents.c_str());
-            dependencies.insert({virtual_path, compile_start_time});
+            metadata.dependencies.insert({virtual_path, compile_start_time});
         }
 
         auto const filename = "_hatsune_file";
@@ -1931,6 +1948,7 @@ namespace hatsune
         SlangResult const compileRes = slangRequest->compile();
         auto diagnostics = slangRequest->getDiagnosticOutput();
 
+        // Slang cannot enumerate dependencies on an unsuccessful compile.
         if (SLANG_FAILED(compileRes))
         {
             return Result<std::vector<u32>>(error_message_prefix + diagnostics);
@@ -1941,7 +1959,7 @@ namespace hatsune
             auto const * const dep_path = slangRequest->getDependencyFilePath(dependency_i);
             if (std::strcmp(dep_path, "_hatsune_slang_main") != 0)
             {
-                dependencies.insert({dep_path, compile_start_time});
+                metadata.dependencies.insert({dep_path, compile_start_time});
             }
         }
 
@@ -1967,6 +1985,7 @@ namespace hatsune
             return Result<std::vector<u32>>(error_message_prefix + "Failed to find entry point '" + shader_info.entry_point.value() + "' in module");
         }
 
+        metadata.push_layout = std::format("{} {}", shader_stage_abbrev(shader_stage), name);
         bool found_push_data = false;
         for (unsigned i = 0; i < spReflection_GetParameterCount(refl); ++i)
         {
@@ -1983,6 +2002,8 @@ namespace hatsune
             auto const size = spReflectionTypeLayout_GetSize(element, SLANG_PARAMETER_CATEGORY_UNIFORM);
             if (size > push_data_size)
                 return Result<std::vector<u32>>(error_message_prefix + std::format("Slang push data requires {} bytes, declared {}", size, push_data_size));
+            if (!describe_push_type(reinterpret_cast<slang::TypeLayoutReflection *>(element), "Params", 0, metadata.push_layout))
+                return Result<std::vector<u32>>(error_message_prefix + "Incomplete Slang push-data reflection");
         }
 
         auto spirv_code = Slang::ComPtr<slang::IBlob>{};

@@ -18,6 +18,12 @@ namespace hatsune
 
     using ShaderFileTimeSet = std::map<std::filesystem::path, std::chrono::file_clock::time_point>;
 
+    struct StageMetadata
+    {
+        ShaderFileTimeSet dependencies;
+        std::string push_layout;
+    };
+
     struct VirtualFileState
     {
         std::string contents;
@@ -67,6 +73,13 @@ namespace hatsune
             InfoT info = {};
             std::chrono::file_clock::time_point last_hotload_time = {};
             ShaderFileTimeSet observed_hotload_files = {};
+            std::vector<std::string> push_layouts = {};
+
+            void add_stage(StageMetadata & stage)
+            {
+                observed_hotload_files.merge(stage.dependencies);
+                push_layouts.push_back(std::move(stage.push_layout));
+            }
         };
 
         using ComputePipelineState = PipelineState<ComputePipeline, ComputePipelineCompileInfo>;
@@ -89,13 +102,13 @@ namespace hatsune
         auto reload_all() -> PipelineReloadResult;
         auto all_pipelines_valid() const -> bool;
 
-        auto try_load_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>;
-        void save_shader_cache(std::filesystem::path const & out_folder, uint64_t shader_info_hash, std::vector<u32> const & spirv, ShaderFileTimeSet const & dependencies);
+        auto try_load_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, StageMetadata & metadata) -> Result<std::vector<u32>>;
+        void save_shader_cache(std::filesystem::path const & out_folder, uint64_t shader_info_hash, std::vector<u32> const & spirv, StageMetadata const & metadata);
         auto full_path_to_file(std::filesystem::path const & path) -> Result<std::filesystem::path>;
 
         auto hash_shader_info(std::string const & source_string, ShaderCompileInfo const & compile_options, ImplPipelineManager::ShaderStage shader_stage, u32 push_data_size) -> uint64_t;
-        auto get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>;
-        auto get_spirv_slang(ShaderCompileInfo const & shader_info, ShaderStage shader_stage, u32 push_data_size, ShaderCode const & code, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>;
+        auto get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size, StageMetadata & metadata) -> Result<std::vector<u32>>;
+        auto get_spirv_slang(ShaderCompileInfo const & shader_info, ShaderStage shader_stage, u32 push_data_size, ShaderCode const & code, StageMetadata & metadata) -> Result<std::vector<u32>>;
 
         static auto zero_ref_callback(ImplHandle const * handle);
     };

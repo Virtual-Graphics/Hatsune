@@ -10,11 +10,11 @@ namespace hs = hatsune;
 using Params = hs::shaders::reload_marker::Params;
 
 // Edit a translation unit in the build directory, never the checked-in shader.
-static void write_shader(char const * marker)
+static void write_shader(char const * marker, char const * element = "uint")
 {
     auto file = std::ofstream{HATSUNE_RELOAD_PATH};
     file.exceptions(std::ios::failbit | std::ios::badbit);
-    file << "#define MARKER " << marker << "\n#include \"marker.slang\"\n";
+    file << "#define ELEMENT " << element << "\n#define MARKER " << marker << "\n#include \"marker.slang\"\n";
     file.close();
 }
 
@@ -62,6 +62,12 @@ auto main() -> int
     write_shader("missing_symbol");
     auto const failed = manager.reload_all();
     passed &= hs::holds_alternative<hs::PipelineReloadError>(failed) && pipeline.is_sbt_current(sbt.table) && trace() == 39;
+
+    std::this_thread::sleep_for(260ms);
+    write_shader("7", "int"); // Same address size, incompatible pointer target.
+    auto const incompatible = manager.reload_all();
+    auto const * mismatch = hs::get_if<hs::PipelineReloadError>(&incompatible);
+    passed &= mismatch && mismatch->message.contains("incompatible Slang push-data layout") && pipeline.is_sbt_current(sbt.table) && trace() == 39;
 
     std::this_thread::sleep_for(260ms);
     write_shader("7");

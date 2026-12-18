@@ -2,7 +2,11 @@
 #define MARKER 39
 #endif
 
-struct Params { uint* output; };
+#ifndef ELEMENT
+#define ELEMENT uint
+#endif
+
+struct Params { ELEMENT* output; };
 [[vk::push_constant]] ConstantBuffer<Params> params;
 
 [shader("raygeneration")]

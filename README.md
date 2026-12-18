@@ -64,7 +64,9 @@ recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
 
 运行时编译与离线编译都使用标量布局，矩阵默认列主序。`ShaderMatrix` 用 `matrix(row, column)` 访问，索引顺序和 Slang 的 `matrix[row][column]` 一致。Slang JSON 不含显式主序，生成器从对应 SPIR-V 参数块读取矩阵装饰，检查步长；无法取得装饰时不猜测。见[运行时与离线读回测试](tests/slang_layout/main.cpp)。
 
-`PipelineManager` 会拒绝小于反射所需字节数的 Push Data 声明，并将声明大小纳入缓存键。热重载不能替代 C++ 重编译：改动字段类型或顺序后须重新构建宿主程序。
+`PipelineManager` 首次编译会检查宿主声明的 Push Data 范围是否足够，之后以每个阶段首次成功编译的布局为基准。`reload_all()` 和 `reload_all_parallel()` 都会检查字段名、顺序、偏移、类型、数组长度和步长、矩阵维度和主序；即使总大小相同或命中缓存，也会拒绝不兼容的变更，返回 `PipelineReloadError` 并保留原管线。错误信息给出阶段和首个不同的字段。并行重载中，其他兼容的管线仍可更新。见[热重载测试](tests/slang_reload/main.cpp)。
+
+这项校验不比较首次启动时的 C++ 字段，也不跟踪指针所指缓冲区的内部布局。修改数据定义后仍需重新生成参数并构建宿主程序。
 
 ### 无窗口光追示例
 

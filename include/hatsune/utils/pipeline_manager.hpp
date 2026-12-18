@@ -162,12 +162,15 @@ namespace hatsune
             std::vector<RasterPipelineCompileInfo> rasters,
             std::vector<RayTracingPipelineCompileInfo> ray_tracings,
             PipelineManagerParallelInfo parallel_info) -> PipelineCompileBatch;
-        // Like reload_all() but compiles changed pipelines in parallel using the supplied executor.
+        // Like reload_all(), but compiles changed pipelines in parallel. Each compatible
+        // replacement is committed even if a different pipeline fails the layout check.
         auto reload_all_parallel(PipelineManagerParallelInfo parallel_info) -> PipelineReloadResult;
         void remove_ray_tracing_pipeline(std::shared_ptr<RayTracingPipeline> const & pipeline);
         void remove_compute_pipeline(std::shared_ptr<ComputePipeline> const & pipeline);
         void remove_raster_pipeline(std::shared_ptr<RasterPipeline> const & pipeline);
         void add_virtual_file(VirtualFileInfo const & info);
+        // Only replace a live pipeline if each stage retains its Slang push-data layout.
+        // A failed compile or incompatible edit leaves that pipeline (and its SBT) usable.
         auto reload_all() -> PipelineReloadResult;
         auto all_pipelines_valid() const -> bool;
 

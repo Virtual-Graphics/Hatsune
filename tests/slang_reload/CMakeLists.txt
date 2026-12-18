@@ -1,0 +1,5 @@
+add_executable(hatsune_test_slang_reload main.cpp)
+target_link_libraries(hatsune_test_slang_reload PRIVATE hatsune::shader_manager)
+target_compile_definitions(hatsune_test_slang_reload PRIVATE HATSUNE_TEST_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME slang_reload COMMAND hatsune_test_slang_reload)
+hatsune_gpu_tests(slang_reload)
