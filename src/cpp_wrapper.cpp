@@ -39,7 +39,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(DrawInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DrawMeshTasksIndirectCountInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DrawMeshTasksIndirectInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DrawMeshTasksInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(EventInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(EventSignalInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(EventWaitInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(HostImageLayoutOperationInfo);
@@ -53,7 +52,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(ImageToMemoryCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ImageViewInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockBufferInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockImageInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryToImageCopyInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderAttachmentInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderPassBeginInfo);
@@ -61,7 +59,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(ResetEventInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ResetTimestampsInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(SamplerInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(SetIndexBufferInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(TimelineQueryPoolInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasBuildInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasInstanceInfo);
@@ -247,17 +244,6 @@ namespace hatsune
     /// --- End Instance ---
 
     /// --- Begin Device ---
-
-    auto Device::create_memory(MemoryBlockInfo const & info) -> MemoryBlock
-    {
-        MemoryBlock ret = {};
-        check_result(daxa_dvc_create_memory(
-                         object,
-                         r_cast<daxa_MemoryBlockInfo const *>(&info),
-                         &ret.object),
-                     "failed to create memory block");
-        return ret;
-    }
 
     void Device::device_memory_report(DeviceMemoryReport & out_report) const
     {
@@ -530,18 +516,6 @@ namespace hatsune
         check_result(result, "failed host image layout operation");
     }
 
-#define DAXA_DECL_DVC_CREATE_FN(Name, name)                        \
-    auto Device::create_##name(Name##Info const & info)->Name      \
-    {                                                              \
-        Name ret = {};                                             \
-        check_result(daxa_dvc_create_##name(                       \
-                         object,                                   \
-                         r_cast<daxa_##Name##Info const *>(&info), \
-                         &ret.object),                             \
-                     "failed to create " #name);                   \
-        return ret;                                                \
-    }
-
     auto Device::create_command_recorder(CommandRecorderInfo const & info) -> CommandRecorder
     {
         CommandRecorder ret = {};
@@ -552,9 +526,6 @@ namespace hatsune
                      "failed to create command recorder");
         return ret;
     }
-
-    DAXA_DECL_DVC_CREATE_FN(Event, event)
-    DAXA_DECL_DVC_CREATE_FN(TimelineQueryPool, timeline_query_pool)
 
     auto Device::info() const -> DeviceInfo const &
     {
@@ -586,43 +557,6 @@ namespace hatsune
     {
         return object->properties;
     }
-
-    /// --- Begin Event
-
-    auto Event::info() const -> EventInfo const &
-    {
-        return *reinterpret_cast<EventInfo const *>(daxa_event_info(object));
-    }
-
-    /// --- End Event
-
-    /// --- Begin MemoryBlock
-
-    auto MemoryBlock::info() -> MemoryBlockInfo const &
-    {
-        return *r_cast<MemoryBlockInfo const *>(daxa_memory_block_info(object));
-    }
-
-    /// --- End MemoryBlock
-
-    /// --- Begin TimelineQueryPool ---
-
-    auto TimelineQueryPool::info() const -> TimelineQueryPoolInfo const &
-    {
-        return *r_cast<TimelineQueryPoolInfo const *>(daxa_timeline_query_pool_info(object));
-    }
-
-    auto TimelineQueryPool::get_query_results(u32 start_index, u32 count) -> std::vector<u64>
-    {
-        std::vector<u64> ret = {};
-        ret.resize(count * 2);
-        check_result(
-            daxa_timeline_query_pool_query_results(object, start_index, count, ret.data()),
-            "failed to query results of timeline query pool", {DAXA_RESULT_SUCCESS, DAXA_RESULT_NOT_READY});
-        return ret;
-    }
-
-    /// --- End TimelineQueryPool ---
 
     /// --- Begin Pipelines
 

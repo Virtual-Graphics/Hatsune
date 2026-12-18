@@ -42,11 +42,20 @@ auto main() -> int
         binary.info().name.view() != "binary" || event.info().name.view() != "event" || queries.info().query_count != 2)
         return 1;
 
+    auto const pending = queries.get_query_results(0, 2);
+    if (!queries.get_query_results(2, 0).empty() || pending.size() != 4 || pending[1] || pending[3])
+        return 1;
+    auto memory = device.create_memory({.requirements = device.buffer_memory_requirements({.size = 64}),
+                                        .flags = hs::MemoryFlagBits::HOST_ACCESS_RANDOM});
+    if (!check_ownership(memory) || memory.info().requirements.size < 64 || memory.info().flags != hs::MemoryFlagBits::HOST_ACCESS_RANDOM)
+        return 1;
+
     if (device.wait_on_submit({.queue_submit_index = device.latest_submit_index() + 1, .timeout = 0}))
         return 1;
     timeline.signal_value(23);
     auto recorder = device.create_command_recorder({.name = "recorder"});
-    auto const buffer = device.create_buffer({.size = 64});
+    auto const buffer = device.create_buffer_from_memory_block({.buffer_info = {.size = 64}, .memory_block = memory});
+    recorder.write_timestamp({.query_pool = queries, .pipeline_stage = hs::PipelineStageFlagBits::TOP_OF_PIPE, .query_index = 1});
     recorder.clear_buffer({.buffer = buffer, .size = 64, .clear_value = 39});
     recorder.destroy_buffer_deferred(buffer);
     auto commands = recorder.complete_current_commands();
@@ -62,8 +71,12 @@ auto main() -> int
         .signal_timeline_semaphores = std::array{std::pair{timeline, hs::u64{39}}},
     });
     commands = {};
+    memory = {};
     binary = {};
     if (!device.wait_on_submit({.queue_submit_index = last}) || !device.wait_on_submit({.queue_submit_index = last, .timeout = 0}))
+        return 1;
+    auto const completed = queries.get_query_results(1, 1);
+    if (completed.size() != 2 || !completed[1])
         return 1;
     device.collect_garbage();
     if (device.is_id_valid(buffer) || !timeline.wait_for_value(39, 0) || timeline.value() != 39)

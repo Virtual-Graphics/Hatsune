@@ -137,8 +137,8 @@ struct MemoryBlockZombie
 
 struct hatsune::ImplMemoryBlock final : ImplHandle
 {
-    daxa_Device device = {};
-    daxa_MemoryBlockInfo info = {};
+    ImplDevice * device = {};
+    MemoryBlockInfo info = {};
     VmaAllocation allocation = {};
     VmaAllocationInfo alloc_info = {};
 

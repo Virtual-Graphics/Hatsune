@@ -16,7 +16,7 @@ namespace hatsune
 
 struct hatsune::ImplTimelineQueryPool final : ImplHandle
 {
-    daxa_Device device = {};
+    ImplDevice * device = {};
     TimelineQueryPoolInfo info = {};
     VkQueryPool vk_timeline_query_pool = {};
 

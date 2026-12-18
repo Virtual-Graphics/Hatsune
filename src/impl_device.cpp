@@ -189,7 +189,7 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
     };
 
     bool host_accessible = false;
-    daxa_MemoryFlags vma_allocation_flags = opt_memory_block != nullptr ? opt_memory_block->info.flags : info->memory_flags;
+    daxa_MemoryFlags vma_allocation_flags = opt_memory_block != nullptr ? opt_memory_block->info.flags.data : info->memory_flags;
     if (((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_RANDOM) != 0u) ||
         ((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_SEQUENTIAL_WRITE) != 0u))
     {
@@ -240,7 +240,7 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
         _DAXA_RETURN_IF_ERROR(result, result);
 
         // copy flags from memory block to buffer info.
-        ret.info.memory_flags = opt_memory_block->info.flags;
+        ret.info.memory_flags = opt_memory_block->info.flags.data;
 
         ret.opt_memory_block = opt_memory_block;
         result = static_cast<daxa_Result>(vkCreateBuffer(self->vk_device, &vk_buffer_create_info, nullptr, &hot_data.vk_buffer));
@@ -413,7 +413,7 @@ auto create_image_helper(daxa_Device self, daxa_ImageInfo const * info, daxa_Ima
         _DAXA_RETURN_IF_ERROR(result, result);
 
         // copy flags from memory block to image info.
-        ret.info.memory_flags = opt_memory_block->info.flags;
+        ret.info.memory_flags = opt_memory_block->info.flags.data;
 
         ret.opt_memory_block = opt_memory_block;
         result = static_cast<daxa_Result>(vkCreateImage(self->vk_device, &vk_image_create_info, nullptr, &ret.vk_image));
@@ -2324,6 +2324,19 @@ auto ImplDevice::new_swapchain_image(VkImage swapchain_image, VkFormat format, u
     *out = std::bit_cast<ImageId>(id);
 
     return result;
+}
+
+void ImplDevice::name_object(VkObjectType type, u64 handle, SmallString const & name) const
+{
+    if ((instance->info.flags & InstanceFlagBits::DEBUG_UTILS) == InstanceFlagBits::NONE || name.view().empty())
+        return;
+    VkDebugUtilsObjectNameInfoEXT const label{
+        .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
+        .objectType = type,
+        .objectHandle = handle,
+        .pObjectName = name.c_str(),
+    };
+    vkSetDebugUtilsObjectNameEXT(vk_device, &label);
 }
 
 void ImplDevice::cleanup_buffer(BufferId id)

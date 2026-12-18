@@ -1834,7 +1834,7 @@ namespace hatsune
         /// THREADSAFETY:
         /// * reference MUST NOT be read after the object is destroyed.
         /// @return reference to info of object.
-        [[nodiscard]] auto info() -> MemoryBlockInfo const &;
+        [[nodiscard]] auto info() const -> MemoryBlockInfo const &;
     };
 
     struct TimelineQueryPoolInfo
@@ -1853,7 +1853,8 @@ namespace hatsune
         /// @return reference to info of object.
         [[nodiscard]] auto info() const -> TimelineQueryPoolInfo const &;
 
-        [[nodiscard]] auto get_query_results(u32 start_index, u32 count) -> std::vector<u64>;
+        /// Interleaved (timestamp, availability) pairs. Ignore timestamps with zero availability.
+        [[nodiscard]] auto get_query_results(u32 start_index, u32 count) const -> std::vector<u64>;
     };
 
     enum struct IndexType

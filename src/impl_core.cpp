@@ -504,65 +504,39 @@ auto ImplHandle::get_child_refcnt() const -> u64
 
 // --- Begin ImplMemoryBlock ---
 
-auto daxa_dvc_create_memory(daxa_Device self, daxa_MemoryBlockInfo const * info, daxa_MemoryBlock * out_memory_block) -> daxa_Result
+auto Device::create_memory(MemoryBlockInfo const & info) -> MemoryBlock
 {
-    ImplMemoryBlock ret = {};
-    ret.device = self;
-    ret.info = *info;
-
-    if (info->requirements.memoryTypeBits == 0)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_ZERO_REQUIRED_MEMORY_TYPE_BITS, DAXA_RESULT_ERROR_ZERO_REQUIRED_MEMORY_TYPE_BITS)
-    }
-
-    VkMemoryPropertyFlags required_properties = {};
-    VkMemoryPropertyFlags preferred_properties = {};
-    daxa_MemoryFlags vma_allocation_flags = info->flags;
-    if (((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_RANDOM) != 0u) ||
-        ((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_SEQUENTIAL_WRITE) != 0u))
-    {
-        vma_allocation_flags |= VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        required_properties |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-
-        if ((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_SEQUENTIAL_WRITE) != 0u)
-        {
-            preferred_properties |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-        }
-    }
-    else
-    {
-        required_properties |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    }
-
-    VmaAllocationCreateInfo const create_info{
-        .flags = vma_allocation_flags,
+    auto const & req = info.requirements;
+    if (req.memory_type_bits == 0)
+        check_result(DAXA_RESULT_ERROR_ZERO_REQUIRED_MEMORY_TYPE_BITS, "no compatible memory type");
+    VkMemoryRequirements const requirements{req.size, req.alignment, req.memory_type_bits};
+    VmaAllocationCreateInfo create{
+        .flags = info.flags.data,
         .usage = VMA_MEMORY_USAGE_UNKNOWN,
-        .requiredFlags = required_properties,
-        .preferredFlags = preferred_properties,
-        .memoryTypeBits = info->requirements.memoryTypeBits,
-        .pool = {},
-        .pUserData = {},
+        .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+        .memoryTypeBits = req.memory_type_bits,
         .priority = 0.5f,
     };
-    auto result = static_cast<daxa_Result>(vmaAllocateMemory(self->vma_allocator, &info->requirements, &create_info, &ret.allocation, &ret.alloc_info));
-    _DAXA_RETURN_IF_ERROR(result, result)
-
-    ret.ref_count = 1;
-    self->inc_child_refcnt();
-    *out_memory_block = new ImplMemoryBlock{};
-    // TODO(general): memory block is missing a name.
-    **out_memory_block = ret;
-    return DAXA_RESULT_SUCCESS;
+    if ((info.flags & (MemoryFlagBits::HOST_ACCESS_RANDOM | MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE)) != MemoryFlagBits::NONE)
+    {
+        create.flags |= VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        create.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        if ((info.flags & MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE) != MemoryFlagBits::NONE)
+            create.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    }
+    auto impl = std::make_unique<ImplMemoryBlock>();
+    impl->device = object;
+    impl->info = info;
+    check_result(static_cast<daxa_Result>(vmaAllocateMemory(object->vma_allocator, &requirements, &create, &impl->allocation, &impl->alloc_info)),
+                 "failed to allocate memory block");
+    object->inc_child_refcnt();
+    MemoryBlock block;
+    block.object = impl.release();
+    return block;
 }
 
-auto daxa_memory_block_info(daxa_MemoryBlock self) -> daxa_MemoryBlockInfo const *
-{
-    return r_cast<daxa_MemoryBlockInfo const *>(&self->info);
-}
+auto MemoryBlock::info() const -> MemoryBlockInfo const & { return object->info; }
 
-// This is weird.
-// When a mem block is zonbiefied, its cpu memory allocation is already gone.
-// This can cause issues when we want to later use it in destruction of memory block suballocated resources.
 void ImplMemoryBlock::zero_ref_callback(ImplHandle const * handle)
 {
     auto const * self = static_cast<ImplMemoryBlock const *>(handle);

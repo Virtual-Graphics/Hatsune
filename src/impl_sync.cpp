@@ -22,16 +22,7 @@ namespace hatsune
             }
             VkSemaphoreCreateInfo const create{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type};
             check_result(static_cast<daxa_Result>(vkCreateSemaphore(device->vk_device, &create, nullptr, &impl->vk_semaphore)), "failed to create semaphore");
-            if ((device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && !info.name.view().empty())
-            {
-                VkDebugUtilsObjectNameInfoEXT const name{
-                    .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-                    .objectType = VK_OBJECT_TYPE_SEMAPHORE,
-                    .objectHandle = std::bit_cast<u64>(impl->vk_semaphore),
-                    .pObjectName = info.name.c_str(),
-                };
-                device->vkSetDebugUtilsObjectNameEXT(device->vk_device, &name);
-            }
+            device->name_object(VK_OBJECT_TYPE_SEMAPHORE, std::bit_cast<u64>(impl->vk_semaphore), info.name);
             device->inc_child_refcnt();
             return impl.release();
         }
@@ -88,48 +79,26 @@ namespace hatsune
         check_result(result, "failed to wait for timeline", {DAXA_RESULT_SUCCESS, DAXA_RESULT_TIMEOUT});
         return result == DAXA_RESULT_SUCCESS;
     }
-} // namespace hatsune
 
-auto daxa_dvc_create_event(daxa_Device device, daxa_EventInfo const * info, daxa_Event * out_event) -> daxa_Result
-{
-    auto ret = ImplEvent{};
-    ret.device = device;
-    ret.info = *reinterpret_cast<EventInfo const *>(info);
-    VkEventCreateInfo const vk_event_create_info{
-        .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = VK_EVENT_CREATE_DEVICE_ONLY_BIT,
-    };
-    VkEvent event = {};
-    auto result = static_cast<daxa_Result>(vkCreateEvent(ret.device->vk_device, &vk_event_create_info, nullptr, &event));
-    _DAXA_RETURN_IF_ERROR(result, result);
-    ret.vk_event = event;
-    if ((device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && (!ret.info.name.view().empty()))
+    auto Device::create_event(EventInfo const & info) -> Event
     {
-        VkDebugUtilsObjectNameInfoEXT const name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_EVENT,
-            .objectHandle = std::bit_cast<uint64_t>(ret.vk_event),
-            .pObjectName = ret.info.name.c_str(),
+        auto impl = std::make_unique<ImplEvent>();
+        impl->device = object;
+        impl->info = info;
+        VkEventCreateInfo const create{
+            .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO,
+            .flags = VK_EVENT_CREATE_DEVICE_ONLY_BIT,
         };
-        ret.device->vkSetDebugUtilsObjectNameEXT(ret.device->vk_device, &name_info);
+        check_result(static_cast<daxa_Result>(vkCreateEvent(object->vk_device, &create, nullptr, &impl->vk_event)), "failed to create event");
+        object->name_object(VK_OBJECT_TYPE_EVENT, std::bit_cast<u64>(impl->vk_event), info.name);
+        object->inc_child_refcnt();
+        Event event;
+        event.object = impl.release();
+        return event;
     }
-    ret.ref_count = 1;
-    device->inc_child_refcnt();
-    *out_event = new ImplEvent{};
-    **out_event = ret;
-    return DAXA_RESULT_SUCCESS;
-}
 
-auto daxa_event_info(daxa_Event self) -> daxa_EventInfo const *
-{
-    return reinterpret_cast<daxa_EventInfo const *>(&self->info);
-}
-
-// --- End API Functions ---
-
-// --- Begin Internals ---
+    auto Event::info() const -> EventInfo const & { return object->info; }
+} // namespace hatsune
 
 void ImplBinarySemaphore::zero_ref_callback(ImplHandle const * handle)
 {

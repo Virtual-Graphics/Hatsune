@@ -7,78 +7,42 @@
 #include "impl_device.hpp"
 #include "impl_instance.hpp"
 
-// --- Begin API Functions ---
-
-auto daxa_dvc_create_timeline_query_pool(daxa_Device device, daxa_TimelineQueryPoolInfo const * info, daxa_TimelineQueryPool * out_tqp) -> daxa_Result
+auto Device::create_timeline_query_pool(TimelineQueryPoolInfo const & info) -> TimelineQueryPool
 {
-    auto ret = ImplTimelineQueryPool{};
-    ret.device = device;
-    ret.info = *reinterpret_cast<TimelineQueryPoolInfo const *>(info);
-    // TODO(msakmary) Should Add a check for support of timeline queries
-    //                here or earlier (during device creation/section) I'm not sure...
-    VkQueryPoolCreateInfo const vk_query_pool_create_info{
+    if (info.query_count == 0)
+        check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "timestamp pool must contain at least one query");
+    auto impl = std::make_unique<ImplTimelineQueryPool>();
+    impl->device = object;
+    impl->info = info;
+    VkQueryPoolCreateInfo const create{
         .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
         .queryType = VK_QUERY_TYPE_TIMESTAMP,
-        .queryCount = ret.info.query_count,
-        .pipelineStatistics = {},
+        .queryCount = info.query_count,
     };
-    auto result = static_cast<daxa_Result>(vkCreateQueryPool(ret.device->vk_device, &vk_query_pool_create_info, nullptr, &ret.vk_timeline_query_pool));
-    _DAXA_RETURN_IF_ERROR(result, result);
-    vkResetQueryPool(ret.device->vk_device, ret.vk_timeline_query_pool, 0, ret.info.query_count);
-    if ((ret.device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && !ret.info.name.empty())
-    {
-        VkDebugUtilsObjectNameInfoEXT const query_pool_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_QUERY_POOL,
-            .objectHandle = std::bit_cast<uint64_t>(ret.vk_timeline_query_pool),
-            .pObjectName = ret.info.name.c_str(),
-        };
-        ret.device->vkSetDebugUtilsObjectNameEXT(ret.device->vk_device, &query_pool_name_info);
-    }
-    ret.ref_count = 1;
-    device->inc_child_refcnt();
-    *out_tqp = new ImplTimelineQueryPool{};
-    **out_tqp = std::move(ret);
-    return DAXA_RESULT_SUCCESS;
+    check_result(static_cast<daxa_Result>(vkCreateQueryPool(object->vk_device, &create, nullptr, &impl->vk_timeline_query_pool)), "failed to create timestamp pool");
+    vkResetQueryPool(object->vk_device, impl->vk_timeline_query_pool, 0, info.query_count);
+    object->name_object(VK_OBJECT_TYPE_QUERY_POOL, std::bit_cast<u64>(impl->vk_timeline_query_pool), info.name);
+    object->inc_child_refcnt();
+    TimelineQueryPool pool;
+    pool.object = impl.release();
+    return pool;
 }
 
-auto daxa_timeline_query_pool_info(daxa_TimelineQueryPool self) -> daxa_TimelineQueryPoolInfo const *
-{
-    return reinterpret_cast<daxa_TimelineQueryPoolInfo const *>(&self->info);
-}
+auto TimelineQueryPool::info() const -> TimelineQueryPoolInfo const & { return object->info; }
 
-auto daxa_timeline_query_pool_query_results(daxa_TimelineQueryPool self, u32 start, u32 count, u64 * out_results) -> daxa_Result
+auto TimelineQueryPool::get_query_results(u32 start_index, u32 count) const -> std::vector<u64>
 {
     if (count == 0)
-    {
-        return DAXA_RESULT_SUCCESS;
-    }
-    if (!(start + count - 1 < self->info.query_count))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, DAXA_RESULT_RANGE_OUT_OF_BOUNDS);
-    }
-    auto result = static_cast<daxa_Result>(vkGetQueryPoolResults(
-        self->device->vk_device,
-        self->vk_timeline_query_pool,
-        start,
-        count,
-        count * 2ul * sizeof(u64),
-        out_results,
-        2ul * sizeof(u64),
-        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT));
-    if (result != DAXA_RESULT_SUCCESS && result != DAXA_RESULT_NOT_READY)
-    {
-        _DAXA_RETURN_IF_ERROR(result, result);
-    }
-    return result;
+        return {};
+    if (start_index >= info().query_count || count > info().query_count - start_index)
+        check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "timestamp query range exceeds pool size");
+    std::vector<u64> results(usize{count} * 2);
+    auto const result = vkGetQueryPoolResults(object->device->vk_device, object->vk_timeline_query_pool,
+                                              start_index, count, results.size() * sizeof(u64), results.data(), 2 * sizeof(u64),
+                                              VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    check_result(static_cast<daxa_Result>(result), "failed to read timestamps", {DAXA_RESULT_SUCCESS, DAXA_RESULT_NOT_READY});
+    return results;
 }
-
-// --- End API Functions ---
-
-// --- Begin Internals ---
 
 void ImplTimelineQueryPool::zero_ref_callback(ImplHandle const * handle)
 {

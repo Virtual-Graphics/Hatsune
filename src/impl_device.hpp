@@ -191,6 +191,7 @@ struct hatsune::ImplDevice final : public ImplHandle
     auto hot_slot(daxa_TlasId tlas) const -> ImplTlasSlot::HotData const &;
     auto hot_slot(daxa_BlasId blas) const -> ImplBlasSlot::HotData const &;
 
+    void name_object(VkObjectType type, u64 handle, SmallString const & name) const;
     void cleanup_buffer(BufferId id);
     void cleanup_image(ImageId id);
     void cleanup_image_view(ImageViewId id);

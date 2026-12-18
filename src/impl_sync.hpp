@@ -1,8 +1,6 @@
 #pragma once
 
 #include "impl_core.hpp"
-#include "backend/device.h"
-#include "backend/sync.h"
 
 struct SemaphoreZombie
 {
@@ -16,7 +14,7 @@ struct EventZombie
 
 struct hatsune::ImplBinarySemaphore final : ImplHandle
 {
-    daxa_Device device = {};
+    ImplDevice * device = {};
     BinarySemaphoreInfo info = {};
     VkSemaphore vk_semaphore = {};
 
@@ -26,7 +24,7 @@ struct hatsune::ImplBinarySemaphore final : ImplHandle
 
 struct hatsune::ImplTimelineSemaphore final : ImplHandle
 {
-    daxa_Device device = {};
+    ImplDevice * device = {};
     TimelineSemaphoreInfo info = {};
     VkSemaphore vk_semaphore = {};
 
@@ -35,7 +33,7 @@ struct hatsune::ImplTimelineSemaphore final : ImplHandle
 
 struct hatsune::ImplEvent final : ImplHandle
 {
-    daxa_Device device = {};
+    ImplDevice * device = {};
     EventInfo info = {};
     VkEvent vk_event = {};
 
