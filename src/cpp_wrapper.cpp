@@ -223,6 +223,7 @@ auto daxa_result_to_string(daxa_Result result) -> std::string_view
     case DAXA_RESULT_ERROR_WAYLAND_FAILED_TO_CREATE_SURFACE: return "DAXA_RESULT_ERROR_WAYLAND_FAILED_TO_CREATE_SURFACE";
     case DAXA_RESULT_ERROR_QUEUE_DOES_NOT_SUPPORT_SURFACE: return "DAXA_RESULT_ERROR_QUEUE_DOES_NOT_SUPPORT_SURFACE";
     case DAXA_RESULT_ERROR_INVALID_POINTER_PARAMETER: return "DAXA_RESULT_ERROR_INVALID_POINTER_PARAMETER";
+    case DAXA_RESULT_SBT_PIPELINE_MISMATCH: return "SBT_PIPELINE_MISMATCH";
     case DAXA_RESULT_MAX_ENUM: return "UNKNOWN";
     default: return "UNKNOWN";
     }
@@ -1131,7 +1132,13 @@ namespace hatsune
         auto const flush = vmaFlushAllocation(device->vma_allocator, device->slot(buffer).vma_allocation, padding, layout->size);
         check_result(static_cast<daxa_Result>(flush), "Failed to flush the SBT");
         layout->relocate(storage.device_address + padding);
+        layout->table.source_pipeline_id = object->sbt_id;
         return {.buffer = buffer, .table = layout->table};
+    }
+
+    auto RayTracingPipeline::is_sbt_current(RayTracingShaderBindingTable const & table) const -> bool
+    {
+        return object && table.source_pipeline_id == object->sbt_id;
     }
 
     void RayTracingPipeline::get_shader_group_handles(void * out_blob, uint32_t first_group, int32_t group_count) const

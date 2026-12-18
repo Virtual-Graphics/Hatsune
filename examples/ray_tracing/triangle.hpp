@@ -19,6 +19,8 @@ struct Triangle
     hs::RayTracingPipeline::SbtPair sbt = {};
     hs::BufferId vertices;
     hs::BufferId readback;
+    hs::BufferId indirect_args;
+    hs::u32 instance_count;
     hs::u64 blas_size;
     hs::u64 tlas_size;
     hs::u64 scratch_size;
@@ -29,7 +31,19 @@ struct Triangle
         return (address + scratch_alignment - 1) & ~(scratch_alignment - 1);
     }
 
-    void trace(hs::CommandRecorder & recorder, Params params) const;
+    // One ray per instance and one extra ray outside the scene.
+    auto width() const -> hs::u32 { return instance_count + 1; }
+
+    auto instances(hs::DeviceAddress blas) const
+    {
+        auto const first = hs::BlasInstanceData{.blas_device_address = blas};
+        auto second = first;
+        second.transform[0][3] = 2.f;
+        second.instance_shader_binding_table_record_offset = 1;
+        return std::array{first, second};
+    }
+
+    void trace(hs::CommandRecorder & recorder, Params params, hs::DeviceAddress indirect) const;
     auto check(hs::Device & device, bool shifted = false) const -> bool;
 };
 

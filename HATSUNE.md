@@ -21,7 +21,7 @@ Hatsune 基于 [Daxa](UPSTREAM.md) 演进。构建方法和示例见 [README](RE
 
 ## 4. 已跑通：分离着色器执行方式
 
-Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline`、着色器组与 SBT。两条路径共享资源堆和 Push Data。[离屏回归](tests/shader_objects/main.cpp) 覆盖 Vertex、Fragment、Compute 三个阶段和小容量堆；独立光追与图回放测试覆盖 TraceRays 和 Compute Ray Query。Mesh、曲面细分尚未做 GPU 回归。后续补充多材质命中组、间接发射与管线热重载后的 SBT 重建测试。
+Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline`、着色器组与 SBT。两条路径共享资源堆和 Push Data。[离屏回归](tests/shader_objects/main.cpp) 覆盖 Vertex、Fragment、Compute 三个阶段和小容量堆；独立光追与图回放测试覆盖 TraceRays 和 Compute Ray Query。多实例光追覆盖两个材质命中组、间接发射及图回放。默认 SBT 记录来源管线，热重载测试覆盖编译失败保留旧表和成功后重建新表。Mesh、曲面细分尚未做 GPU 回归。
 
 ## 5. 已跑通：Slang 反射与离线着色器
 

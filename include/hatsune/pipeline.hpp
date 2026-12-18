@@ -51,6 +51,8 @@ namespace hatsune
         StridedDeviceAddressRegion miss_region = {};
         StridedDeviceAddressRegion hit_region = {};
         StridedDeviceAddressRegion callable_region = {};
+        // Set by create_default_sbt(). Zero leaves custom table compatibility to the caller.
+        u64 source_pipeline_id = {};
     };
 
     struct RayTracingPipelineInfo
@@ -88,6 +90,9 @@ namespace hatsune
 
         struct SbtPair { hatsune::BufferId buffer; RayTracingShaderBindingTable table; };
         [[nodiscard]] auto create_default_sbt() const -> SbtPair;
+        /// Tests the origin of a generated SBT, not whether the caller still owns its buffer.
+        /// A successful hot reload replaces the pipeline and requires a new table.
+        [[nodiscard]] auto is_sbt_current(RayTracingShaderBindingTable const & table) const -> bool;
         void get_shader_group_handles(void *out_blob, uint32_t first_group = 0, int32_t group_count = -1) const;
 
       protected:

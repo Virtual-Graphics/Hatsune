@@ -41,6 +41,12 @@ void closestHit(inout Payload payload, BuiltInTriangleIntersectionAttributes att
     payload.value = 39;
 }
 
+[shader("closesthit")]
+void secondMaterial(inout Payload payload, BuiltInTriangleIntersectionAttributes attributes)
+{
+    payload.value = 23;
+}
+
 [shader("compute")]
 [numthreads(2, 1, 1)]
 void query(uint3 id : SV_DispatchThreadID)

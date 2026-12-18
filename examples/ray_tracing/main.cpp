@@ -4,6 +4,7 @@
 #include <hatsune_shaders/triangle_raygen.spv.hpp>
 #include <hatsune_shaders/triangle_miss.spv.hpp>
 #include <hatsune_shaders/triangle_hit.spv.hpp>
+#include <hatsune_shaders/triangle_second_hit.spv.hpp>
 #include <hatsune_shaders/triangle_query.spv.hpp>
 #else
 #include <hatsune/utils/pipeline_manager.hpp>
@@ -30,7 +31,7 @@ auto upload_triangle(hs::Device & device, float x_offset) -> hs::BufferId
     return upload(device, std::array{x_offset - 1.f, -1.f, 0.f, x_offset + 1.f, -1.f, 0.f, x_offset, 1.f, 0.f}, "vertices");
 }
 
-void Triangle::trace(hs::CommandRecorder & recorder, Params params) const
+void Triangle::trace(hs::CommandRecorder & recorder, Params params, hs::DeviceAddress indirect) const
 {
     if (compute)
     {
@@ -42,14 +43,23 @@ void Triangle::trace(hs::CommandRecorder & recorder, Params params) const
     {
         recorder.set_pipeline(*pipeline);
         recorder.push_data(params);
-        recorder.trace_rays({.width = 2, .shader_binding_table = sbt.table});
+        if (indirect)
+            recorder.trace_rays_indirect({.indirect_device_address = indirect, .shader_binding_table = sbt.table});
+        else
+            recorder.trace_rays({.width = width(), .shader_binding_table = sbt.table});
     }
 }
 
 auto Triangle::check(hs::Device & device, bool shifted) const -> bool
 {
     auto const * values = device.buffer_host_address_as<hs::u32>(readback).value();
-    std::cout << (compute ? "RayQuery" : "TraceRays");
+    std::cout << (compute ? "RayQuery" : indirect_args.is_empty() ? "TraceRays" : "TraceRaysIndirect");
+    if (instance_count == 2)
+    {
+        std::cout << (shifted ? " replay: " : ": ") << values[0] << ", " << values[1] << ", " << values[2] << '\n';
+        auto const expected = shifted ? std::array{7u, 39u, 23u} : std::array{39u, 23u, 7u};
+        return std::equal(expected.begin(), expected.end(), values);
+    }
     if (shifted)
         std::cout << " replay: miss=" << values[0] << " hit=" << values[1] << '\n';
     else
@@ -61,11 +71,11 @@ static auto run_explicit(hs::Device & device, Triangle const & scene) -> bool
 {
     auto const blas = device.create_blas({.size = scene.blas_size, .name = "triangle"});
     auto const tlas = device.create_tlas({.size = scene.tlas_size, .name = "scene"});
-    auto const instances = upload(device, hs::BlasInstanceData{.blas_device_address = device.device_address(blas).value()}, "instances");
+    auto const instances = upload(device, scene.instances(device.device_address(blas).value()), "instances");
     auto const scratch = device.create_buffer({.size = scene.scratch_size, .name = "AS scratch"});
     auto const address = scene.aligned_scratch(device.device_address(scratch).value());
     auto const triangles = triangle_geometry(device.device_address(scene.vertices).value());
-    auto const descriptions = std::array{hs::TlasInstanceInfo{.data = device.device_address(instances).value(), .count = 1}};
+    auto const descriptions = std::array{hs::TlasInstanceInfo{.data = device.device_address(instances).value(), .count = scene.instance_count}};
     auto const blas_build = hs::BlasBuildInfo{
         .dst_blas = blas,
         .geometries = hs::Span<hs::BlasTriangleGeometryInfo const>{triangles},
@@ -83,7 +93,8 @@ static auto run_explicit(hs::Device & device, Triangle const & scene) -> bool
         .src_access = hs::AccessConsts::ACCELERATION_STRUCTURE_BUILD_WRITE,
         .dst_access = scene.compute ? hs::AccessConsts::COMPUTE_SHADER_READ : hs::AccessConsts::RAY_TRACING_SHADER_READ,
     });
-    scene.trace(recorder, {tlas, device.device_address(scene.readback).value()});
+    auto const indirect = scene.indirect_args.is_empty() ? 0 : device.device_address(scene.indirect_args).value();
+    scene.trace(recorder, {tlas, device.device_address(scene.readback).value()}, indirect);
     recorder.pipeline_barrier({
         .src_access = scene.compute ? hs::AccessConsts::COMPUTE_SHADER_WRITE : hs::AccessConsts::RAY_TRACING_SHADER_WRITE,
         .dst_access = hs::AccessConsts::HOST_READ,
@@ -97,10 +108,12 @@ static auto run_explicit(hs::Device & device, Triangle const & scene) -> bool
     return scene.check(device);
 }
 
-// The two rays pass through x=0 and x=2. Moving the triangle swaps their results.
+// Rays pass through x = 0, 2, ... . Replaying moves all instances one ray to the right.
 auto main(int argc, char ** argv) -> int
 {
     bool query = false;
+    bool materials = false;
+    bool indirect = false;
     bool graph = false;
     bool persistent = false;
     for (int i = 1; i < argc; ++i)
@@ -108,15 +121,24 @@ auto main(int argc, char ** argv) -> int
         auto const arg = std::string_view{argv[i]};
         if (arg == "--query")
             query = true;
+        else if (arg == "--materials")
+            materials = true;
+        else if (arg == "--indirect")
+            indirect = true;
         else if (arg == "--graph")
             graph = true;
         else if (arg == "--persistent")
             persistent = true;
         else
         {
-            std::cerr << "Usage: hatsune_ray_tracing [--query] [--graph [--persistent]]\n";
+            std::cerr << "Usage: hatsune_ray_tracing [--query | [--materials] [--indirect]] [--graph [--persistent]]\n";
             return 1;
         }
+    }
+    if (query && (materials || indirect))
+    {
+        std::cerr << "--materials and --indirect require the ray tracing pipeline\n";
+        return 1;
     }
     if (persistent && !graph)
     {
@@ -131,7 +153,9 @@ auto main(int argc, char ** argv) -> int
     }
 #endif
     auto instance = hs::create_instance({});
-    auto const feature = query ? hs::ImplicitFeatureFlagBits::RAY_QUERY : hs::ImplicitFeatureFlagBits::RAY_TRACING_PIPELINE;
+    auto feature = query ? hs::ImplicitFeatureFlagBits::RAY_QUERY : hs::ImplicitFeatureFlagBits::RAY_TRACING_PIPELINE;
+    if (indirect)
+        feature = feature | hs::ImplicitFeatureFlagBits::TRACE_RAYS_INDIRECT;
     auto const selected = instance.try_choose_device(feature);
     if (!selected)
     {
@@ -147,7 +171,8 @@ auto main(int argc, char ** argv) -> int
     constexpr std::array groups{
         hs::RayTracingShaderGroupInfo{.type = hs::ShaderGroup::GENERAL, .general_shader_index = 0},
         hs::RayTracingShaderGroupInfo{.type = hs::ShaderGroup::TRIANGLES_HIT_GROUP, .closest_hit_shader_index = 1},
-        hs::RayTracingShaderGroupInfo{.type = hs::ShaderGroup::GENERAL, .general_shader_index = 2},
+        hs::RayTracingShaderGroupInfo{.type = hs::ShaderGroup::GENERAL, .general_shader_index = 3},
+        hs::RayTracingShaderGroupInfo{.type = hs::ShaderGroup::TRIANGLES_HIT_GROUP, .closest_hit_shader_index = 2},
     };
 #ifdef HATSUNE_OFFLINE
     if (query)
@@ -161,7 +186,7 @@ auto main(int argc, char ** argv) -> int
     {
         pipeline = std::make_shared<hs::RayTracingPipeline>(device.create_ray_tracing_pipeline({
             .ray_gen_shaders = std::array{hs::shaders::triangle_raygen::shader_info()},
-            .closest_hit_shaders = std::array{hs::shaders::triangle_hit::shader_info()},
+            .closest_hit_shaders = std::array{hs::shaders::triangle_hit::shader_info(), hs::shaders::triangle_second_hit::shader_info()},
             .miss_hit_shaders = std::array{hs::shaders::triangle_miss::shader_info()},
             .shader_groups = groups,
             .max_ray_recursion_depth = 1,
@@ -190,7 +215,7 @@ auto main(int argc, char ** argv) -> int
     {
         auto result = manager.add_ray_tracing_pipeline({
             .ray_gen_infos = {{.source = source, .entry_point = "raygen"}},
-            .closest_hit_infos = {{.source = source, .entry_point = "closestHit"}},
+            .closest_hit_infos = {{.source = source, .entry_point = "closestHit"}, {.source = source, .entry_point = "secondMaterial"}},
             .miss_hit_infos = {{.source = source, .entry_point = "miss"}},
             .shader_groups_infos = {groups.begin(), groups.end()},
             .max_ray_recursion_depth = 1,
@@ -211,7 +236,9 @@ auto main(int argc, char ** argv) -> int
     auto const vertices = upload_triangle(device, 0.f);
     auto const triangles = triangle_geometry(device.device_address(vertices).value());
     auto const blas_sizes = device.blas_build_sizes({.geometries = hs::Span<hs::BlasTriangleGeometryInfo const>{triangles}});
-    auto const tlas_sizes = device.tlas_build_sizes({.instances = std::array{hs::TlasInstanceInfo{.count = 1}}});
+    auto const instance_count = materials ? 2u : 1u;
+    auto const width = instance_count + 1;
+    auto const tlas_sizes = device.tlas_build_sizes({.instances = std::array{hs::TlasInstanceInfo{.count = instance_count}}});
     hs::u64 const alignment = device.properties().acceleration_structure_properties.value().min_acceleration_structure_scratch_offset_alignment;
     auto const scene = Triangle{
         .compute = compute,
@@ -219,10 +246,12 @@ auto main(int argc, char ** argv) -> int
         .sbt = sbt,
         .vertices = vertices,
         .readback = device.create_buffer({
-            .size = 2 * sizeof(hs::u32),
+            .size = width * sizeof(hs::u32),
             .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_RANDOM,
             .name = "hit and miss",
         }),
+        .indirect_args = indirect ? upload(device, std::array{width, 1u, 1u}, "ray dimensions") : hs::BufferId{},
+        .instance_count = instance_count,
         .blas_size = blas_sizes.acceleration_structure_size,
         .tlas_size = tlas_sizes.acceleration_structure_size,
         .scratch_size = std::max(blas_sizes.build_scratch_size, tlas_sizes.build_scratch_size) + alignment - 1,
@@ -235,6 +264,8 @@ auto main(int argc, char ** argv) -> int
 #endif
     if (pipeline)
         device.destroy_buffer(sbt.buffer);
+    if (indirect)
+        device.destroy_buffer(scene.indirect_args);
     device.destroy_buffer(scene.readback);
     device.destroy_buffer(vertices);
     device.collect_garbage();

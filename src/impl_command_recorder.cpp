@@ -791,8 +791,12 @@ namespace hatsune::detail
         DAXA_CHECK_UNCOMPLETED(self)
         auto const result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
         _DAXA_RETURN_IF_ERROR(result, result);
-        if (!holds_alternative<daxa_RayTracingPipeline>(self->current_pipeline))
+        auto const * pipeline = get_if<daxa_RayTracingPipeline>(&self->current_pipeline);
+        if (!pipeline)
             return DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET;
+        auto const source_id = info.shader_binding_table.source_pipeline_id;
+        if (source_id != 0 && source_id != (*pipeline)->sbt_id)
+            return DAXA_RESULT_SBT_PIPELINE_MISMATCH;
 
         auto const table = select_sbt_records(info.shader_binding_table, info.raygen_shader_binding_table_offset,
                                               info.miss_shader_binding_table_offset, info.hit_shader_binding_table_offset,

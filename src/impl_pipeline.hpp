@@ -47,5 +47,8 @@ struct ImplRayTracingPipeline : ImplPipeline
     void retain_metadata();
 };
 
-struct daxa_ImplRayTracingPipeline final : ImplRayTracingPipeline {};
+struct daxa_ImplRayTracingPipeline final : ImplRayTracingPipeline
+{
+    u64 sbt_id = {};
+};
 struct daxa_ImplRayTracingPipelineLibrary final : ImplRayTracingPipeline {};

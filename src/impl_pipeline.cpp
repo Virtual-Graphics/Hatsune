@@ -4,6 +4,8 @@
 #include "impl_pipeline.hpp"
 #include "impl_instance.hpp"
 
+#include <atomic>
+
 static auto create_shader_object(daxa_Device device, ShaderInfo & shader, VkShaderStageFlagBits stage, VkShaderStageFlags next,
                                  SmallString const & name, VkShaderEXT & out, VkShaderCreateFlagsEXT flags = {}) -> daxa_Result
 {
@@ -378,6 +380,12 @@ auto daxa_dvc_create_ray_tracing_pipeline_or_library(daxa_Device device, daxa_Ra
     device->inc_child_refcnt();
     *out_pipeline = new ImplPipelineT{};
     **out_pipeline = std::move(ret);
+    if constexpr (std::is_same_v<PipelineT, daxa_RayTracingPipeline>)
+    {
+        // Neither a VkPipeline handle nor an allocation address is unique after recycling.
+        static std::atomic_uint64_t next_sbt_id{1};
+        (*out_pipeline)->sbt_id = next_sbt_id.fetch_add(1, std::memory_order_relaxed);
+    }
     (*out_pipeline)->retain_metadata();
     return DAXA_RESULT_SUCCESS;
 }
