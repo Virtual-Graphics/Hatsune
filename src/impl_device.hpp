@@ -9,12 +9,12 @@
 #include "impl_timeline_query.hpp"
 #include "impl_features.hpp"
 
-#include <daxa/c/device.h>
+#include "backend/device.h"
 
 #include <atomic>
 #include <mutex>
 
-using namespace daxa;
+using namespace hatsune;
 
 struct SubmitZombie
 {
@@ -31,7 +31,7 @@ struct daxa_ImplDevice final : public ImplHandle
 {
     // General data:
     daxa_Instance instance = {};
-    DeviceInfo2 info = {};
+    DeviceInfo info = {};
     VkPhysicalDevice vk_physical_device = {};
     daxa_DeviceProperties properties = {};
     PhysicalDeviceFeaturesStruct physical_device_features = {};
@@ -82,7 +82,7 @@ struct daxa_ImplDevice final : public ImplHandle
     // 'Null' resources, used to fill empty slots in the resource table after a resource is destroyed.
     // This is not necessary, as it is valid to have "garbage" in the descriptor slots given our enabled features.
     // BUT, accessing garbage descriptors normally causes a device lost immediately, making debugging much harder.
-    // So instead of leaving dead descriptors dangle, daxa overwrites them with 'null' descriptors that just contain some debug value (pink 0xFF00FFFF).
+    // So instead of leaving dead descriptors dangle, hatsune overwrites them with 'null' descriptors that just contain some debug value (pink 0xFF00FFFF).
     // This in particular prevents device hang in the case of a use after free if the device does not encounter a race condition on the descriptor update before.
     VkBuffer vk_null_buffer = {};
     VkImage vk_null_image = {};

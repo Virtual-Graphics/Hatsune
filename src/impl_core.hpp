@@ -54,12 +54,12 @@
 #undef DAXA_REMOVE_DEPRECATED
 #endif
 
-#include <daxa/daxa.hpp>
+#include <hatsune/hatsune.hpp>
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
-#include <daxa/c/daxa.h>
+#include "backend/hatsune.h"
 
-using namespace daxa;
+using namespace hatsune;
 
 // --- Begin Helpers ---
 
@@ -119,7 +119,7 @@ void daxa_as_build_info_to_vk(
 
 // --- End Helpers ---
 
-namespace daxa
+namespace hatsune
 {
     struct ImplHandle
     {
@@ -140,7 +140,7 @@ namespace daxa
         auto impl_dec_child_refcnt(void (*zero_ref_callback)(ImplHandle const *), daxa_Instance instance, char const * callsite) const -> u64;
         auto get_child_refcnt() const -> u64;
     };
-} // namespace daxa
+} // namespace hatsune
 
 struct MemoryBlockZombie
 {
@@ -195,13 +195,13 @@ constexpr bool is_daxa_result_success(daxa_Result v)
 #define _DAXA_DEFER_ON_ERROR(V)
 
 
-/// 
+///
 /// Daxa Implementation Core Library
-/// 
+///
 
 #include <functional>
 
-namespace daxa
+namespace hatsune
 {
     template <typename T>
     concept TrivialType = std::is_trivially_destructible_v<T>;
@@ -327,7 +327,7 @@ namespace daxa
             this->total_used_size = this->current_memory_used_size;
             this->allocations_made = 0ull;
             this->name = this->allocate_copy_string(this->name);
-            
+
             // Deallocation must happen after we copy the name string!
             while (previous_owned_memory != nullptr)
             {
@@ -437,7 +437,7 @@ namespace daxa
             {
                 // First significant bit index past BLOCK_BASE_ELEMENT_COUNT is the block index:
                 u32 const first_significant_bit_idx = 32u - static_cast<u32>(std::countl_zero(element_index / BLOCK_BASE_ELEMENT_COUNT));
-                // Remove the block index first significant bit from index, to get in_block_index: 
+                // Remove the block index first significant bit from index, to get in_block_index:
                 // mask is identical for first two blocks as they have the same size:
                 u32 const mask_block_idx = std::max(1u,first_significant_bit_idx) - 1u;
                 u32 const in_block_idx_mask = ((BLOCK_BASE_ELEMENT_COUNT << mask_block_idx) - 1u);
@@ -676,7 +676,7 @@ namespace daxa
             u32 const insert_size = static_cast<u32>(distance);
             DAXA_DBG_ASSERT_TRUE_M((insert_size + element_count) <= CAPACITY, "ERROR: insert would overflow CAPACITY");
 
-            if (insert_size == 0) 
+            if (insert_size == 0)
             {
                 return iter;
             }

@@ -1,0 +1,8 @@
+add_executable(hatsune_test_slang_task_graph main.cpp)
+target_link_libraries(hatsune_test_slang_task_graph PRIVATE hatsune::task_graph hatsune::shader_manager)
+target_compile_definitions(hatsune_test_slang_task_graph PRIVATE HATSUNE_SAMPLE_PATH="${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_test(NAME slang_task_graph COMMAND hatsune_test_slang_task_graph)
+add_test(NAME slang_task_graph_inline COMMAND hatsune_test_slang_task_graph --inline)
+add_test(NAME slang_task_graph_bindless COMMAND hatsune_test_slang_task_graph --bindless)
+hatsune_gpu_tests(slang_task_graph slang_task_graph_inline slang_task_graph_bindless)

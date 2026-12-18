@@ -2,9 +2,9 @@
 
 #include "impl_core.hpp"
 
-#include <daxa/pipeline.hpp>
+#include <hatsune/pipeline.hpp>
 
-using namespace daxa;
+using namespace hatsune;
 
 static inline constexpr usize pipeline_manager_MAX_ATTACHMENTS = 16;
 
@@ -19,6 +19,7 @@ struct ImplPipeline : ImplHandle
     VkPipeline vk_pipeline = {};
     VkPipelineLayout vk_pipeline_layout = {};
 
+    template <typename Pipeline>
     static void zero_ref_callback(ImplHandle const * handle);
 };
 
@@ -32,16 +33,15 @@ struct daxa_ImplComputePipeline final : ImplPipeline
     ComputePipelineInfo info = {};
 };
 
-struct daxa_ImplRayTracingPipeline final : ImplPipeline
+struct ImplRayTracingPipeline : ImplPipeline
 {
-    // NOTE(grundlett): This is bogus. The state passed to info is in spans which means it does not persist...
-    std::vector<RayTracingShaderGroupInfo> shader_groups = {};
     RayTracingPipelineInfo info = {};
+    std::vector<ShaderInfo> shaders;
+    std::vector<RayTracingShaderGroupInfo> shader_groups;
+    std::vector<RayTracingPipelineLibrary> libraries;
+
+    void retain_metadata();
 };
 
-struct daxa_ImplRayTracingPipelineLibrary final : ImplPipeline
-{
-    // NOTE(grundlett): This is bogus. The state passed to info is in spans which means it does not persist...
-    std::vector<RayTracingShaderGroupInfo> shader_groups = {};
-    RayTracingPipelineInfo info = {};
-};
+struct daxa_ImplRayTracingPipeline final : ImplRayTracingPipeline {};
+struct daxa_ImplRayTracingPipelineLibrary final : ImplRayTracingPipeline {};

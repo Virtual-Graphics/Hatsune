@@ -230,7 +230,7 @@ auto daxa_dvc_create_raster_pipeline(daxa_Device device, daxa_RasterPipelineInfo
     // DAXA_DBG_ASSERT_TRUE_M(ret.info.color_attachments.size() < pipeline_manager_MAX_ATTACHMENTS, "too many color attachments, make pull request to bump max");
     std::array<VkPipelineColorBlendAttachmentState, pipeline_manager_MAX_ATTACHMENTS> vk_pipeline_color_blend_attachment_blend_states = {};
     auto no_blend = BlendInfo{};
-    for (FixedListSizeT i = 0; i < ret.info.color_attachments.size(); ++i)
+    for (u32 i = 0; i < ret.info.color_attachments.size(); ++i)
     {
         vk_pipeline_color_blend_attachment_blend_states.at(i) = VkPipelineColorBlendAttachmentState{
             .blendEnable = static_cast<VkBool32>(ret.info.color_attachments.at(i).blend.has_value()),
@@ -244,7 +244,7 @@ auto daxa_dvc_create_raster_pipeline(daxa_Device device, daxa_RasterPipelineInfo
         };
     }
     std::array<VkFormat, pipeline_manager_MAX_ATTACHMENTS> vk_pipeline_color_attachment_formats = {};
-    for (FixedListSizeT i = 0; i < ret.info.color_attachments.size(); ++i)
+    for (u32 i = 0; i < ret.info.color_attachments.size(); ++i)
     {
         vk_pipeline_color_attachment_formats.at(i) = std::bit_cast<VkFormat>(ret.info.color_attachments.at(i).format);
     }
@@ -363,7 +363,7 @@ auto daxa_raster_pipeline_inc_refcnt(daxa_RasterPipeline self) -> u64
 auto daxa_raster_pipeline_dec_refcnt(daxa_RasterPipeline self) -> u64
 {
     return self->dec_refcnt(
-        &ImplPipeline::zero_ref_callback,
+        &ImplPipeline::zero_ref_callback<std::remove_pointer_t<decltype(self)>>,
         self->device->instance);
 }
 
@@ -465,7 +465,7 @@ auto daxa_compute_pipeline_inc_refcnt(daxa_ComputePipeline self) -> u64
 auto daxa_compute_pipeline_dec_refcnt(daxa_ComputePipeline self) -> u64
 {
     return self->dec_refcnt(
-        &ImplPipeline::zero_ref_callback,
+        &ImplPipeline::zero_ref_callback<std::remove_pointer_t<decltype(self)>>,
         self->device->instance);
 }
 
@@ -474,16 +474,10 @@ auto daxa_dvc_create_ray_tracing_pipeline_or_library(daxa_Device device, daxa_Ra
 {
     ImplPipelineT ret = {};
     ret.device = device;
-    ret.info = *reinterpret_cast<RayTracingPipelineInfo const *>(info);
-
-    ret.shader_groups.resize(ret.info.shader_groups.size());
-    for (u32 i = 0; i < ret.shader_groups.size(); ++i)
-    {
-        ret.shader_groups[i] = ret.info.shader_groups[i];
-    }
+    ret.info = *info;
 
     // Check if ray tracing is supported
-    if ((device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING) == 0)
+    if ((device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE) == 0)
     {
         _DAXA_DEBUG_BREAK
         return DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING;
@@ -513,9 +507,6 @@ auto daxa_dvc_create_ray_tracing_pipeline_or_library(daxa_Device device, daxa_Ra
     u32 const closest_hit_count = static_cast<u32>(ret.info.closest_hit_shaders.size());
     u32 const miss_hit_count = static_cast<u32>(ret.info.miss_hit_shaders.size());
     u32 const all_stages_count = raygen_count + intersection_count + any_hit_count + callable_count + closest_hit_count + miss_hit_count;
-    [[maybe_unused]] u32 const first_callable_index = raygen_count + intersection_count + any_hit_count;
-    [[maybe_unused]] u32 const last_callable_index = raygen_count + intersection_count + any_hit_count + callable_count;
-    [[maybe_unused]] u32 const first_miss_index = raygen_count + intersection_count + any_hit_count + callable_count + closest_hit_count;
 
     std::vector<VkPipelineShaderStageRequiredSubgroupSizeCreateInfo> require_subgroup_size_vkstructs = {};
     // Necessary to prevent re-allocation
@@ -564,37 +555,37 @@ auto daxa_dvc_create_ray_tracing_pipeline_or_library(daxa_Device device, daxa_Ra
     auto result = create_shader_module(stage, VkShaderStageFlagBits::VK_SHADER_STAGE_##NAME##_BIT_KHR); \
     _DAXA_RETURN_IF_ERROR(result, result);
 
-    for (FixedListSizeT i = 0; i < raygen_count; ++i)
+    for (u32 i = 0; i < raygen_count; ++i)
     {
         auto stage = ret.info.ray_gen_shaders.at(i);
         DAXA_DECL_TRY_CREATE_RAY_TRACING_MODULE(stage, RAYGEN)
     }
 
-    for (FixedListSizeT i = 0; i < intersection_count; ++i)
+    for (u32 i = 0; i < intersection_count; ++i)
     {
         auto stage = ret.info.intersection_shaders.at(i);
         DAXA_DECL_TRY_CREATE_RAY_TRACING_MODULE(stage, INTERSECTION)
     }
 
-    for (FixedListSizeT i = 0; i < any_hit_count; ++i)
+    for (u32 i = 0; i < any_hit_count; ++i)
     {
         auto stage = ret.info.any_hit_shaders.at(i);
         DAXA_DECL_TRY_CREATE_RAY_TRACING_MODULE(stage, ANY_HIT)
     }
 
-    for (FixedListSizeT i = 0; i < callable_count; ++i)
+    for (u32 i = 0; i < callable_count; ++i)
     {
         auto stage = ret.info.callable_shaders.at(i);
         DAXA_DECL_TRY_CREATE_RAY_TRACING_MODULE(stage, CALLABLE)
     }
 
-    for (FixedListSizeT i = 0; i < closest_hit_count; ++i)
+    for (u32 i = 0; i < closest_hit_count; ++i)
     {
         auto stage = ret.info.closest_hit_shaders.at(i);
         DAXA_DECL_TRY_CREATE_RAY_TRACING_MODULE(stage, CLOSEST_HIT)
     }
 
-    for (FixedListSizeT i = 0; i < miss_hit_count; ++i)
+    for (u32 i = 0; i < miss_hit_count; ++i)
     {
         auto stage = ret.info.miss_hit_shaders.at(i);
         DAXA_DECL_TRY_CREATE_RAY_TRACING_MODULE(stage, MISS)
@@ -693,7 +684,8 @@ auto daxa_dvc_create_ray_tracing_pipeline_or_library(daxa_Device device, daxa_Ra
     ret.ref_count = 1;
     device->inc_child_refcnt();
     *out_pipeline = new ImplPipelineT{};
-    **out_pipeline = ret;
+    **out_pipeline = std::move(ret);
+    (*out_pipeline)->retain_metadata();
     return DAXA_RESULT_SUCCESS;
 }
 
@@ -707,244 +699,28 @@ auto daxa_dvc_create_ray_tracing_pipeline(daxa_Device device, daxa_RayTracingPip
     return daxa_dvc_create_ray_tracing_pipeline_or_library<daxa_RayTracingPipeline, daxa_ImplRayTracingPipeline>(device, info, out_pipeline);
 }
 
-inline auto get_aligned(u64 operand, u64 granularity) -> u64
+static auto get_shader_group_handles(ImplRayTracingPipeline const * pipeline, void * out_blob, u32 first_group, i32 group_count) -> daxa_Result
 {
-    return ((operand + (granularity - 1)) & ~(granularity - 1));
-}
+    auto const group_total = pipeline->shader_groups.size();
+    if (first_group >= group_total || group_count < -1 || group_count == 0 ||
+        (group_count > 0 && static_cast<u32>(group_count) > group_total - first_group))
+        return DAXA_RESULT_RANGE_OUT_OF_BOUNDS;
 
-auto daxa_ray_tracing_pipeline_create_default_sbt(daxa_RayTracingPipeline pipeline, daxa_RayTracingShaderBindingTable * out_sbt, daxa_BufferId * out_buffer) -> daxa_Result
-{
-    auto & info = pipeline->info;
     auto * device = pipeline->device;
-
-    u32 const raygen_count = static_cast<u32>(info.ray_gen_shaders.size());
-    u32 const intersection_count = static_cast<u32>(info.intersection_shaders.size());
-    u32 const any_hit_count = static_cast<u32>(info.any_hit_shaders.size());
-    u32 const callable_count = static_cast<u32>(info.callable_shaders.size());
-    u32 const closest_hit_count = static_cast<u32>(info.closest_hit_shaders.size());
-    u32 const miss_hit_count = static_cast<u32>(info.miss_hit_shaders.size());
-
-    // Because the shaders are provided in order we can calculate the start and end range of shader indices that fall into each group;
-    u32 const all_stages_count = raygen_count + intersection_count + any_hit_count + callable_count + closest_hit_count + miss_hit_count;
-    u32 const first_callable_index = raygen_count + intersection_count + any_hit_count;
-    u32 const last_callable_index = raygen_count + intersection_count + any_hit_count + callable_count;
-    u32 const first_miss_index = raygen_count + intersection_count + any_hit_count + callable_count + closest_hit_count;
-
-    u32 ray_gen_group_count = 0;
-    u32 miss_group_count = 0;
-    u32 hit_group_count = 0;
-    u32 callable_group_count = 0;
-
-    // We need to know into which type a shader group belongs. That is what the following piece of code is for.
-    // We iterate over all the shaader groups provided by the user and get their type based on the index shader
-    // range. We need to group them based on types because that is how the default generated SBT is layed out.
-    for (u32 i = 0; i < pipeline->shader_groups.size(); ++i)
-    {
-        auto shader_group = pipeline->shader_groups.at(i);
-
-        // Hit groups are the only ones that need the type explicitly specified, thus we can immediately
-        // deduce the group type from this.
-        if (shader_group.type == ShaderGroup::TRIANGLES_HIT_GROUP || shader_group.type == ShaderGroup::PROCEDURAL_HIT_GROUP)
-        {
-            hit_group_count++;
-        }
-        else
-        {
-            // Group indexes raygen shader -> it is a raygen group
-            if (shader_group.general_shader_index != VK_SHADER_UNUSED_KHR &&
-                shader_group.general_shader_index < raygen_count)
-            {
-                ray_gen_group_count++;
-            }
-            // Group indexes miss shader -> it is a miss group
-            else if (shader_group.general_shader_index >= first_miss_index &&
-                     shader_group.general_shader_index < all_stages_count)
-            {
-                miss_group_count++;
-            }
-            // Group indexes callable shader -> it is callable group
-            else if (shader_group.general_shader_index >= first_callable_index &&
-                     shader_group.general_shader_index < last_callable_index)
-            {
-                callable_group_count++;
-            }
-            // Group indexes invalid shader
-            else
-            {
-                return DAXA_RESULT_ERROR_INVALID_SHADER_NV;
-            }
-        }
-    }
-    // Those will be dynamic
-    u32 const ray_count_number = ray_gen_group_count;
-    u32 const miss_count_number = miss_group_count;
-    u32 const hit_count_number = hit_group_count;
-    u32 const callable_count_number = callable_group_count;
-    u32 const handle_count = ray_count_number + miss_count_number + hit_count_number + callable_count_number;
-
-    u32 const group_handle_size = device->properties.ray_tracing_pipeline_properties.value.shader_group_handle_size;
-    u32 const group_handle_alignment = device->properties.ray_tracing_pipeline_properties.value.shader_group_handle_alignment;
-    u32 const group_base_alignment = device->properties.ray_tracing_pipeline_properties.value.shader_group_base_alignment;
-
-    // The SBT (buffer) need to have starting groups to be aligned and handles in the group to be aligned.
-    u64 const handle_size_aligned = get_aligned(group_handle_size, group_handle_alignment);
-
-    auto & raygen_region = out_sbt->raygen_region;
-    auto & miss_region = out_sbt->miss_region;
-    auto & hit_region = out_sbt->hit_region;
-    auto & callable_region = out_sbt->callable_region;
-
-    raygen_region.stride = get_aligned(handle_size_aligned, group_base_alignment);
-    raygen_region.size = raygen_region.stride; // The size member of pRayGenShaderBindingTable must be equal to its stride member
-    miss_region.stride = handle_size_aligned;
-    miss_region.size = get_aligned(miss_count_number * handle_size_aligned, group_base_alignment);
-    hit_region.stride = handle_size_aligned;
-    hit_region.size = get_aligned(hit_count_number * handle_size_aligned, group_base_alignment);
-    callable_region.stride = handle_size_aligned;
-    callable_region.size = get_aligned(callable_count_number * handle_size_aligned, group_base_alignment);
-
-    // Get the shader group handles
-    u32 const data_size = handle_count * group_handle_size;
-    std::vector<uint8_t> shader_handle_storage(data_size);
-    // Allocate a buffer for storing the SBT.
-    VkDeviceSize const sbt_size = raygen_region.size + miss_region.size + hit_region.size + callable_region.size;
-    // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/vkGetRayTracingShaderGroupHandlesNV.html
-    auto const get_group_handles_result = static_cast<daxa_Result>(device->vkGetRayTracingShaderGroupHandlesKHR(
-        device->vk_device,
-        pipeline->vk_pipeline,
-        0,
-        handle_count,
-        data_size,
-        shader_handle_storage.data()));
-
-    _DAXA_RETURN_IF_ERROR(get_group_handles_result, get_group_handles_result);
-
-    // Allocate a buffer for storing the SBT.
-    auto sbt_info = daxa_BufferInfo{
-        .size = sbt_size,
-        .memory_flags = DAXA_MEMORY_FLAG_HOST_ACCESS_SEQUENTIAL_WRITE,
-        .name = std::bit_cast<daxa_SmallString>(info.name),
-    };
-    // TODO: We need to store the buffer id somewhere, so we can destroy after the pipeline is destroyed
-    auto & sbt_buffer = *out_buffer;
-    auto const create_buffer_result = daxa_dvc_create_buffer(device, &sbt_info, r_cast<daxa_BufferId *>(&sbt_buffer));
-    _DAXA_RETURN_IF_ERROR(create_buffer_result, create_buffer_result);
-
-    u8 * sbt_buffer_ptr = nullptr;
-    auto const get_host_address_result = daxa_dvc_buffer_host_address(device, sbt_buffer, reinterpret_cast<void **>(&sbt_buffer_ptr));
-    if (get_host_address_result != DAXA_RESULT_SUCCESS)
-    {
-        auto const destroy_buffer_result = daxa_dvc_destroy_buffer(device, sbt_buffer);
-        _DAXA_RETURN_IF_ERROR(destroy_buffer_result, destroy_buffer_result);
-        _DAXA_RETURN_IF_ERROR(get_host_address_result, get_host_address_result);
-    }
-
-    // Find the SBT addresses of each group
-    VkDeviceAddress sbt_address = 0;
-    auto const device_address_result = daxa_dvc_buffer_device_address(device, sbt_buffer, reinterpret_cast<daxa_DeviceAddress *>(&sbt_address));
-    if (device_address_result != DAXA_RESULT_SUCCESS)
-    {
-        auto const destroy_buffer_result = daxa_dvc_destroy_buffer(device, sbt_buffer);
-        _DAXA_RETURN_IF_ERROR(destroy_buffer_result, destroy_buffer_result);
-        _DAXA_RETURN_IF_ERROR(device_address_result, device_address_result);
-    }
-    raygen_region.deviceAddress = sbt_address;
-    miss_region.deviceAddress = sbt_address + raygen_region.size;
-    hit_region.deviceAddress = sbt_address + raygen_region.size + miss_region.size;
-    callable_region.deviceAddress = sbt_address + raygen_region.size + miss_region.size + hit_region.size;
-
-    u64 offset = 0;
-    // Iterator through the shader handles and store them in the SBT
-    u8 * sbt_ptr_iterator = sbt_buffer_ptr;
-    // Raygen shaders load data
-    for (u32 c = 0; c < ray_count_number; c++)
-    {
-        std::memcpy(sbt_ptr_iterator, shader_handle_storage.data() + offset, group_handle_size);
-        sbt_ptr_iterator += raygen_region.stride;
-        offset += group_handle_size;
-    }
-
-    // Miss shaders (base ptr + raygen size)
-    sbt_ptr_iterator = sbt_buffer_ptr + raygen_region.size;
-    // Miss shaders load data
-    for (u32 c = 0; c < miss_count_number; c++)
-    {
-        std::memcpy(sbt_ptr_iterator, shader_handle_storage.data() + offset, group_handle_size);
-        sbt_ptr_iterator += miss_region.stride;
-        offset += group_handle_size;
-    }
-
-    // Hit shaders (base ptr + raygen size + miss size)
-    sbt_ptr_iterator = sbt_buffer_ptr + raygen_region.size + miss_region.size;
-    // Closest-hit + any-hit + intersection shaders load data
-    for (u32 c = 0; c < hit_count_number; c++)
-    {
-
-        std::memcpy(sbt_ptr_iterator, shader_handle_storage.data() + offset, group_handle_size);
-        sbt_ptr_iterator += hit_region.stride;
-        offset += group_handle_size;
-    }
-
-    // Callable shaders (base ptr + raygen size + miss size + hit size)
-    sbt_ptr_iterator = sbt_buffer_ptr + raygen_region.size + miss_region.size + hit_region.size;
-    // Callable shaders load data
-    for (u32 c = 0; c < callable_count_number; c++)
-    {
-        std::memcpy(sbt_ptr_iterator, shader_handle_storage.data() + offset, group_handle_size);
-        sbt_ptr_iterator += callable_region.stride;
-        offset += group_handle_size;
-    }
-
-    return DAXA_RESULT_SUCCESS;
+    auto const count = group_count == -1 ? static_cast<u32>(group_total - first_group) : static_cast<u32>(group_count);
+    usize const handle_size = device->properties.ray_tracing_pipeline_properties.value.shader_group_handle_size;
+    return static_cast<daxa_Result>(device->vkGetRayTracingShaderGroupHandlesKHR(
+        device->vk_device, pipeline->vk_pipeline, first_group, count, handle_size * count, out_blob));
 }
 
-auto daxa_ray_tracing_pipeline_get_shader_group_handles(daxa_RayTracingPipeline pipeline, void * out_blob, uint32_t first_group, int32_t group_count) -> daxa_Result
+auto daxa_ray_tracing_pipeline_get_shader_group_handles(daxa_RayTracingPipeline pipeline, void * out_blob, u32 first_group, i32 group_count) -> daxa_Result
 {
-    auto * device = pipeline->device;
-
-    u32 const handle_count = group_count == -1 ? static_cast<u32>(pipeline->shader_groups.size()) - first_group : static_cast<u32>(group_count);
-    u32 const handle_size = device->properties.ray_tracing_pipeline_properties.value.shader_group_handle_size;
-
-    u32 const data_size = handle_count * handle_size;
-
-    // Get the shader group handles
-    auto result = static_cast<daxa_Result>(device->vkGetRayTracingShaderGroupHandlesKHR(
-        device->vk_device,
-        pipeline->vk_pipeline,
-        first_group,
-        handle_count,
-        data_size,
-        out_blob));
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    return result;
+    return get_shader_group_handles(pipeline, out_blob, first_group, group_count);
 }
 
-auto daxa_ray_tracing_pipeline_library_get_shader_group_handles(daxa_RayTracingPipelineLibrary pipeline, void * out_blob, uint32_t first_group, int32_t group_count) -> daxa_Result
+auto daxa_ray_tracing_pipeline_library_get_shader_group_handles(daxa_RayTracingPipelineLibrary pipeline, void * out_blob, u32 first_group, i32 group_count) -> daxa_Result
 {
-    auto * device = pipeline->device;
-
-    u32 const handle_count = group_count == -1 ? static_cast<u32>(pipeline->shader_groups.size()) - first_group : static_cast<u32>(group_count);
-    u32 const handle_size = device->properties.ray_tracing_pipeline_properties.value.shader_group_handle_size;
-
-    u32 const data_size = handle_count * handle_size;
-
-    // Get the shader group handles
-    auto result = static_cast<daxa_Result>(device->vkGetRayTracingShaderGroupHandlesKHR(
-        device->vk_device,
-        pipeline->vk_pipeline,
-        first_group,
-        handle_count,
-        data_size,
-        out_blob));
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    return result;
-}
-
-auto daxa_ray_tracing_pipeline_info(daxa_RayTracingPipeline self) -> daxa_RayTracingPipelineInfo const *
-{
-    return reinterpret_cast<daxa_RayTracingPipelineInfo const *>(&self->info);
+    return get_shader_group_handles(pipeline, out_blob, first_group, group_count);
 }
 
 auto daxa_ray_tracing_pipeline_inc_refcnt(daxa_RayTracingPipeline self) -> u64
@@ -955,13 +731,8 @@ auto daxa_ray_tracing_pipeline_inc_refcnt(daxa_RayTracingPipeline self) -> u64
 auto daxa_ray_tracing_pipeline_dec_refcnt(daxa_RayTracingPipeline self) -> u64
 {
     return self->dec_refcnt(
-        &ImplPipeline::zero_ref_callback,
+        &ImplPipeline::zero_ref_callback<std::remove_pointer_t<decltype(self)>>,
         self->device->instance);
-}
-
-auto daxa_ray_tracing_pipeline_library_info(daxa_RayTracingPipelineLibrary self) -> daxa_RayTracingPipelineInfo const *
-{
-    return reinterpret_cast<daxa_RayTracingPipelineInfo const *>(&self->info);
 }
 
 auto daxa_ray_tracing_pipeline_library_inc_refcnt(daxa_RayTracingPipelineLibrary self) -> u64
@@ -972,7 +743,7 @@ auto daxa_ray_tracing_pipeline_library_inc_refcnt(daxa_RayTracingPipelineLibrary
 auto daxa_ray_tracing_pipeline_library_dec_refcnt(daxa_RayTracingPipelineLibrary self) -> u64
 {
     return self->dec_refcnt(
-        &ImplPipeline::zero_ref_callback,
+        &ImplPipeline::zero_ref_callback<std::remove_pointer_t<decltype(self)>>,
         self->device->instance);
 }
 
@@ -980,9 +751,40 @@ auto daxa_ray_tracing_pipeline_library_dec_refcnt(daxa_RayTracingPipelineLibrary
 
 // --- Begin Internals ---
 
+void ImplRayTracingPipeline::retain_metadata()
+{
+    // PipelineManager releases the temporary stage arrays and SPIR-V after creation.
+    // Retain the descriptions, not a second copy of every compiled module.
+    auto const stages = std::array{&info.ray_gen_shaders, &info.intersection_shaders, &info.any_hit_shaders,
+                                   &info.callable_shaders, &info.closest_hit_shaders, &info.miss_hit_shaders};
+    usize count = 0;
+    for (auto const * stage : stages)
+        count += stage->size();
+    shaders.reserve(count);
+    for (auto * stage : stages)
+    {
+        auto const start = shaders.size();
+        for (auto shader : *stage)
+        {
+            shader.byte_code = nullptr;
+            shader.byte_code_size = 0;
+            shaders.push_back(shader);
+        }
+        *stage = stage->empty() ? Span<ShaderInfo const>{} : Span<ShaderInfo const>{shaders.data() + start, stage->size()};
+    }
+    for (auto const & group : info.shader_groups)
+        shader_groups.push_back(group);
+    for (auto const & library : info.pipeline_libraries)
+        libraries.push_back(library);
+    info.shader_groups = shader_groups;
+    info.pipeline_libraries = libraries;
+}
+
+template <typename Pipeline>
 void ImplPipeline::zero_ref_callback(ImplHandle const * handle)
 {
-    auto * self = rc_cast<ImplPipeline *>(handle);
+    // Deleting through the non-virtual ImplPipeline base would leak owned stage and group data.
+    auto const * self = static_cast<Pipeline const *>(handle);
     {
         // The lock must be released before dropping the device reference:
         // destroying the device collects garbage, which locks zombies_mtx again.

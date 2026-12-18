@@ -2,7 +2,7 @@
 
 #include "impl_features.hpp"
 
-namespace daxa
+namespace hatsune
 {
     auto PhysicalDeviceExtensionsStruct::initialize(VkPhysicalDevice physical_device) -> daxa_Result
     {
@@ -271,8 +271,8 @@ namespace daxa
 
     struct ImplicitFeature
     {
-        // List ALL REQUIRED feature offset for this daxa feature to work.
-        // It is ok if feature booleans are listed multiple times by different daxa features.
+        // List ALL REQUIRED feature offset for this hatsune feature to work.
+        // It is ok if feature booleans are listed multiple times by different hatsune features.
         std::span<u64 const> vk_feature_offsets = {};
         daxa_DeviceImplicitFeatureFlagBits flag = {};
     };
@@ -282,7 +282,12 @@ namespace daxa
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_mesh_shader_features_ext.taskShader),
     };
 
-    constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING_VK_FEATURES = std::array{
+    constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE_VK_FEATURES = std::array{
+        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
+        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
+    };
+
+    constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_RAY_QUERY_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_query_features_khr.rayQuery),
@@ -291,10 +296,20 @@ namespace daxa
     constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE_VK_FEATURES = std::array{
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
-        offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_query_features_khr.rayQuery),
+        offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTracingPipeline),
+    };
 
+    constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_TRACE_RAYS_INDIRECT_VK_FEATURES = std::array{
+        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
+        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTracingPipeline),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTracingPipelineTraceRaysIndirect),
+    };
+
+    constexpr static std::array DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRAVERSAL_PRIMITIVE_CULLING_VK_FEATURES = std::array{
+        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.accelerationStructure),
+        offsetof(PhysicalDeviceFeaturesStruct, physical_device_acceleration_structure_features_khr.descriptorBindingAccelerationStructureUpdateAfterBind),
+        offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTracingPipeline),
         offsetof(PhysicalDeviceFeaturesStruct, physical_device_ray_tracing_pipeline_features_khr.rayTraversalPrimitiveCulling),
     };
 
@@ -394,8 +409,11 @@ namespace daxa
 
     constexpr static std::array IMPLICIT_FEATURES = std::array{
         ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_MESH_SHADER},
-        ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING},
+        ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE},
+        ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_RAY_QUERY_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_RAY_QUERY},
         ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE},
+        ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_TRACE_RAYS_INDIRECT_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_TRACE_RAYS_INDIRECT},
+        ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRAVERSAL_PRIMITIVE_CULLING_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRAVERSAL_PRIMITIVE_CULLING},
         ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_INVOCATION_REORDER_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_INVOCATION_REORDER},
         ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_POSITION_FETCH_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_POSITION_FETCH},
         ImplicitFeature{DAXA_IMPLICIT_FEATURE_FLAG_CONSERVATIVE_RASTERIZATION_VK_FEATURES, DAXA_IMPLICIT_FEATURE_FLAG_CONSERVATIVE_RASTERIZATION},
@@ -420,8 +438,8 @@ namespace daxa
 
     struct ExplicitFeature
     {
-        // List ALL REQUIRED feature offset for this daxa feature to work.
-        // It is ok if feature booleans are listed multiple times by different daxa features.
+        // List ALL REQUIRED feature offset for this hatsune feature to work.
+        // It is ok if feature booleans are listed multiple times by different hatsune features.
         std::span<u64 const> vk_feature_offsets = {};
         daxa_DeviceExplicitFeatureFlagBits flag = {};
     };
@@ -558,7 +576,7 @@ namespace daxa
             chain = static_cast<void *>(&physical_device_ray_tracing_pipeline_properties_khr);
         }
 
-        if (implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING)
+        if (implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE)
         {
             physical_device_acceleration_structure_properties_khr.pNext = chain;
             physical_device_acceleration_structure_properties_khr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
@@ -614,6 +632,10 @@ namespace daxa
             out,
             r_cast<std::byte const *>(&properties_struct.physical_device_properties_2) + sizeof(void *) * 2, // skip sType and pNext
             offsetof(daxa_DeviceProperties, mesh_shader_properties));
+        if (out->vulkan_api_version < VK_API_VERSION_1_4)
+        {
+            out->missing_required_feature = DAXA_MISSING_REQUIRED_VK_FEATURE_VULKAN_1_4;
+        }
 
         if (out->implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE)
         {
@@ -623,7 +645,7 @@ namespace daxa
                 r_cast<std::byte const *>(&properties_struct.physical_device_ray_tracing_pipeline_properties_khr) + sizeof(void *) * 2, // skip sType and pNext
                 sizeof(daxa_RayTracingPipelineProperties));
         }
-        if (out->implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING)
+        if (out->implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE)
         {
             out->acceleration_structure_properties.has_value = 1;
             std::memcpy(
@@ -696,4 +718,4 @@ namespace daxa
             out->transfer_queue_count = 0u;
         }
     }
-} // namespace daxa
+} // namespace hatsune

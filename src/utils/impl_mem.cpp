@@ -1,17 +1,15 @@
-#if DAXA_BUILT_WITH_UTILS_MEM
-
 #include "../impl_core.hpp"
 
-#include <daxa/utils/mem.hpp>
+#include <hatsune/utils/mem.hpp>
 #include <utility>
 
-namespace daxa
+namespace hatsune
 {
     RingBuffer::RingBuffer(RingBufferInfo a_info)
         : m_info{std::move(a_info)},
           m_buffer{this->m_info.device.create_buffer({
               .size = this->m_info.capacity,
-              .memory_flags = a_info.prefer_device_memory ? daxa::MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE : daxa::MemoryFlagBits::HOST_ACCESS_RANDOM,
+              .memory_flags = a_info.prefer_device_memory ? hatsune::MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE : hatsune::MemoryFlagBits::HOST_ACCESS_RANDOM,
               .name = this->m_info.name,
           })},
           buffer_device_address{this->m_info.device.device_address(this->m_buffer).value()},
@@ -147,16 +145,14 @@ namespace daxa
         return this->m_info;
     }
 
-    auto RingBuffer::buffer() const -> daxa::BufferId
+    auto RingBuffer::buffer() const -> hatsune::BufferId
     {
         return this->m_buffer;
     }
-    
+
     void RingBuffer::reuse_memory_after_pending_submits()
     {
         this->reclaim_submit_index = this->m_info.device.latest_submit_index();
         reclaim_memory();
     }
-} // namespace daxa
-
-#endif
+} // namespace hatsune

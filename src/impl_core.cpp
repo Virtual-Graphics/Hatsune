@@ -304,7 +304,7 @@ auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_
 {
     NativeWindowInfo native_window_info_cpp = std::bit_cast<NativeWindowInfo>(native_window_info);
 #if defined(_WIN32)
-    if (NativeWindowInfoWin32* win32_info = daxa::get_if<NativeWindowInfoWin32>(&native_window_info_cpp))
+    if (NativeWindowInfoWin32* win32_info = hatsune::get_if<NativeWindowInfoWin32>(&native_window_info_cpp))
     {
         VkWin32SurfaceCreateInfoKHR const surface_ci{
             .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
@@ -322,7 +322,7 @@ auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_
     }
 #elif defined(__linux__) // #if defined(_WIN32)
 #if DAXA_BUILT_WITH_X11
-    if (NativeWindowInfoXlib* xlib_info = daxa::get_if<NativeWindowInfoXlib>(&native_window_info_cpp))
+    if (NativeWindowInfoXlib* xlib_info = hatsune::get_if<NativeWindowInfoXlib>(&native_window_info_cpp))
     {
         VkXlibSurfaceCreateInfoKHR surface_ci{
             .sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR,
@@ -340,7 +340,7 @@ auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_
     }
 #endif // #if DAXA_BUILT_WITH_X11
 #if DAXA_BUILT_WITH_WAYLAND
-    if (NativeWindowInfoWayland* wayland_info = daxa::get_if<NativeWindowInfoWayland>(&native_window_info_cpp))
+    if (NativeWindowInfoWayland* wayland_info = hatsune::get_if<NativeWindowInfoWayland>(&native_window_info_cpp))
     {
         VkWaylandSurfaceCreateInfoKHR surface_ci{
             .sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
@@ -352,7 +352,7 @@ auto create_surface(daxa_Instance instance, daxa_NativeWindowInfo native_window_
 
         PFN_vkCreateWaylandSurfaceKHR createSurfaceWaylandFunc = reinterpret_cast<PFN_vkCreateWaylandSurfaceKHR>(vkGetInstanceProcAddr(instance->vk_instance, "vkCreateWaylandSurfaceKHR"));
 
-        if (createSurfaceWaylandFunc == nullptr) 
+        if (createSurfaceWaylandFunc == nullptr)
         {
             _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_WAYLAND_FAILED_TO_CREATE_SURFACE, DAXA_RESULT_ERROR_WAYLAND_FAILED_TO_CREATE_SURFACE);
         }
@@ -533,11 +533,6 @@ auto construct_daxa_physical_device_properties(VkPhysicalDevice physical_device)
     return ret;
 }
 
-auto mask_from_bit_count(u64 bits) -> u64
-{
-    return (1ull << bits) - 1;
-}
-
 void daxa_as_build_info_to_vk(
     daxa_Device device,
     daxa_TlasBuildInfo const * tlas_infos,
@@ -595,11 +590,11 @@ void daxa_as_build_info_to_vk(
             .flags = static_cast<VkBuildAccelerationStructureFlagsKHR>(info.flags),
             .mode = info.update ? VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR : VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
             .srcAccelerationStructure =
-                info.src_tlas.value != 0
+                !info.src_tlas.is_empty()
                     ? device->hot_slot(info.src_tlas).vk_acceleration_structure
                     : nullptr,
             .dstAccelerationStructure =
-                info.dst_tlas.value != 0
+                !info.dst_tlas.is_empty()
                     ? device->hot_slot(info.dst_tlas).vk_acceleration_structure
                     : nullptr,
             .geometryCount = info.instance_count,
@@ -659,11 +654,11 @@ void daxa_as_build_info_to_vk(
             .flags = static_cast<VkBuildAccelerationStructureFlagsKHR>(info.flags),
             .mode = info.update ? VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR : VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
             .srcAccelerationStructure =
-                info.src_blas.value != 0
+                !info.src_blas.is_empty()
                     ? device->hot_slot(info.src_blas).vk_acceleration_structure
                     : nullptr,
             .dstAccelerationStructure =
-                info.dst_blas.value != 0
+                !info.dst_blas.is_empty()
                     ? device->hot_slot(info.dst_blas).vk_acceleration_structure
                     : nullptr,
             .geometryCount = geo_count,
@@ -676,55 +671,6 @@ void daxa_as_build_info_to_vk(
 }
 
 // --- End Helpers ---
-
-// --- Begin API Functions
-
-auto daxa_default_view(daxa_ImageId image) -> daxa_ImageViewId
-{
-    return daxa_ImageViewId{.value = image.value};
-}
-
-auto daxa_index_of_buffer(daxa_BufferId buffer) -> u32
-{
-    return static_cast<u32>(buffer.value & mask_from_bit_count(DAXA_ID_INDEX_BITS));
-}
-
-auto daxa_index_of_image(daxa_ImageId image) -> u32
-{
-    return static_cast<u32>(image.value & mask_from_bit_count(DAXA_ID_INDEX_BITS));
-}
-
-auto daxa_index_of_image_view(daxa_ImageViewId image_view) -> u32
-{
-    return static_cast<u32>(image_view.value & mask_from_bit_count(DAXA_ID_INDEX_BITS));
-}
-
-auto daxa_index_of_sampler(daxa_SamplerId sampler) -> u32
-{
-    return static_cast<u32>(sampler.value & mask_from_bit_count(DAXA_ID_INDEX_BITS));
-}
-
-auto daxa_version_of_buffer(daxa_BufferId buffer) -> u64
-{
-    return (buffer.value >> DAXA_ID_VERSION_OFFSET) & mask_from_bit_count(DAXA_ID_VERSION_BITS);
-}
-
-auto daxa_version_of_image(daxa_ImageId image) -> u64
-{
-    return (image.value >> DAXA_ID_VERSION_OFFSET) & mask_from_bit_count(DAXA_ID_VERSION_BITS);
-}
-
-auto daxa_version_of_image_view(daxa_ImageViewId image_view) -> u64
-{
-    return (image_view.value >> DAXA_ID_VERSION_OFFSET) & mask_from_bit_count(DAXA_ID_VERSION_BITS);
-}
-
-auto daxa_version_of_sampler(daxa_SamplerId sampler) -> u64
-{
-    return (sampler.value >> DAXA_ID_VERSION_OFFSET) & mask_from_bit_count(DAXA_ID_VERSION_BITS);
-}
-
-// --- End API Functions
 
 // --- Begin ImplHandle ---
 
@@ -800,16 +746,17 @@ auto daxa_dvc_create_memory(daxa_Device self, daxa_MemoryBlockInfo const * info,
     }
 
     VkMemoryPropertyFlags required_properties = {};
+    VkMemoryPropertyFlags preferred_properties = {};
     daxa_MemoryFlags vma_allocation_flags = info->flags;
     if (((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_RANDOM) != 0u) ||
         ((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_SEQUENTIAL_WRITE) != 0u))
     {
         vma_allocation_flags |= VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        required_properties |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+        required_properties |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
         if ((vma_allocation_flags & DAXA_MEMORY_FLAG_HOST_ACCESS_SEQUENTIAL_WRITE) != 0u)
         {
-            required_properties |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+            preferred_properties |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
         }
     }
     else
@@ -821,7 +768,7 @@ auto daxa_dvc_create_memory(daxa_Device self, daxa_MemoryBlockInfo const * info,
         .flags = vma_allocation_flags,
         .usage = VMA_MEMORY_USAGE_UNKNOWN,
         .requiredFlags = required_properties,
-        .preferredFlags = {},
+        .preferredFlags = preferred_properties,
         .memoryTypeBits = info->requirements.memoryTypeBits,
         .pool = {},
         .pUserData = {},

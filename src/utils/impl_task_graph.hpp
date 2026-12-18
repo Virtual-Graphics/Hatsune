@@ -4,8 +4,8 @@
 
 #include <variant>
 #include <sstream>
-#include <daxa/utils/task_graph.hpp>
-#include <daxa/utils/task_graph_types.hpp>
+#include <hatsune/utils/task_graph.hpp>
+#include <hatsune/utils/task_graph_types.hpp>
 #include <memory_resource>
 #include <atomic>
 
@@ -28,9 +28,9 @@
 
 #include <variant>
 #include <sstream>
-#include <daxa/utils/task_graph.hpp>
+#include <hatsune/utils/task_graph.hpp>
 
-namespace daxa
+namespace hatsune
 {
     struct ImplDevice;
 
@@ -44,7 +44,7 @@ namespace daxa
         EXCLUSIVE
     };
 
-    inline auto queue_to_queue_index(daxa::Queue queue) -> u32
+    inline auto queue_to_queue_index(hatsune::Queue queue) -> u32
     {
         u32 offsets[3] = {
             0,
@@ -54,16 +54,16 @@ namespace daxa
         return offsets[static_cast<u32>(queue.type)] + queue.index;
     }
 
-    inline auto queue_index_to_queue(u32 flat_index) -> daxa::Queue
+    inline auto queue_index_to_queue(u32 flat_index) -> hatsune::Queue
     {
-        daxa::Queue queues[] = {
-            daxa::QUEUE_MAIN,
-            daxa::QUEUE_COMPUTE_0,
-            daxa::QUEUE_COMPUTE_1,
-            daxa::QUEUE_COMPUTE_2,
-            daxa::QUEUE_COMPUTE_3,
-            daxa::QUEUE_TRANSFER_0,
-            daxa::QUEUE_TRANSFER_1,
+        hatsune::Queue queues[] = {
+            hatsune::QUEUE_MAIN,
+            hatsune::QUEUE_COMPUTE_0,
+            hatsune::QUEUE_COMPUTE_1,
+            hatsune::QUEUE_COMPUTE_2,
+            hatsune::QUEUE_COMPUTE_3,
+            hatsune::QUEUE_TRANSFER_0,
+            hatsune::QUEUE_TRANSFER_1,
         };
         return queues[flat_index];
     }
@@ -200,7 +200,7 @@ namespace daxa
     struct ImplTask
     {
         std::string_view name = {};
-        void (*task_callback)(daxa::TaskInterface, void*) = {};
+        void (*task_callback)(hatsune::TaskInterface, void*) = {};
         u64* task_callback_memory = {};                             // holds callback captured variables
         std::span<TaskAttachmentInfo> attachments = {};
         std::span<std::pair<ImplTaskResource*, u32>> attachment_resources = {};
@@ -325,12 +325,12 @@ namespace daxa
         u32 flat_batch_count = {};                                                                              // total batch count ignoring async compute;
         u32 queue_bits = {};
         u32 persistent_resource_queue_bits = {};                                                                // queues using graph owned persistent resources
-        daxa::MemoryBlock resource_memory_block = {};
-        std::optional<daxa::TransferMemoryPool> staging_memory = {};
+        hatsune::MemoryBlock resource_memory_block = {};
+        std::optional<hatsune::TransferMemoryPool> staging_memory = {};
         std::optional<TaskGraphPresent> present = {};
         ImplTaskResource* swapchain_image = nullptr;
 
         static void zero_ref_callback(ImplHandle const * handle);
     };
 
-} // namespace daxa
+} // namespace hatsune

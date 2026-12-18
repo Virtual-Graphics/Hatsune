@@ -2,7 +2,7 @@
 
 #include "impl_task_graph.hpp"
 #include <format>
-namespace daxa
+namespace hatsune
 {
     enum struct Level
     {
@@ -103,4 +103,4 @@ namespace daxa
         }
 #endif
     }
-} // namespace daxa
+} // namespace hatsune

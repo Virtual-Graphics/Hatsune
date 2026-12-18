@@ -2,11 +2,11 @@
 
 #include "impl_gpu_resources.hpp"
 
-#include <daxa/daxa.inl>
+#include <hatsune/hatsune.inl>
 #include <format>
-#include <daxa/profiling.hpp>
+#include <hatsune/profiling.hpp>
 
-namespace daxa
+namespace hatsune
 {
     auto to_string(GPUResourceId id) -> std::string
     {
@@ -375,7 +375,7 @@ namespace daxa
     {
         [[maybe_unused]] auto print_remaining = [&](std::string prefix, auto & sro)
         {
-            std::string ret{prefix + "\nthis can happen due to not waiting for the gpu to finish executing, as daxa defers destruction. List of survivors:\n"};
+            std::string ret{prefix + "\nthis can happen due to not waiting for the gpu to finish executing, as hatsune defers destruction. List of survivors:\n"};
             for (u32 page_i = 0; page_i < sro.valid_page_count.load(); ++page_i)
             {
                 auto & page = sro.paged_data[page_i];
@@ -556,4 +556,4 @@ namespace daxa
 
         vkUpdateDescriptorSets(vk_device, 1, &vk_write_descriptor_set, 0, nullptr);
     }
-} // namespace daxa
+} // namespace hatsune

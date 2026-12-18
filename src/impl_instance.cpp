@@ -4,7 +4,7 @@
 #include "impl_device.hpp"
 #include "impl_features.hpp"
 
-#include <daxa/profiling.hpp>
+#include <hatsune/profiling.hpp>
 
 #include <algorithm>
 #include <vector>
@@ -93,7 +93,7 @@ auto daxa_create_instance(daxa_InstanceInfo const * info, daxa_Instance * out_in
         .applicationVersion = 0,
         .pEngineName = ret.engine_name.c_str(),
         .engineVersion = 1,
-        .apiVersion = VK_API_VERSION_1_3,
+        .apiVersion = VK_API_VERSION_1_4,
     };
     VkInstanceCreateInfo const instance_ci = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
@@ -160,43 +160,35 @@ auto daxa_ImplInstance::initialize_physical_devices() -> daxa_Result
     return DAXA_RESULT_SUCCESS;
 }
 
-void daxa_instance_list_devices_properties(daxa_Instance self, daxa_DeviceProperties const ** properties, daxa_u32 * property_count)
+auto hatsune::Instance::try_choose_device(ImplicitFeatureFlags required, DeviceInfo base) const -> std::optional<DeviceInfo>
 {
-    *properties = self->device_properties.data();
-    *property_count = static_cast<u32>(self->device_properties.size());
-}
-
-auto daxa_instance_choose_device(daxa_Instance self, daxa_ImplicitFeatureFlags desired_implicit_features, daxa_DeviceInfo2 * info) -> daxa_Result
-{
-    info->physical_device_index = ~0u;
-    for (u32 i = 0; i < self->device_properties.size(); ++i)
+    auto const devices = list_devices_properties();
+    for (u32 i = 0; i < devices.size(); ++i)
     {
-        auto & props = self->device_properties[i];
-
-        bool const no_support_problems = props.missing_required_feature == DAXA_MISSING_REQUIRED_VK_FEATURE_NONE;
-
-        bool matches_info =
-            info->max_allowed_buffers <= props.limits.max_descriptor_set_storage_buffers &&
-            info->max_allowed_images <= props.limits.max_descriptor_set_storage_images &&
-            info->max_allowed_images <= props.limits.max_descriptor_set_sampled_images &&
-            info->max_allowed_samplers <= props.limits.max_descriptor_set_samplers;
-        if (props.acceleration_structure_properties.has_value)
+        auto const & props = devices[i];
+        if (props.missing_required_feature != MissingRequiredVkFeature::NONE ||
+            (props.implicit_features & required) != required ||
+            (props.explicit_features & base.explicit_features) != base.explicit_features)
         {
-            matches_info = matches_info &&
-                           info->max_allowed_acceleration_structures <=
-                               props.acceleration_structure_properties.value.max_descriptor_set_update_after_bind_acceleration_structures;
+            continue;
         }
-
-        bool const matches_explicit_features = (info->explicit_features & props.explicit_features) == info->explicit_features;
-        bool const matches_implicit_features = (desired_implicit_features & props.implicit_features) == desired_implicit_features;
-
-        if (no_support_problems && matches_info && matches_explicit_features && matches_implicit_features)
+        auto const & limits = props.limits;
+        if (base.max_allowed_buffers > limits.max_descriptor_set_storage_buffers ||
+            base.max_allowed_images > limits.max_descriptor_set_storage_images ||
+            base.max_allowed_images > limits.max_descriptor_set_sampled_images ||
+            base.max_allowed_samplers > limits.max_descriptor_set_samplers)
         {
-            info->physical_device_index = i;
-            return DAXA_RESULT_SUCCESS;
+            continue;
         }
+        auto const & as = props.acceleration_structure_properties;
+        if (as.has_value() && base.max_allowed_acceleration_structures > as.value().max_descriptor_set_update_after_bind_acceleration_structures)
+        {
+            continue;
+        }
+        base.physical_device_index = i;
+        return base;
     }
-    return DAXA_RESULT_ERROR_NO_SUITABLE_DEVICE_FOUND;
+    return std::nullopt;
 }
 
 auto daxa_instance_create_device_2(daxa_Instance self, daxa_DeviceInfo2 const * info, daxa_Device * out_device) -> daxa_Result
@@ -253,11 +245,6 @@ auto daxa_instance_dec_refcnt(daxa_Instance self) -> u64
     return self->dec_refcnt(
         &daxa_ImplInstance::zero_ref_callback,
         self);
-}
-
-auto daxa_instance_info(daxa_Instance self) -> daxa_InstanceInfo const *
-{
-    return reinterpret_cast<daxa_InstanceInfo const *>(&self->info);
 }
 
 auto daxa_instance_get_vk_instance(daxa_Instance self) -> VkInstance

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "impl_core.hpp"
-#include <daxa/c/device.h>
-#include <daxa/c/sync.h>
+#include "backend/device.h"
+#include "backend/sync.h"
 
 struct SemaphoreZombie
 {

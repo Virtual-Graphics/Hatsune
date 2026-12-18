@@ -1,132 +1,10 @@
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_GLSLANG || DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_SLANG
-
 #include "../impl_core.hpp"
 
-#include "daxa/utils/pipeline_manager.hpp"
+#include "hatsune/utils/pipeline_manager.hpp"
 #include "impl_pipeline_manager.hpp"
 
 #include <tuple>
 
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_GLSLANG
-static constexpr TBuiltInResource DAXA_DEFAULT_BUILTIN_RESOURCE = {
-    .maxLights = 32,
-    .maxClipPlanes = 6,
-    .maxTextureUnits = 32,
-    .maxTextureCoords = 32,
-    .maxVertexAttribs = 64,
-    .maxVertexUniformComponents = 4096,
-    .maxVaryingFloats = 64,
-    .maxVertexTextureImageUnits = 1 << 16,
-    .maxCombinedTextureImageUnits = 1 << 16,
-    .maxTextureImageUnits = 1 << 16,
-    .maxFragmentUniformComponents = 4096,
-    .maxDrawBuffers = 32,
-    .maxVertexUniformVectors = 128,
-    .maxVaryingVectors = 8,
-    .maxFragmentUniformVectors = 16,
-    .maxVertexOutputVectors = 16,
-    .maxFragmentInputVectors = 15,
-    .minProgramTexelOffset = -8,
-    .maxProgramTexelOffset = 7,
-    .maxClipDistances = 8,
-    .maxComputeWorkGroupCountX = 65535,
-    .maxComputeWorkGroupCountY = 65535,
-    .maxComputeWorkGroupCountZ = 65535,
-    .maxComputeWorkGroupSizeX = 1024,
-    .maxComputeWorkGroupSizeY = 1024,
-    .maxComputeWorkGroupSizeZ = 64,
-    .maxComputeUniformComponents = 1024,
-    .maxComputeTextureImageUnits = 1 << 16,
-    .maxComputeImageUniforms = 1 << 16,
-    .maxComputeAtomicCounters = 8,
-    .maxComputeAtomicCounterBuffers = 1,
-    .maxVaryingComponents = 60,
-    .maxVertexOutputComponents = 64,
-    .maxGeometryInputComponents = 64,
-    .maxGeometryOutputComponents = 128,
-    .maxFragmentInputComponents = 128,
-    .maxImageUnits = 1 << 16,
-    .maxCombinedImageUnitsAndFragmentOutputs = 8,
-    .maxCombinedShaderOutputResources = 8,
-    .maxImageSamples = 0,
-    .maxVertexImageUniforms = 0,
-    .maxTessControlImageUniforms = 0,
-    .maxTessEvaluationImageUniforms = 0,
-    .maxGeometryImageUniforms = 0,
-    .maxFragmentImageUniforms = 8,
-    .maxCombinedImageUniforms = 8,
-    .maxGeometryTextureImageUnits = 16,
-    .maxGeometryOutputVertices = 256,
-    .maxGeometryTotalOutputComponents = 1024,
-    .maxGeometryUniformComponents = 1024,
-    .maxGeometryVaryingComponents = 64,
-    .maxTessControlInputComponents = 128,
-    .maxTessControlOutputComponents = 128,
-    .maxTessControlTextureImageUnits = 16,
-    .maxTessControlUniformComponents = 1024,
-    .maxTessControlTotalOutputComponents = 4096,
-    .maxTessEvaluationInputComponents = 128,
-    .maxTessEvaluationOutputComponents = 128,
-    .maxTessEvaluationTextureImageUnits = 16,
-    .maxTessEvaluationUniformComponents = 1024,
-    .maxTessPatchComponents = 120,
-    .maxPatchVertices = 32,
-    .maxTessGenLevel = 64,
-    .maxViewports = 16,
-    .maxVertexAtomicCounters = 0,
-    .maxTessControlAtomicCounters = 0,
-    .maxTessEvaluationAtomicCounters = 0,
-    .maxGeometryAtomicCounters = 0,
-    .maxFragmentAtomicCounters = 8,
-    .maxCombinedAtomicCounters = 8,
-    .maxAtomicCounterBindings = 1,
-    .maxVertexAtomicCounterBuffers = 0,
-    .maxTessControlAtomicCounterBuffers = 0,
-    .maxTessEvaluationAtomicCounterBuffers = 0,
-    .maxGeometryAtomicCounterBuffers = 0,
-    .maxFragmentAtomicCounterBuffers = 1,
-    .maxCombinedAtomicCounterBuffers = 1,
-    .maxAtomicCounterBufferSize = 16384,
-    .maxTransformFeedbackBuffers = 4,
-    .maxTransformFeedbackInterleavedComponents = 64,
-    .maxCullDistances = 8,
-    .maxCombinedClipAndCullDistances = 8,
-    .maxSamples = 4,
-    .maxMeshOutputVerticesNV = 256,
-    .maxMeshOutputPrimitivesNV = 512,
-    .maxMeshWorkGroupSizeX_NV = 32,
-    .maxMeshWorkGroupSizeY_NV = 1,
-    .maxMeshWorkGroupSizeZ_NV = 1,
-    .maxTaskWorkGroupSizeX_NV = 32,
-    .maxTaskWorkGroupSizeY_NV = 1,
-    .maxTaskWorkGroupSizeZ_NV = 1,
-    .maxMeshViewCountNV = 4,
-    // TODO: Verify these values are reasonable:
-    .maxMeshOutputVerticesEXT = 512,
-    .maxMeshOutputPrimitivesEXT = 512,
-    .maxMeshWorkGroupSizeX_EXT = 512,
-    .maxMeshWorkGroupSizeY_EXT = 512,
-    .maxMeshWorkGroupSizeZ_EXT = 512,
-    .maxTaskWorkGroupSizeX_EXT = 512,
-    .maxTaskWorkGroupSizeY_EXT = 512,
-    .maxTaskWorkGroupSizeZ_EXT = 512,
-    .maxMeshViewCountEXT = 2,
-    .maxDualSourceDrawBuffersEXT = {},
-    .limits{
-        .nonInductiveForLoops = true,
-        .whileLoops = true,
-        .doWhileLoops = true,
-        .generalUniformIndexing = true,
-        .generalAttributeMatrixVectorIndexing = true,
-        .generalVaryingIndexing = true,
-        .generalSamplerIndexing = true,
-        .generalVariableIndexing = true,
-        .generalConstantMatrixVectorIndexing = true,
-    },
-};
-#endif
-
-// #include <re2/re2.h>
 #include <thread>
 #include <utility>
 #include <sstream>
@@ -134,7 +12,6 @@ static constexpr TBuiltInResource DAXA_DEFAULT_BUILTIN_RESOURCE = {
 #include <string>
 #include <algorithm>
 #include <unordered_map>
-#include <shared_mutex>
 #include <atomic>
 #include <mutex>
 #include <cstdio>
@@ -189,20 +66,15 @@ static void shader_preprocess(std::string & file_str, std::filesystem::path cons
     file_str = result_ss.str();
 }
 
-namespace daxa
+namespace hatsune
 {
-    // Per-compile-call state made thread_local so concurrent compiles inside
-    // compile_pipelines_parallel each maintain their own copy.
-    thread_local ShaderFileTimeSet * ImplPipelineManager::current_observed_hotload_files = nullptr;
-    thread_local ShaderCompileInfo2 const * ImplPipelineManager::current_shader_info = nullptr;
     thread_local bool ImplPipelineManager::tl_last_spirv_from_cache = false;
 
-    auto compute2_to_shader_compile_info2(ComputePipelineCompileInfo2 const & src) -> ShaderCompileInfo2
+    auto to_shader_compile_info(ComputePipelineCompileInfo const & src) -> ShaderCompileInfo
     {
-        ShaderCompileInfo2 ret = {};
+        ShaderCompileInfo ret = {};
         ret.source = src.source;
         ret.entry_point = src.entry_point;
-        ret.language = src.language;
         ret.defines = src.defines;
         ret.enable_debug_info = src.enable_debug_info;
         ret.create_flags = src.create_flags;
@@ -210,152 +82,61 @@ namespace daxa
         return ret;
     }
 
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_GLSLANG
-    class GlslangFileIncluder : public glslang::TShader::Includer
-    {
-      public:
-        constexpr static inline size_t DELETE_SOURCE_NAME = 0x1;
-        constexpr static inline size_t DELETE_CONTENT = 0x2;
-        constexpr static inline usize MAX_INCLUSION_DEPTH = 100;
-
-        ImplPipelineManager * impl_pipeline_manager = nullptr;
-
-        [[nodiscard]] auto process_include(daxa::Result<daxa::ShaderCode> const & shader_code_result, std::filesystem::path const & full_path) const -> IncludeResult *
-        {
-            auto search_pred = [&](std::filesystem::path const & p)
-            { return p == full_path; };
-            if (std::find_if(
-                    impl_pipeline_manager->current_seen_shader_files.begin(),
-                    impl_pipeline_manager->current_seen_shader_files.end(),
-                    search_pred) != impl_pipeline_manager->current_seen_shader_files.end())
-            {
-                return nullptr;
-            }
-            if (shader_code_result.is_err())
-            {
-                return nullptr;
-            }
-            impl_pipeline_manager->current_observed_hotload_files->insert({full_path, std::chrono::file_clock::now()});
-
-            std::string headerName = {};
-            char const * headerData = nullptr;
-            size_t headerLength = 0;
-
-            auto const & shader_code_str = shader_code_result.value().string;
-            headerLength = shader_code_str.size();
-            char * res_content = new char[headerLength + 1];
-            for (usize i = 0; i < headerLength; ++i)
-            {
-                res_content[i] = shader_code_str[i];
-            }
-            res_content[headerLength] = '\0';
-            headerData = res_content;
-
-            headerName = full_path.string();
-            for (auto & c : headerName)
-            {
-                if (c == '\\')
-                {
-                    c = '/';
-                }
-            }
-
-            return new IncludeResult{headerName, headerData, headerLength, nullptr};
-        }
-
-        auto includeLocal(
-            char const * header_name, char const * includer_name, size_t inclusion_depth) -> IncludeResult * override
-        {
-            if (inclusion_depth > MAX_INCLUSION_DEPTH)
-            {
-                return nullptr;
-            }
-            auto header_name_str = std::string{header_name};
-            if (impl_pipeline_manager->virtual_files.contains(header_name_str))
-            {
-                return process_include(Result{ShaderCode{impl_pipeline_manager->virtual_files.at(header_name_str).contents}}, header_name_str);
-            }
-            auto result = impl_pipeline_manager->full_path_to_file(includer_name);
-            if (result.is_err())
-            {
-                return nullptr;
-            }
-            auto full_path = result.value().parent_path() / header_name;
-            auto shader_code_result = impl_pipeline_manager->load_shader_source_from_file(full_path);
-            return process_include(shader_code_result, full_path);
-        }
-
-        auto includeSystem(
-            char const * header_name, char const * /*includer_name*/, size_t inclusion_depth) -> IncludeResult * override
-        {
-            if (inclusion_depth > MAX_INCLUSION_DEPTH)
-            {
-                return nullptr;
-            }
-            auto header_name_str = std::string{header_name};
-            if (impl_pipeline_manager->virtual_files.contains(header_name_str))
-            {
-                return process_include(Result{ShaderCode{impl_pipeline_manager->virtual_files.at(header_name_str).contents}}, header_name_str);
-            }
-            auto result = impl_pipeline_manager->full_path_to_file(header_name);
-            if (result.is_err())
-            {
-                return nullptr;
-            }
-            auto full_path = result.value();
-            auto shader_code_result = impl_pipeline_manager->load_shader_source_from_file(full_path);
-            return process_include(shader_code_result, full_path);
-        }
-
-        void releaseInclude(IncludeResult * result) override
-        {
-            if (result != nullptr)
-            {
-                {
-                    delete result->headerData;
-                }
-                delete result;
-            }
-        }
-    };
-#endif
-} // namespace daxa
+} // namespace hatsune
 
 namespace
 {
-    auto stage_string(daxa::ImplPipelineManager::ShaderStage stage) -> std::string_view
+    auto slang_stage(hatsune::ImplPipelineManager::ShaderStage stage) -> SlangStage
+    {
+        using enum hatsune::ImplPipelineManager::ShaderStage;
+        switch (stage)
+        {
+        case COMP: return SLANG_STAGE_COMPUTE;
+        case VERT: return SLANG_STAGE_VERTEX;
+        case FRAG: return SLANG_STAGE_FRAGMENT;
+        case TESS_CONTROL: return SLANG_STAGE_HULL;
+        case TESS_EVAL: return SLANG_STAGE_DOMAIN;
+        case TASK: return SLANG_STAGE_AMPLIFICATION;
+        case MESH: return SLANG_STAGE_MESH;
+        case RAY_GEN: return SLANG_STAGE_RAY_GENERATION;
+        case RAY_INTERSECT: return SLANG_STAGE_INTERSECTION;
+        case RAY_ANY_HIT: return SLANG_STAGE_ANY_HIT;
+        case RAY_CLOSEST_HIT: return SLANG_STAGE_CLOSEST_HIT;
+        case RAY_MISS: return SLANG_STAGE_MISS;
+        case RAY_CALLABLE: return SLANG_STAGE_CALLABLE;
+        }
+        return SLANG_STAGE_NONE;
+    }
+
+    auto stage_string(hatsune::ImplPipelineManager::ShaderStage stage) -> std::string_view
     {
         switch (stage)
         {
-        case daxa::ImplPipelineManager::ShaderStage::COMP: return "comp";
-        case daxa::ImplPipelineManager::ShaderStage::VERT: return "vert";
-        case daxa::ImplPipelineManager::ShaderStage::FRAG: return "frag";
-        case daxa::ImplPipelineManager::ShaderStage::TESS_CONTROL: return "tess_ctrl";
-        case daxa::ImplPipelineManager::ShaderStage::TESS_EVAL: return "tess_eval";
-        case daxa::ImplPipelineManager::ShaderStage::TASK: return "task";
-        case daxa::ImplPipelineManager::ShaderStage::MESH: return "mesh";
-        case daxa::ImplPipelineManager::ShaderStage::RAY_GEN: return "rgen";
-        case daxa::ImplPipelineManager::ShaderStage::RAY_INTERSECT: return "rint";
-        case daxa::ImplPipelineManager::ShaderStage::RAY_ANY_HIT: return "rahit";
-        case daxa::ImplPipelineManager::ShaderStage::RAY_CLOSEST_HIT: return "rchit";
-        case daxa::ImplPipelineManager::ShaderStage::RAY_MISS: return "rmiss";
-        case daxa::ImplPipelineManager::ShaderStage::RAY_CALLABLE: return "rcall";
+        case hatsune::ImplPipelineManager::ShaderStage::COMP: return "comp";
+        case hatsune::ImplPipelineManager::ShaderStage::VERT: return "vert";
+        case hatsune::ImplPipelineManager::ShaderStage::FRAG: return "frag";
+        case hatsune::ImplPipelineManager::ShaderStage::TESS_CONTROL: return "tess_ctrl";
+        case hatsune::ImplPipelineManager::ShaderStage::TESS_EVAL: return "tess_eval";
+        case hatsune::ImplPipelineManager::ShaderStage::TASK: return "task";
+        case hatsune::ImplPipelineManager::ShaderStage::MESH: return "mesh";
+        case hatsune::ImplPipelineManager::ShaderStage::RAY_GEN: return "rgen";
+        case hatsune::ImplPipelineManager::ShaderStage::RAY_INTERSECT: return "rint";
+        case hatsune::ImplPipelineManager::ShaderStage::RAY_ANY_HIT: return "rahit";
+        case hatsune::ImplPipelineManager::ShaderStage::RAY_CLOSEST_HIT: return "rchit";
+        case hatsune::ImplPipelineManager::ShaderStage::RAY_MISS: return "rmiss";
+        case hatsune::ImplPipelineManager::ShaderStage::RAY_CALLABLE: return "rcall";
         default: return "UNKNOWN";
         }
     }
 } // namespace
 
-namespace daxa
+namespace hatsune
 {
     void inherit_shader_compile_options(auto & dst, auto const & src)
     {
         if (!dst.entry_point.has_value())
         {
             dst.entry_point = src.default_entry_point;
-        }
-        if (!dst.language.has_value())
-        {
-            dst.language = src.default_language;
         }
         if (!dst.enable_debug_info.has_value())
         {
@@ -373,58 +154,26 @@ namespace daxa
         dst.defines.insert(dst.defines.end(), src.default_defines.begin(), src.default_defines.end());
     }
 
-    PipelineManager::PipelineManager(PipelineManagerInfo2 info)
+    PipelineManager::PipelineManager(PipelineManagerInfo info)
     {
         this->object = new ImplPipelineManager{std::move(info)};
-    }
-
-    template<typename T>
-    void auto_complete_shader_compile_info(T & info)
-    {
-        if (!info.entry_point.has_value())
-        {
-            info.entry_point = "main";
-        }
-
-        if (daxa::holds_alternative<daxa::ShaderFile>(info.source) && !info.language.has_value())
-        {
-            auto const & shader_file = daxa::get<daxa::ShaderFile>(info.source);
-            auto const shader_file_string = shader_file.path.filename().string();
-            bool is_slang_file = false;
-            is_slang_file |= shader_file_string.ends_with(".hlslh");
-            is_slang_file |= shader_file_string.ends_with(".hlsl");
-            is_slang_file |= shader_file_string.ends_with(".slang");
-            is_slang_file |= shader_file_string.ends_with(".slangh");
-            bool is_glsl_file = false;
-            is_glsl_file |= shader_file_string.ends_with(".glsl");
-            is_glsl_file |= shader_file_string.ends_with(".glslh");
-            if (is_slang_file)
-            {
-                info.language = ShaderLanguage::SLANG;
-            }
-            if (is_glsl_file)
-            {
-                info.language = ShaderLanguage::GLSL;
-            }
-        }
     }
 
     template<typename T>
     void auto_complete_pipeline_name(T & info)
     {
         // For compute pipelines, insert a default name based on filename and entry.
-        if (daxa::holds_alternative<daxa::ShaderFile>(info.source) && info.name.empty())
+        if (hatsune::holds_alternative<hatsune::ShaderFile>(info.source) && info.name.empty())
         {
-            auto const & shader_file = daxa::get<daxa::ShaderFile>(info.source);
+            auto const & shader_file = hatsune::get<hatsune::ShaderFile>(info.source);
             info.name = (shader_file.path.string() + "::") + info.entry_point.value();
         }
     }
 
-    auto PipelineManager::add_ray_tracing_pipeline2(RayTracingPipelineCompileInfo2 const & info) -> Result<std::shared_ptr<RayTracingPipeline>>
+    auto PipelineManager::add_ray_tracing_pipeline(RayTracingPipelineCompileInfo const & info) -> Result<std::shared_ptr<RayTracingPipeline>>
     {
         auto & impl = *r_cast<ImplPipelineManager *>(this->object);
 
-        // DAXA_DBG_ASSERT_TRUE_M(!daxa::holds_alternative<daxa::Monostate>(a_info.shader_info.source), "must provide shader source");
         auto modified_info = info;
         std::array shader_infos = {&modified_info.ray_gen_infos,
                                    &modified_info.intersection_infos,
@@ -436,7 +185,6 @@ namespace daxa
         {
             for (auto & shader_compile_info : *infos)
             {
-                auto_complete_shader_compile_info(shader_compile_info);
                 inherit_shader_compile_options(shader_compile_info, impl.info);
             }
         }
@@ -459,17 +207,13 @@ namespace daxa
         }
     }
 
-    auto PipelineManager::add_compute_pipeline2(ComputePipelineCompileInfo2 a_info) -> Result<std::shared_ptr<ComputePipeline>>
+    auto PipelineManager::add_compute_pipeline(ComputePipelineCompileInfo a_info) -> Result<std::shared_ptr<ComputePipeline>>
     {
         auto & impl = *r_cast<ImplPipelineManager *>(this->object);
-        DAXA_DBG_ASSERT_TRUE_M(!daxa::holds_alternative<daxa::Monostate>(a_info.source), "must provide shader source");
 
         auto m_info = std::move(a_info);
-        auto_complete_pipeline_name(m_info);
-
-        auto_complete_shader_compile_info(m_info);
-
         inherit_shader_compile_options(m_info, impl.info);
+        auto_complete_pipeline_name(m_info);
         auto pipe_result = impl.create_compute_pipeline(m_info);
         if (pipe_result.is_err())
         {
@@ -488,12 +232,12 @@ namespace daxa
         }
     }
 
-    auto PipelineManager::add_raster_pipeline2(RasterPipelineCompileInfo2 const & info) -> Result<std::shared_ptr<RasterPipeline>>
+    auto PipelineManager::add_raster_pipeline(RasterPipelineCompileInfo const & info) -> Result<std::shared_ptr<RasterPipeline>>
     {
         auto & impl = *r_cast<ImplPipelineManager *>(this->object);
 
         auto modified_info = info;
-        auto const modified_shader_compile_infos = std::array<Optional<ShaderCompileInfo2> *, 6>{
+        auto const modified_shader_compile_infos = std::array<Optional<ShaderCompileInfo> *, 6>{
             &modified_info.vertex_shader_info,
             &modified_info.tesselation_control_shader_info,
             &modified_info.tesselation_evaluation_shader_info,
@@ -505,7 +249,6 @@ namespace daxa
         {
             if (shader_compile_info->has_value())
             {
-                auto_complete_shader_compile_info(shader_compile_info->value());
                 inherit_shader_compile_options(shader_compile_info->value(), impl.info);
             }
         }
@@ -566,7 +309,7 @@ namespace daxa
         }
     }
 
-    static u32 count_raster_stages(RasterPipelineCompileInfo2 const & r)
+    static u32 count_raster_stages(RasterPipelineCompileInfo const & r)
     {
         u32 n = 0;
         if (r.mesh_shader_info.has_value()) n++;
@@ -578,7 +321,7 @@ namespace daxa
         return n;
     }
 
-    static u32 count_rt_stages(RayTracingPipelineCompileInfo2 const & rt)
+    static u32 count_rt_stages(RayTracingPipelineCompileInfo const & rt)
     {
         return static_cast<u32>(rt.ray_gen_infos.size() + rt.intersection_infos.size() +
                                 rt.any_hit_infos.size() + rt.callable_infos.size() +
@@ -586,9 +329,9 @@ namespace daxa
     }
 
     auto PipelineManager::compile_pipelines_parallel(
-        std::vector<ComputePipelineCompileInfo2> computes,
-        std::vector<RasterPipelineCompileInfo2> rasters,
-        std::vector<RayTracingPipelineCompileInfo2> ray_tracings,
+        std::vector<ComputePipelineCompileInfo> computes,
+        std::vector<RasterPipelineCompileInfo> rasters,
+        std::vector<RayTracingPipelineCompileInfo> ray_tracings,
         PipelineManagerParallelInfo parallel_info) -> PipelineCompileBatch
     {
         auto & impl = *r_cast<ImplPipelineManager *>(this->object);
@@ -596,13 +339,12 @@ namespace daxa
         // Pre-process all infos on the calling thread (same logic as the individual add_* functions).
         for (auto & info : computes)
         {
-            auto_complete_pipeline_name(info);
-            auto_complete_shader_compile_info(info);
             inherit_shader_compile_options(info, impl.info);
+            auto_complete_pipeline_name(info);
         }
         for (auto & info : rasters)
         {
-            auto const modified_shader_compile_infos = std::array<Optional<ShaderCompileInfo2> *, 6>{
+            auto const modified_shader_compile_infos = std::array<Optional<ShaderCompileInfo> *, 6>{
                 &info.vertex_shader_info, &info.tesselation_control_shader_info,
                 &info.tesselation_evaluation_shader_info, &info.fragment_shader_info,
                 &info.mesh_shader_info, &info.task_shader_info,
@@ -611,7 +353,6 @@ namespace daxa
             {
                 if (sci->has_value())
                 {
-                    auto_complete_shader_compile_info(sci->value());
                     inherit_shader_compile_options(sci->value(), impl.info);
                 }
             }
@@ -626,7 +367,6 @@ namespace daxa
             {
                 for (auto & sci : *infos)
                 {
-                    auto_complete_shader_compile_info(sci);
                     inherit_shader_compile_options(sci, impl.info);
                 }
             }
@@ -653,9 +393,9 @@ namespace daxa
         struct ParallelState
         {
             ImplPipelineManager *                impl;
-            std::vector<ComputePipelineCompileInfo2> * computes;
-            std::vector<RasterPipelineCompileInfo2> *  rasters;
-            std::vector<RayTracingPipelineCompileInfo2> * ray_tracings;
+            std::vector<ComputePipelineCompileInfo> * computes;
+            std::vector<RasterPipelineCompileInfo> *  rasters;
+            std::vector<RayTracingPipelineCompileInfo> * ray_tracings;
             std::vector<Result<ComputeState>> *  compute_states;
             std::vector<Result<RasterState>> *   raster_states;
             std::vector<Result<RtState>> *        rt_states;
@@ -680,8 +420,7 @@ namespace daxa
             {}, {}, {}, {}, parallel_info.print_user_data, parallel_info.print_fn,
         };
 
-        // Activate per-batch file cache and expose parallel_info/stage counter to per-pipeline stage dispatches.
-        impl.parallel_file_cache.emplace();
+        // Expose parallel_info/stage counter to per-pipeline stage dispatches.
         impl.current_parallel_info = &parallel_info;
         impl.current_print_mtx = &state.print_mtx;
         impl.current_completed_stages = &state.stage_completed;
@@ -773,13 +512,12 @@ namespace daxa
             parallel_info.print_fn(parallel_info.print_user_data, buf, ~0u, 0u, parallel_info.worker_thread_count);
         }
 
-        // All parallel work done; discard the file cache and parallel info.
+        // All parallel work done; discard the parallel info.
         impl.current_parallel_info = nullptr;
         impl.current_print_mtx = nullptr;
         impl.current_completed_stages = nullptr;
         impl.current_stage_cache_hits = nullptr;
         impl.current_total_stages = 0;
-        impl.parallel_file_cache.reset();
 
         // Serial post-processing: register pipeline states and build the public result batch.
         PipelineCompileBatch batch{};
@@ -991,7 +729,6 @@ namespace daxa
             {}, {}, {}, {}, parallel_info.print_user_data, parallel_info.print_fn,
         };
 
-        impl.parallel_file_cache.emplace();
         impl.current_parallel_info = &parallel_info;
         impl.current_print_mtx = &ps.print_mtx;
         impl.current_completed_stages = &ps.stage_completed;
@@ -1080,7 +817,6 @@ namespace daxa
         impl.current_completed_stages = nullptr;
         impl.current_stage_cache_hits = nullptr;
         impl.current_total_stages = 0;
-        impl.parallel_file_cache.reset();
 
         // Serial pass: apply every valid result, then report the first error if any.
         // Returning at the first error would drop the remaining successful results, while their
@@ -1131,58 +867,26 @@ namespace daxa
         return impl.all_pipelines_valid();
     }
 
-    static std::mutex glslang_init_mtx;
-    static i32 pipeline_manager_count = 0;
-
-    ImplPipelineManager::ImplPipelineManager(PipelineManagerInfo2 && a_info)
+    ImplPipelineManager::ImplPipelineManager(PipelineManagerInfo && a_info)
         : info{std::move(a_info)}
     {
+        this->info.root_paths.emplace_back(HATSUNE_SHADER_INCLUDE_DIR);
         if (!this->info.default_entry_point.has_value())
         {
             this->info.default_entry_point = std::optional<std::string>{"main"};
-        }
-        if (!this->info.default_language.has_value())
-        {
-            this->info.default_language = std::optional<ShaderLanguage>{ShaderLanguage::GLSL};
         }
         if (!this->info.default_enable_debug_info.has_value())
         {
             this->info.default_enable_debug_info = {false};
         }
-
-        {
-            auto lock = std::lock_guard{glslang_init_mtx};
-            if (pipeline_manager_count == 0)
-            {
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_GLSLANG
-                glslang::InitializeProcess();
-#endif
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_SLANG
-                auto ret = slang::createGlobalSession(slang_backend.global_session.writeRef());
-                // std::cout << "using slang " << slang_backend.global_session->getBuildTagString() << "\n";
-                DAXA_DBG_ASSERT_TRUE_M(SLANG_SUCCEEDED(ret), "slang::createGlobalSession failed");
-#endif
-            }
-            ++pipeline_manager_count;
-        }
     }
 
-    ImplPipelineManager::~ImplPipelineManager()
+    auto ImplPipelineManager::create_ray_tracing_pipeline(RayTracingPipelineCompileInfo const & a_info) -> Result<RayTracingPipelineState>
     {
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_GLSLANG
+        if ((info.device.properties().implicit_features & ImplicitFeatureFlagBits::RAY_TRACING_PIPELINE) == ImplicitFeatureFlagBits::NONE)
         {
-            auto lock = std::lock_guard{glslang_init_mtx};
-            --pipeline_manager_count;
-            if (pipeline_manager_count == 0)
-            {
-                glslang::FinalizeProcess();
-            }
+            return Result<RayTracingPipelineState>(std::string_view{"Device does not support ray tracing pipelines"});
         }
-#endif
-    }
-
-    auto ImplPipelineManager::create_ray_tracing_pipeline(RayTracingPipelineCompileInfo2 const & a_info) -> Result<RayTracingPipelineState>
-    {
         if (a_info.push_constant_size > DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE)
         {
             return Result<RayTracingPipelineState>(std::string("push constant size of ") + std::to_string(a_info.push_constant_size) + std::string(" exceeds the maximum size of ") + std::to_string(DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE));
@@ -1209,19 +913,19 @@ namespace daxa
             .push_constant_size = a_info.push_constant_size,
             .name = a_info.name,
         };
-        auto ray_gen_spirv_result = std::vector<daxa::Result<std::vector<unsigned int>>>();
-        auto intersection_spirv_result = std::vector<daxa::Result<std::vector<unsigned int>>>();
-        auto any_hit_spirv_result = std::vector<daxa::Result<std::vector<unsigned int>>>();
-        auto callable_spirv_result = std::vector<daxa::Result<std::vector<unsigned int>>>();
-        auto closest_hit_spirv_result = std::vector<daxa::Result<std::vector<unsigned int>>>();
-        auto miss_hit_spirv_result = std::vector<daxa::Result<std::vector<unsigned int>>>();
+        auto ray_gen_spirv_result = std::vector<hatsune::Result<std::vector<unsigned int>>>();
+        auto intersection_spirv_result = std::vector<hatsune::Result<std::vector<unsigned int>>>();
+        auto any_hit_spirv_result = std::vector<hatsune::Result<std::vector<unsigned int>>>();
+        auto callable_spirv_result = std::vector<hatsune::Result<std::vector<unsigned int>>>();
+        auto closest_hit_spirv_result = std::vector<hatsune::Result<std::vector<unsigned int>>>();
+        auto miss_hit_spirv_result = std::vector<hatsune::Result<std::vector<unsigned int>>>();
         auto ray_gen_shader_infos = std::vector<ShaderInfo>{};
         auto intersection_shader_infos = std::vector<ShaderInfo>{};
         auto any_hit_shader_infos = std::vector<ShaderInfo>{};
         auto callable_shader_infos = std::vector<ShaderInfo>{};
         auto closest_hit_shader_infos = std::vector<ShaderInfo>{};
         auto miss_hit_shader_infos = std::vector<ShaderInfo>{};
-        using ElemT = std::tuple<std::vector<ShaderCompileInfo2> *, std::vector<ShaderInfo> *, std::vector<daxa::Result<std::vector<unsigned int>>> *, ShaderStage>;
+        using ElemT = std::tuple<std::vector<ShaderCompileInfo> *, std::vector<ShaderInfo> *, std::vector<hatsune::Result<std::vector<unsigned int>>> *, ShaderStage>;
         auto const result_shader_compile_infos = std::array<ElemT, 6>{
             ElemT{&pipe_result.info.ray_gen_infos, &ray_gen_shader_infos, &ray_gen_spirv_result, ShaderStage::RAY_GEN},
             ElemT{&pipe_result.info.intersection_infos, &intersection_shader_infos, &intersection_spirv_result, ShaderStage::RAY_INTERSECT},
@@ -1233,15 +937,15 @@ namespace daxa
 
         // Pre-size all per-group spv result vectors so parallel writes are by index (no push_back races).
         for (auto [infos, shader_infos, spv_results, stage] : result_shader_compile_infos)
-            spv_results->assign(infos->size(), daxa::Result<std::vector<unsigned int>>(std::string{"pending"}));
+            spv_results->assign(infos->size(), hatsune::Result<std::vector<unsigned int>>(std::string{"pending"}));
 
         // Flatten all shaders across all stage groups into a single list for parallel dispatch.
         struct RtStageWork
         {
-            ShaderCompileInfo2 compile_info;
+            ShaderCompileInfo compile_info;
             ShaderStage stage;
             ShaderFileTimeSet hotload_files;
-            daxa::Result<std::vector<unsigned int>> * spv_dest;
+            hatsune::Result<std::vector<unsigned int>> * spv_dest;
         };
         auto rt_active_stages = std::vector<RtStageWork>{};
         for (auto [infos, shader_infos, spv_results, stage] : result_shader_compile_infos)
@@ -1261,9 +965,8 @@ namespace daxa
                 {
                     auto & s = *static_cast<RtState *>(ud);
                     auto & w = (*s.work)[i];
-                    ImplPipelineManager::current_observed_hotload_files = &w.hotload_files;
                     auto const t0 = std::chrono::steady_clock::now();
-                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.name, w.stage);
+                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.name, w.stage, w.hotload_files);
                     bool const from_cache = ImplPipelineManager::tl_last_spirv_from_cache;
                     auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                     auto * completed = s.impl->current_completed_stages;
@@ -1291,9 +994,8 @@ namespace daxa
         {
             for (auto & w : rt_active_stages)
             {
-                ImplPipelineManager::current_observed_hotload_files = &w.hotload_files;
                 auto const t0 = std::chrono::steady_clock::now();
-                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage);
+                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, w.hotload_files);
                 bool const from_cache = tl_last_spirv_from_cache;
                 auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                 if (from_cache && current_stage_cache_hits) { ++(*current_stage_cache_hits); }
@@ -1335,17 +1037,13 @@ namespace daxa
                         return Result<RayTracingPipelineState>(spv_result.message());
                     }
                 }
-                final_shader_info->push_back(daxa::ShaderInfo{
+                final_shader_info->push_back(hatsune::ShaderInfo{
                     .byte_code = spv_result.value().data(),
                     .byte_code_size = static_cast<u32>(spv_result.value().size()),
                     .create_flags = shader_compile_info.create_flags.value_or(ShaderCreateFlagBits::NONE),
                     .required_subgroup_size =
-                        shader_compile_info.required_subgroup_size.has_value() ? Optional{shader_compile_info.required_subgroup_size.value()} : daxa::None,
+                        shader_compile_info.required_subgroup_size.has_value() ? Optional{shader_compile_info.required_subgroup_size.value()} : hatsune::None,
                 });
-                if (shader_compile_info.entry_point.has_value() && (shader_compile_info.language != ShaderLanguage::SLANG))
-                {
-                    final_shader_info->back().entry_point = {shader_compile_info.entry_point.value()};
-                }
             }
         }
 
@@ -1360,7 +1058,7 @@ namespace daxa
         return Result<RayTracingPipelineState>(std::move(pipe_result));
     }
 
-    auto ImplPipelineManager::create_compute_pipeline(ComputePipelineCompileInfo2 const & a_info) -> Result<ComputePipelineState>
+    auto ImplPipelineManager::create_compute_pipeline(ComputePipelineCompileInfo const & a_info) -> Result<ComputePipelineState>
     {
         if (a_info.push_constant_size > DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE)
         {
@@ -1376,8 +1074,7 @@ namespace daxa
             .last_hotload_time = std::chrono::file_clock::now(),
             .observed_hotload_files = {},
         };
-        this->current_observed_hotload_files = &pipe_result.observed_hotload_files;
-        auto spirv_result = get_spirv(compute2_to_shader_compile_info2(pipe_result.info), pipe_result.info.name, ShaderStage::COMP);
+        auto spirv_result = get_spirv(to_shader_compile_info(pipe_result.info), pipe_result.info.name, ShaderStage::COMP, pipe_result.observed_hotload_files);
         if (spirv_result.is_err())
         {
             if (this->info.register_null_pipelines_when_first_compile_fails)
@@ -1391,19 +1088,14 @@ namespace daxa
                 return Result<ComputePipelineState>(spirv_result.message());
             }
         }
-        char const * entry_point = "main";
-        if (a_info.entry_point.has_value() && a_info.language != ShaderLanguage::SLANG)
-        {
-            entry_point = a_info.entry_point.value().c_str();
-        }
         (*pipe_result.pipeline_ptr) = this->info.device.create_compute_pipeline({
             .shader_info = {
                 .byte_code = spirv_result.value().data(),
                 .byte_code_size = static_cast<u32>(spirv_result.value().size()),
                 .create_flags = a_info.create_flags.value_or(ShaderCreateFlagBits::NONE),
                 .required_subgroup_size =
-                    a_info.required_subgroup_size.has_value() ? Optional{a_info.required_subgroup_size.value()} : daxa::None,
-                .entry_point = entry_point,
+                    a_info.required_subgroup_size.has_value() ? Optional{a_info.required_subgroup_size.value()} : hatsune::None,
+                .entry_point = "main",
             },
             .push_constant_size = a_info.push_constant_size,
             .name = a_info.name.c_str(),
@@ -1411,7 +1103,7 @@ namespace daxa
         return Result<ComputePipelineState>(std::move(pipe_result));
     }
 
-    auto ImplPipelineManager::create_raster_pipeline(RasterPipelineCompileInfo2 const & a_info) -> Result<RasterPipelineState>
+    auto ImplPipelineManager::create_raster_pipeline(RasterPipelineCompileInfo const & a_info) -> Result<RasterPipelineState>
     {
         if (a_info.push_constant_size > DAXA_MAX_PUSH_CONSTANT_BYTE_SIZE)
         {
@@ -1435,13 +1127,13 @@ namespace daxa
             .push_constant_size = a_info.push_constant_size,
             .name = a_info.name,
         };
-        auto vertex_spirv_result = daxa::Result<std::vector<unsigned int>>("useless string");
-        auto fragment_spirv_result = daxa::Result<std::vector<unsigned int>>("useless string");
-        auto tesselation_control_spirv_result = daxa::Result<std::vector<unsigned int>>("useless string");
-        auto tesselation_evaluation_spirv_result = daxa::Result<std::vector<unsigned int>>("useless string");
-        auto task_spirv_result = daxa::Result<std::vector<unsigned int>>("useless string");
-        auto mesh_spirv_result = daxa::Result<std::vector<unsigned int>>("useless string");
-        using ElemT = std::tuple<Optional<ShaderCompileInfo2> *, Optional<ShaderInfo> *, daxa::Result<std::vector<unsigned int>> *, ShaderStage>;
+        auto vertex_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
+        auto fragment_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
+        auto tesselation_control_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
+        auto tesselation_evaluation_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
+        auto task_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
+        auto mesh_spirv_result = hatsune::Result<std::vector<unsigned int>>("useless string");
+        using ElemT = std::tuple<Optional<ShaderCompileInfo> *, Optional<ShaderInfo> *, hatsune::Result<std::vector<unsigned int>> *, ShaderStage>;
         auto const result_shader_compile_infos = std::array<ElemT, 6>{
             ElemT{&pipe_result.info.vertex_shader_info, &raster_pipeline_info.vertex_shader_info, &vertex_spirv_result, ShaderStage::VERT},
             ElemT{&pipe_result.info.fragment_shader_info, &raster_pipeline_info.fragment_shader_info, &fragment_spirv_result, ShaderStage::FRAG},
@@ -1453,10 +1145,10 @@ namespace daxa
         // Collect active stages for parallel (or serial) SPIR-V compilation.
         struct RasterStageWork
         {
-            ShaderCompileInfo2 compile_info;
+            ShaderCompileInfo compile_info;
             ShaderStage stage;
             ShaderFileTimeSet hotload_files;
-            daxa::Result<std::vector<unsigned int>> * spv_dest;
+            hatsune::Result<std::vector<unsigned int>> * spv_dest;
         };
         auto raster_active_stages = std::vector<RasterStageWork>{};
         for (auto [psi, fsi, spv_result, stage] : result_shader_compile_infos)
@@ -1476,9 +1168,8 @@ namespace daxa
                 {
                     auto & s = *static_cast<StState *>(ud);
                     auto & w = (*s.work)[i];
-                    ImplPipelineManager::current_observed_hotload_files = &w.hotload_files;
                     auto const t0 = std::chrono::steady_clock::now();
-                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.pipe_name, w.stage);
+                    *w.spv_dest = s.impl->get_spirv(w.compile_info, *s.pipe_name, w.stage, w.hotload_files);
                     bool const from_cache = ImplPipelineManager::tl_last_spirv_from_cache;
                     auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                     auto * completed = s.impl->current_completed_stages;
@@ -1504,9 +1195,8 @@ namespace daxa
         {
             for (auto & w : raster_active_stages)
             {
-                ImplPipelineManager::current_observed_hotload_files = &w.hotload_files;
                 auto const t0 = std::chrono::steady_clock::now();
-                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage);
+                *w.spv_dest = get_spirv(w.compile_info, pipe_result.info.name, w.stage, w.hotload_files);
                 bool const from_cache = tl_last_spirv_from_cache;
                 auto const ms = static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                 if (from_cache && current_stage_cache_hits) { ++(*current_stage_cache_hits); }
@@ -1544,17 +1234,13 @@ namespace daxa
                         return Result<RasterPipelineState>(spv_result->message());
                     }
                 }
-                *final_shader_info = daxa::ShaderInfo{
+                *final_shader_info = hatsune::ShaderInfo{
                     .byte_code = spv_result->value().data(),
                     .byte_code_size = static_cast<u32>(spv_result->value().size()),
                     .create_flags = pipe_result_shader_info->value().create_flags.value_or(ShaderCreateFlagBits::NONE),
                     .required_subgroup_size =
-                        pipe_result_shader_info->value().required_subgroup_size.has_value() ? Optional{pipe_result_shader_info->value().required_subgroup_size.value()} : daxa::None,
+                        pipe_result_shader_info->value().required_subgroup_size.has_value() ? Optional{pipe_result_shader_info->value().required_subgroup_size.value()} : hatsune::None,
                 };
-                if (pipe_result_shader_info->value().language != ShaderLanguage::SLANG)
-                {
-                    final_shader_info->value().entry_point = {pipe_result_shader_info->value().entry_point.value()};
-                }
             }
         }
         (*pipe_result.pipeline_ptr) = this->info.device.create_raster_pipeline(raster_pipeline_info);
@@ -1756,7 +1442,7 @@ namespace daxa
         return true;
     }
 
-    auto ImplPipelineManager::hash_shader_info(std::string const & source_string, ShaderCompileInfo2 const & compile_options, ImplPipelineManager::ShaderStage shader_stage) -> uint64_t
+    auto ImplPipelineManager::hash_shader_info(std::string const & source_string, ShaderCompileInfo const & compile_options, ImplPipelineManager::ShaderStage shader_stage) -> uint64_t
     {
         auto result = uint64_t{};
 
@@ -1767,7 +1453,7 @@ namespace daxa
             return h1 ^ (h2 + 0x9e3779b97f4a7c15ull + (h1 << 6) + (h1 >> 2));
         };
 
-        auto hash_shader_compile_options = [this, &hash_combine](ShaderCompileInfo2 const & options) -> uint64_t
+        auto hash_shader_compile_options = [this, &hash_combine](ShaderCompileInfo const & options) -> uint64_t
         {
             auto result = uint64_t{};
             if (options.entry_point.has_value())
@@ -1777,10 +1463,6 @@ namespace daxa
             for (auto const & path : this->info.root_paths)
             {
                 result = hash_combine(result, std::hash<std::string>{}(path.string()));
-            }
-            if (options.language.has_value())
-            {
-                result = hash_combine(result, std::hash<uint32_t>{}(static_cast<uint32_t>(options.language.value())));
             }
             for (auto const & define : options.defines)
             {
@@ -1801,9 +1483,9 @@ namespace daxa
         return result;
     }
 
-    static constexpr auto CACHE_FILE_MAGIC_NUMBER = std::bit_cast<uint64_t>(std::to_array("daxpipe"));
-    // Version 3: changed shader info hashing.
-    static constexpr auto CACHE_FILE_VERSION = uint64_t{3};
+    static constexpr auto CACHE_FILE_MAGIC_NUMBER = std::bit_cast<uint64_t>(std::to_array("hsnpipe"));
+    // Hatsune Slang-only cache.
+    static constexpr auto CACHE_FILE_VERSION = uint64_t{1};
     // Sanity limits for reading cache files, anything above is treated as a corrupt file.
     static constexpr auto CACHE_FILE_MAX_STRING_SIZE = uint64_t{1} << 26;
     static constexpr auto CACHE_FILE_MAX_SPIRV_SIZE = uint64_t{1} << 30;
@@ -1816,7 +1498,7 @@ namespace daxa
         uint64_t spirv_size;
     };
 
-    void ImplPipelineManager::save_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, std::vector<u32> const & spirv)
+    void ImplPipelineManager::save_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, std::vector<u32> const & spirv, ShaderFileTimeSet const & dependencies)
     {
         std::filesystem::create_directories(cache_folder);
         // Written to a temporary file first and renamed when complete, so that a crash or a concurrent
@@ -1828,12 +1510,12 @@ namespace daxa
         auto header = ShaderCacheFileHeader{};
         header.magic_number = CACHE_FILE_MAGIC_NUMBER;
         header.version = CACHE_FILE_VERSION;
-        header.dependency_n = current_observed_hotload_files->size();
+        header.dependency_n = dependencies.size();
         header.spirv_size = spirv.size() * sizeof(u32);
 
         out_file.write(reinterpret_cast<char const *>(&header), sizeof(header));
         // TODO: Save more granular dependency info
-        for (auto const & [path, time_point] : *current_observed_hotload_files)
+        for (auto const & [path, time_point] : dependencies)
         {
             auto flags = uint64_t{};
             auto path_string = path.string();
@@ -1870,7 +1552,7 @@ namespace daxa
         }
     }
 
-    auto ImplPipelineManager::try_load_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash) -> Result<std::vector<u32>>
+    auto ImplPipelineManager::try_load_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
     {
         auto in_file = std::ifstream{cache_folder / std::filesystem::path{std::to_string(shader_info_hash)}, std::ios::binary};
         if (in_file.good())
@@ -1954,7 +1636,7 @@ namespace daxa
                 }
                 // NOTE(grundlett): Setting the time to now is fine, as we successfully handle
                 // any temporal changes above. This is a bus sus tho.
-                current_observed_hotload_files->insert({path, std::chrono::file_clock::now()});
+                dependencies.insert({path, std::chrono::file_clock::now()});
             }
 
             if (header.spirv_size == 0 || header.spirv_size % sizeof(u32) != 0 || header.spirv_size > CACHE_FILE_MAX_SPIRV_SIZE)
@@ -1973,26 +1655,23 @@ namespace daxa
         return Result<std::vector<u32>>(std::string_view{"no cache found"});
     }
 
-    auto ImplPipelineManager::get_spirv(ShaderCompileInfo2 const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage) -> Result<std::vector<u32>>
+    auto ImplPipelineManager::get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
     {
-        // TODO: Not internally threadsafe
-        current_shader_info = &shader_info;
+        tl_last_spirv_from_cache = false;
         std::vector<u32> spirv = {};
-        // if (daxa::holds_alternative<ShaderByteCode>(shader_info.source))
-        // {
-        //     auto byte_code = daxa::get<ShaderByteCode>(shader_info.source);
-        //     spirv.assign(byte_code.begin(), byte_code.end());
-        // }
-        // else
         {
             ShaderCode code;
-            if (auto const * shader_source = daxa::get_if<ShaderFile>(&shader_info.source))
+            if (auto const * shader_source = hatsune::get_if<ShaderFile>(&shader_info.source))
             {
-                auto ret = [this, &shader_source]() -> daxa::Result<std::filesystem::path>
+                if (shader_source->path.extension() != ".slang")
+                {
+                    return Result<std::vector<u32>>("Only .slang shader files are supported: " + shader_source->path.string());
+                }
+                auto ret = [this, &shader_source]() -> hatsune::Result<std::filesystem::path>
                 {
                     if (this->virtual_files.contains(shader_source->path.string()))
                     {
-                        return daxa::Result<std::filesystem::path>(shader_source->path);
+                        return hatsune::Result<std::filesystem::path>(shader_source->path);
                     }
                     else
                     {
@@ -2003,69 +1682,45 @@ namespace daxa
                 {
                     return Result<std::vector<u32>>(ret.message());
                 }
-                // This is a hack. Instead of providing the file as source code, we provide the full path.
-                code = {.string = std::string("#include \"") + ret.value().string() + "\"\n"};
-                // auto code_ret = load_shader_source_from_file(ret.value());
-                // if (code_ret.is_err())
-                // {
-                //     return Result<std::vector<u32>>(code_ret.message());
-                // }
-                // code = code_ret.value();
+                // Let Slang resolve nested includes and report the files for hot reload.
+                code.string = "#include \"" + ret.value().generic_string() + "\"\n";
+            }
+            else if (auto const * source = hatsune::get_if<ShaderCode>(&shader_info.source))
+            {
+                code = *source;
             }
             else
             {
-                code = daxa::get<ShaderCode>(shader_info.source);
+                return Result<std::vector<u32>>(std::string_view{"Missing Slang shader source"});
             }
 
-            // TODO: Test if this is slow, as it's not needed if there's no shader cache.
-            tl_last_spirv_from_cache = false;
-            auto shader_info_hash = hash_shader_info(code.string, shader_info, shader_stage);
+            uint64_t shader_info_hash = {};
             if (this->info.spirv_cache_folder.has_value())
             {
-                auto cache_ret = try_load_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash);
+                shader_info_hash = hash_shader_info(code.string, shader_info, shader_stage);
+                ShaderFileTimeSet cached_files;
+                auto cache_ret = try_load_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash, cached_files);
                 if (cache_ret.is_ok())
                 {
+                    dependencies = std::move(cached_files);
                     tl_last_spirv_from_cache = true;
                     return cache_ret;
                 }
             }
-            tl_last_spirv_from_cache = false;
-
-            Result<std::vector<u32>> ret = Result<std::vector<u32>>("No shader was compiled");
-
-            DAXA_DBG_ASSERT_TRUE_M(shader_info.language.has_value(), "How did this happen? You mustn't provide a nullopt for the language");
-
-            DAXA_DBG_ASSERT_TRUE_M(shader_info.language.has_value(), "You must have a shader language set when compiling GLSL");
-            switch (shader_info.language.value())
-            {
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_GLSLANG
-            case ShaderLanguage::GLSL:
-                ret = get_spirv_glslang(shader_info, debug_name_opt, shader_stage, code);
-                break;
-#endif
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_SLANG
-            case ShaderLanguage::SLANG:
-                ret = get_spirv_slang(shader_info, shader_stage, code);
-                break;
-#endif
-            default: break;
-            }
+            auto ret = get_spirv_slang(shader_info, shader_stage, code, dependencies);
 
             if (ret.is_err())
             {
-                current_shader_info = nullptr;
                 return Result<std::vector<u32>>(ret.message());
             }
 
             spirv = ret.value();
 
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_SLANG
             // Patch slang Spirv
             // There is a bug in slang that it does not annotate per primitive attributes for fragment shaders.
             // This leads to amd gpus not beeing able to properly read per primitive attributes.
-            // We work around this by adding a daxa name for per primitive inputs (daxa_prim_in).
+            // We work around this by adding a hatsune name for per primitive inputs (daxa_prim_in).
             // When the pipeline compiler sees this name, it automatically adds the per primitive attribute to all the fields inside the daxa_prim_in parameter.
-            if (shader_info.language.value() == ShaderLanguage::SLANG) 
             {
                 char const * patching_prefix = "daxa_prim_in.";
 
@@ -2111,21 +1766,19 @@ namespace daxa
                     spirv.insert(spirv.end(), inst, inst + 3);
                 }
             }
-#endif
 
             if (this->info.spirv_cache_folder.has_value())
             {
-                save_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash, spirv);
+                save_shader_cache(this->info.spirv_cache_folder.value(), shader_info_hash, spirv, dependencies);
             }
         }
-        current_shader_info = nullptr;
 
         std::string name = "unnamed-shader";
         if (!debug_name_opt.empty())
         {
             name = debug_name_opt;
         }
-        else if (auto const * shader_file = daxa::get_if<ShaderFile>(&shader_info.source))
+        else if (auto const * shader_file = hatsune::get_if<ShaderFile>(&shader_info.source))
         {
             name = shader_file->path.string();
         }
@@ -2157,15 +1810,6 @@ namespace daxa
             //           << std::endl;
         }
 
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_SPIRV_VALIDATION
-        spirv_tools.SetMessageConsumer(
-            [&](spv_message_level_t level, [[maybe_unused]] char const * source, [[maybe_unused]] spv_position_t const & position, char const * message)
-            { DAXA_DBG_ASSERT_TRUE_M(level > SPV_MSG_WARNING, std::format("SPIR-V Validation error after compiling {}:\n - {}", debug_name_opt, message)); });
-        spvtools::ValidatorOptions options{};
-        options.SetScalarBlockLayout(true);
-        // spirv_tools.Validate(spirv.data(), spirv.size(), options);
-#endif
-
         return Result<std::vector<u32>>(spirv);
     }
 
@@ -2175,29 +1819,12 @@ namespace daxa
         {
             return Result<std::filesystem::path>(std::filesystem::canonical(path));
         }
-        std::filesystem::path potential_path;
-        if (this->current_shader_info != nullptr)
+        for (auto const & root : info.root_paths)
         {
-            for (auto const & root : this->info.root_paths)
+            auto const potential_path = root / path;
+            if (std::filesystem::exists(potential_path))
             {
-                potential_path.clear();
-                potential_path = root / path;
-                if (std::filesystem::exists(potential_path))
-                {
-                    return Result<std::filesystem::path>(std::filesystem::canonical(potential_path));
-                }
-            }
-        }
-        else
-        {
-            for (auto & root : this->info.root_paths)
-            {
-                potential_path.clear();
-                potential_path = root / path;
-                if (std::filesystem::exists(potential_path))
-                {
-                    return Result<std::filesystem::path>(std::filesystem::canonical(potential_path));
-                }
+                return Result<std::filesystem::path>(std::filesystem::canonical(potential_path));
             }
         }
         std::string error_msg = {};
@@ -2207,266 +1834,8 @@ namespace daxa
         return Result<std::filesystem::path>(std::string_view(error_msg));
     }
 
-    auto ImplPipelineManager::load_shader_source_from_file(std::filesystem::path const & path) -> Result<ShaderCode>
+    auto ImplPipelineManager::get_spirv_slang(ShaderCompileInfo const & shader_info, ShaderStage shader_stage, ShaderCode const & code, ShaderFileTimeSet & dependencies) -> Result<std::vector<u32>>
     {
-        auto result_path = full_path_to_file(path);
-        if (result_path.is_err())
-        {
-            return Result<ShaderCode>(result_path.message());
-        }
-        auto const path_str = result_path.value().string();
-
-        // When inside compile_pipelines_parallel, use the shared file cache so that header
-        // files included by many pipelines are only read from disk once per batch.
-        if (parallel_file_cache.has_value())
-        {
-            // Fast path: already cached (shared read lock).
-            {
-                std::shared_lock read_lock{parallel_file_cache->mtx};
-                auto it = parallel_file_cache->files.find(path_str);
-                if (it != parallel_file_cache->files.end())
-                {
-                    current_observed_hotload_files->insert({result_path.value(), it->second.write_time});
-                    return Result(it->second.code);
-                }
-            }
-            // Slow path: load under exclusive lock, then insert into cache.
-            // Holding the write lock while reading disk ensures only one thread
-            // loads each distinct file, avoiding redundant IO.
-            std::unique_lock write_lock{parallel_file_cache->mtx};
-            auto it = parallel_file_cache->files.find(path_str); // double-check
-            if (it != parallel_file_cache->files.end())
-            {
-                current_observed_hotload_files->insert({result_path.value(), it->second.write_time});
-                return Result(it->second.code);
-            }
-            auto write_time = std::filesystem::last_write_time(result_path.value());
-            std::ifstream ifs{path};
-            if (!ifs.good()) { return Result<ShaderCode>(std::string{"Could not open shader file: "} + path_str); }
-            std::string str = {};
-            ifs.seekg(0, std::ios::end);
-            str.reserve(static_cast<usize>(ifs.tellg()));
-            ifs.seekg(0, std::ios::beg);
-            str.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
-            if (this->info.custom_preprocessor) { this->info.custom_preprocessor(str, result_path.value()); }
-            shader_preprocess(str, result_path.value());
-            auto entry = FileCacheEntry{ShaderCode{.string = str}, write_time};
-            current_observed_hotload_files->insert({result_path.value(), entry.write_time});
-            parallel_file_cache->files.emplace(path_str, std::move(entry));
-            return Result(parallel_file_cache->files.at(path_str).code);
-        }
-
-        // Normal (non-parallel) path.
-        auto start_time = std::chrono::steady_clock::now();
-        using namespace std::chrono_literals;
-        while (std::chrono::duration<f32>(std::chrono::steady_clock::now() - start_time) < 0.1s)
-        {
-            std::ifstream ifs{path};
-            DAXA_DBG_ASSERT_TRUE_M(ifs.good(), "Could not open shader file");
-            current_observed_hotload_files->insert({
-                result_path.value(),
-                std::filesystem::last_write_time(result_path.value()),
-            });
-            std::string str = {};
-            ifs.seekg(0, std::ios::end);
-            str.reserve(static_cast<usize>(ifs.tellg()));
-            ifs.seekg(0, std::ios::beg);
-            str.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
-            if (str.empty())
-            {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                continue;
-            }
-            if (this->info.custom_preprocessor)
-            {
-                this->info.custom_preprocessor(str, result_path.value());
-            }
-            shader_preprocess(str, result_path.value());
-            return Result(ShaderCode{.string = str});
-        }
-        std::string err = "timeout while trying to read file: \"";
-        err += result_path.value().string() + "\"";
-        return Result<ShaderCode>(err);
-    }
-
-    auto ImplPipelineManager::get_spirv_glslang([[maybe_unused]] ShaderCompileInfo2 const & shader_info, [[maybe_unused]] std::string const & debug_name_opt, [[maybe_unused]] ShaderStage shader_stage, [[maybe_unused]] ShaderCode const & code) -> Result<std::vector<u32>>
-    {
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_GLSLANG
-        auto translate_shader_stage = [](ShaderStage stage) -> EShLanguage
-        {
-            switch (stage)
-            {
-            case ShaderStage::COMP: return EShLanguage::EShLangCompute;
-            case ShaderStage::VERT: return EShLanguage::EShLangVertex;
-            case ShaderStage::FRAG: return EShLanguage::EShLangFragment;
-            case ShaderStage::TESS_CONTROL: return EShLanguage::EShLangTessControl;
-            case ShaderStage::TESS_EVAL: return EShLanguage::EShLangTessEvaluation;
-            case ShaderStage::TASK: return EShLanguage::EShLangTask;
-            case ShaderStage::MESH: return EShLanguage::EShLangMesh;
-            case ShaderStage::RAY_GEN: return EShLanguage::EShLangRayGen;
-            case ShaderStage::RAY_ANY_HIT: return EShLanguage::EShLangAnyHit;
-            case ShaderStage::RAY_CLOSEST_HIT: return EShLanguage::EShLangClosestHit;
-            case ShaderStage::RAY_MISS: return EShLanguage::EShLangMiss;
-            case ShaderStage::RAY_INTERSECT: return EShLanguage::EShLangIntersect;
-            case ShaderStage::RAY_CALLABLE: return EShLanguage::EShLangCallable;
-            default:
-                DAXA_DBG_ASSERT_TRUE_M(false, "Tried creating shader with unknown shader stage");
-                return EShLanguage::EShLangCount;
-            }
-        };
-        auto shader_stage_string = [](ShaderStage stage) -> std::string_view
-        {
-            switch (stage)
-            {
-            case ShaderStage::COMP: return "comp";
-            case ShaderStage::VERT: return "vert";
-            case ShaderStage::FRAG: return "frag";
-            case ShaderStage::TESS_CONTROL: return "tess_ctrl";
-            case ShaderStage::TESS_EVAL: return "tess_eval";
-            case ShaderStage::TASK: return "task";
-            case ShaderStage::MESH: return "mesh";
-            case ShaderStage::RAY_GEN: return "rgen";
-            case ShaderStage::RAY_ANY_HIT: return "rahit";
-            case ShaderStage::RAY_CLOSEST_HIT: return "rchit";
-            case ShaderStage::RAY_MISS: return "rmiss";
-            case ShaderStage::RAY_INTERSECT: return "rint";
-            case ShaderStage::RAY_CALLABLE: return "rcall";
-            default:
-                DAXA_DBG_ASSERT_TRUE_M(false, "Tried creating shader with unknown shader stage");
-                return "bruh";
-            }
-        };
-
-        std::string preamble;
-
-        auto spirv_stage = translate_shader_stage(shader_stage);
-
-        // NOTE: You can't set #version in the preamble. However,
-        // you can set the version as a `shader.` parameter. This
-        // is unnecessary, though, since it appears to default to
-        // the latest version.
-        // preamble += "#version 450\n";
-
-        switch (shader_stage)
-        {
-        case ShaderStage::COMP: preamble += "#define DAXA_SHADER_STAGE 0\n"; break;
-        case ShaderStage::VERT: preamble += "#define DAXA_SHADER_STAGE 1\n"; break;
-        case ShaderStage::TESS_CONTROL: preamble += "#define DAXA_SHADER_STAGE 2\n"; break;
-        case ShaderStage::TESS_EVAL: preamble += "#define DAXA_SHADER_STAGE 3\n"; break;
-        case ShaderStage::FRAG: preamble += "#define DAXA_SHADER_STAGE 4\n"; break;
-        case ShaderStage::TASK: preamble += "#define DAXA_SHADER_STAGE 5\n"; break;
-        case ShaderStage::MESH: preamble += "#define DAXA_SHADER_STAGE 6\n"; break;
-        case ShaderStage::RAY_GEN: preamble += "#define DAXA_SHADER_STAGE 7\n"; break;
-        case ShaderStage::RAY_ANY_HIT: preamble += "#define DAXA_SHADER_STAGE 8\n"; break;
-        case ShaderStage::RAY_CLOSEST_HIT: preamble += "#define DAXA_SHADER_STAGE 9\n"; break;
-        case ShaderStage::RAY_MISS: preamble += "#define DAXA_SHADER_STAGE 10\n"; break;
-        case ShaderStage::RAY_INTERSECT: preamble += "#define DAXA_SHADER_STAGE 11\n"; break;
-        case ShaderStage::RAY_CALLABLE: preamble += "#define DAXA_SHADER_STAGE 12\n"; break;
-        }
-
-        preamble += "#extension GL_GOOGLE_include_directive : enable\n";
-        preamble += "#extension GL_KHR_memory_scope_semantics : enable\n";
-        for (auto const & shader_define : shader_info.defines)
-        {
-            if (!shader_define.value.empty())
-            {
-                preamble += std::string("#define ") + shader_define.name + " " + shader_define.value + "\n";
-            }
-            else
-            {
-                preamble += std::string("#define ") + shader_define.name + "\n";
-            }
-        }
-        std::string name = "unnamed-shader";
-        if (auto const * shader_file = daxa::get_if<ShaderFile>(&shader_info.source))
-        {
-            name = shader_file->path.string();
-        }
-        else if (!debug_name_opt.empty())
-        {
-            name = debug_name_opt;
-        }
-
-        glslang::TShader shader{spirv_stage};
-
-        shader.setPreamble(preamble.c_str());
-
-        auto const & source_str = code.string;
-        auto const * source_cstr = source_str.c_str();
-        auto const * name_cstr = name.c_str();
-
-        bool const use_debug_info = shader_info.enable_debug_info.value_or(false);
-
-        shader.setStringsWithLengthsAndNames(&source_cstr, nullptr, &name_cstr, 1);
-        shader.setEntryPoint("main");
-        shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3);
-        shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_5);
-
-        // NOTE: For some reason, this causes a crash in GLSLANG
-        // shader.setDebugInfo(use_debug_info);
-
-        GlslangFileIncluder includer;
-        includer.impl_pipeline_manager = this;
-        auto messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
-        TBuiltInResource const resource = DAXA_DEFAULT_BUILTIN_RESOURCE;
-
-        static constexpr int SHADER_VERSION = 460;
-
-        if (this->info.write_out_preprocessed_code.has_value())
-        {
-            std::replace(name.begin(), name.end(), '/', '_');
-            std::replace(name.begin(), name.end(), '\\', '_');
-            std::replace(name.begin(), name.end(), ':', '_');
-            std::string const file_name = std::string("preprocessed_") + name + "." + std::string(shader_stage_string(shader_stage));
-            auto out_folder = this->info.write_out_preprocessed_code.value();
-            std::filesystem::create_directories(out_folder);
-            auto filepath = out_folder / file_name;
-            std::string preprocessed_result = {};
-            shader.preprocess(&DAXA_DEFAULT_BUILTIN_RESOURCE, SHADER_VERSION, EProfile::ENoProfile, false, false, messages, &preprocessed_result, includer);
-            auto ofs = std::ofstream{filepath, std::ios_base::trunc};
-            ofs.write(preprocessed_result.data(), static_cast<std::streamsize>(preprocessed_result.size()));
-            ofs.close();
-        }
-
-        auto error_message_prefix = std::string("GLSLANG [") + name + "]";
-
-        if (!shader.parse(&resource, SHADER_VERSION, false, messages, includer))
-        {
-            return Result<std::vector<u32>>(error_message_prefix + shader.getInfoLog() + shader.getInfoDebugLog());
-        }
-
-        glslang::TProgram program;
-        program.addShader(&shader);
-
-        if (!program.link(messages))
-        {
-            return Result<std::vector<u32>>(error_message_prefix + program.getInfoLog() + program.getInfoDebugLog());
-        }
-
-        auto * intermediary = program.getIntermediate(spirv_stage);
-        if (intermediary == nullptr)
-        {
-            return Result<std::vector<u32>>(error_message_prefix + std::string("Failed to get shader stage intermediary"));
-        }
-
-        spv::SpvBuildLogger logger;
-        glslang::SpvOptions spv_options{};
-        spv_options.generateDebugInfo = use_debug_info;
-
-        // spv_options.emitNonSemanticShaderDebugInfo = use_debug_info;
-
-        spv_options.stripDebugInfo = !use_debug_info;
-        std::vector<u32> spv;
-        glslang::GlslangToSpv(*intermediary, spv, &logger, &spv_options);
-        return Result<std::vector<u32>>(spv);
-#else
-        return Result<std::vector<u32>>("Asked for glslang compilation without enabling glslang");
-#endif
-    }
-
-    auto ImplPipelineManager::get_spirv_slang([[maybe_unused]] ShaderCompileInfo2 const & shader_info, [[maybe_unused]] ShaderStage shader_stage, [[maybe_unused]] ShaderCode const & code) -> Result<std::vector<u32>>
-    {
-#if DAXA_BUILT_WITH_UTILS_PIPELINE_MANAGER_SLANG
         // IGlobalSession is NOT thread-safe: concurrent compile() calls on sessions derived
         // from a shared global session race on its internal type registry and module cache.
         // Fix: each thread owns an independent IGlobalSession, created lazily on first use.
@@ -2474,7 +1843,10 @@ namespace daxa
         if (!tl_global_session)
         {
             auto ret = slang::createGlobalSession(tl_global_session.writeRef());
-            DAXA_DBG_ASSERT_TRUE_M(SLANG_SUCCEEDED(ret), "slang::createGlobalSession failed for worker thread");
+            if (SLANG_FAILED(ret))
+            {
+                return Result<std::vector<u32>>(std::string_view{"Failed to initialize Slang"});
+            }
         }
 
         auto session = Slang::ComPtr<slang::ISession>{};
@@ -2500,10 +1872,9 @@ namespace daxa
             auto target_desc = slang::TargetDesc{};
             target_desc.format = SlangCompileTarget::SLANG_SPIRV;
             // tl_global_session is thread-local so no lock is needed here.
-            target_desc.profile = tl_global_session->findProfile("spirv_1_4");
+            target_desc.profile = tl_global_session->findProfile("spirv_1_6");
             target_desc.flags = SLANG_TARGET_FLAG_GENERATE_SPIRV_DIRECTLY;
 
-            // NOTE(grundlett): Does GLSL here refer to SPIR-V?
             target_desc.forceGLSLScalarBufferLayout = true;
 
             auto session_desc = slang::SessionDesc{};
@@ -2515,15 +1886,17 @@ namespace daxa
             session_desc.preprocessorMacroCount = static_cast<SlangInt>(macros.size());
             session_desc.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_COLUMN_MAJOR;
 
-            tl_global_session->createSession(session_desc, session.writeRef());
+            if (SLANG_FAILED(tl_global_session->createSession(session_desc, session.writeRef())))
+            {
+                return Result<std::vector<u32>>(std::string_view{"Failed to create Slang compiler session"});
+            }
         }
 
-        auto name = std::string{"test"};
+        auto const & name = shader_info.entry_point.value();
         auto error_message_prefix = std::string("SLANG [") + name + "] ";
 
         Slang::ComPtr<SlangCompileRequest> slangRequest = nullptr;
-        session->createCompileRequest(slangRequest.writeRef());
-        if (slangRequest == nullptr)
+        if (SLANG_FAILED(session->createCompileRequest(slangRequest.writeRef())) || !slangRequest)
         {
             return Result<std::vector<u32>>(std::string_view{"internal error: session->createCompileRequest(&slangRequest) returned nullptr"});
         }
@@ -2545,13 +1918,13 @@ namespace daxa
         {
             int virtualFileIndex = slangRequest->addTranslationUnit(SLANG_SOURCE_LANGUAGE_SLANG, virtual_path.c_str());
             slangRequest->addTranslationUnitSourceString(virtualFileIndex, virtual_path.c_str(), virtual_file.contents.c_str());
-            current_observed_hotload_files->insert({virtual_path, compile_start_time});
+            dependencies.insert({virtual_path, compile_start_time});
         }
 
-        auto const filename = "_daxa_file";
+        auto const filename = "_hatsune_file";
 
         int translationUnitIndex = slangRequest->addTranslationUnit(SLANG_SOURCE_LANGUAGE_SLANG, filename);
-        slangRequest->addTranslationUnitSourceString(translationUnitIndex, "_daxa_slang_main", code.string.c_str());
+        slangRequest->addTranslationUnitSourceString(translationUnitIndex, "_hatsune_slang_main", code.string.c_str());
 
         SlangResult const compileRes = slangRequest->compile();
         auto diagnostics = slangRequest->getDiagnosticOutput();
@@ -2564,13 +1937,12 @@ namespace daxa
         for (int32_t dependency_i = 0; dependency_i < dependency_n; ++dependency_i)
         {
             auto const * const dep_path = slangRequest->getDependencyFilePath(dependency_i);
-            if (std::strcmp(dep_path, "_daxa_slang_main") != 0)
+            if (std::strcmp(dep_path, "_hatsune_slang_main") != 0)
             {
-                current_observed_hotload_files->insert({dep_path, compile_start_time});
+                dependencies.insert({dep_path, compile_start_time});
             }
         }
 
-        Slang::ComPtr<slang::IModule> shader_module = {};
         auto * refl = slangRequest->getReflection();
         i32 entry_point_n = static_cast<i32>(spReflection_getEntryPointCount(refl));
         i32 entry_point_index = -1;
@@ -2580,6 +1952,10 @@ namespace daxa
             auto const * entry_name = spReflectionEntryPoint_getName(entry_refl);
             if (strcmp(entry_name, shader_info.entry_point.value().c_str()) == 0)
             {
+                if (spReflectionEntryPoint_getStage(entry_refl) != slang_stage(shader_stage))
+                {
+                    return Result<std::vector<u32>>(error_message_prefix + "Expected stage " + std::string(stage_string(shader_stage)));
+                }
                 entry_point_index = i;
                 break;
             }
@@ -2588,8 +1964,6 @@ namespace daxa
         {
             return Result<std::vector<u32>>(error_message_prefix + "Failed to find entry point '" + shader_info.entry_point.value() + "' in module");
         }
-
-        slangRequest->getModule(translationUnitIndex, shader_module.writeRef());
 
         auto spirv_code = Slang::ComPtr<slang::IBlob>{};
         {
@@ -2605,9 +1979,6 @@ namespace daxa
         result.insert(result.begin(), result_span.begin(), result_span.end());
 
         return Result<std::vector<u32>>(result);
-#else
-        return Result<std::vector<u32>>("Asked for Slang compilation without enabling Slang");
-#endif
     }
 
     auto ImplPipelineManager::zero_ref_callback(ImplHandle const * handle)
@@ -2628,6 +1999,4 @@ namespace daxa
             nullptr);
     }
 
-} // namespace daxa
-
-#endif
+} // namespace hatsune

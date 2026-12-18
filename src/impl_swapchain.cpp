@@ -7,7 +7,7 @@
 #include <utility>
 #include <algorithm>
 #include <bit>
-#include <daxa/profiling.hpp>
+#include <hatsune/profiling.hpp>
 
 // --- Begin API Functions ---
 
@@ -34,7 +34,7 @@ auto daxa_dvc_create_swapchain(daxa_Device device, daxa_SwapchainInfo const * in
     };
 
 #if defined(__linux__) && DAXA_BUILT_WITH_WAYLAND
-    if (NativeWindowInfoWayland * wayland_info = daxa::get_if<NativeWindowInfoWayland>(&ret.info.native_window_info))
+    if (NativeWindowInfoWayland * wayland_info = hatsune::get_if<NativeWindowInfoWayland>(&ret.info.native_window_info))
     {
         if (wayland_info->display == nullptr)
         {
@@ -272,7 +272,7 @@ auto daxa_ImplSwapchain::recreate() -> daxa_Result
     surface_extent.width = surface_capabilities.currentExtent.width;
     surface_extent.height = surface_capabilities.currentExtent.height;
 #if defined(__linux__) && DAXA_BUILT_WITH_WAYLAND
-    if (NativeWindowInfoWayland * wayland_info = daxa::get_if<NativeWindowInfoWayland>(&info.native_window_info))
+    if (NativeWindowInfoWayland * wayland_info = hatsune::get_if<NativeWindowInfoWayland>(&info.native_window_info))
     {
         // Quoting Vulkan spec:
         // > "On Wayland, currentExtent is the special value (0xFFFFFFFF, 0xFFFFFFFF),

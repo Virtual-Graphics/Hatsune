@@ -1,52 +1,76 @@
-<p align="center">
-  <!-- <a href="https://github.com/Ipotrick/Daxa"> -->
-	<img src="misc/daxa-logo.png" width="800" alt="Daxa logo">
-  <!-- </a> -->
-</p>
+# Hatsune
 
-# Why Daxa?
-✅ Strong modern GPU focus - no legacy hardware compromises  
-🚀 Bindless by default – no descriptor management nor bindings  
-🛠️ Shader Build system, shader integration and host/shader code sharing utils  
-🧩 Convenient, efficient TaskGraph rendering framework
+**Hatsune 是在 [Daxa](https://github.com/Ipotrick/Daxa) 源码上直接修改的独立分支，不是 Daxa 官方发行版。**
 
-Daxa is a Vulkan-powered GPU abstraction purpose-built for modern graphics cards (NVIDIA: >=Turing, AMD: >=RDNA3, INTEL: >=Arc). The simplifications and abstractions are done to specifically remove all those api details that no longer matter on modern hardware.
+Hatsune is an independent fork of Daxa by Patrick Ahrens (Ipotrick) and contributors. It is not an official release of Daxa. See [upstream provenance](UPSTREAM.md) and the original [MIT license](LICENSE).
 
-Other than the focus on modern architecture only, what makes Daxa unique?
+Hatsune 是面向 Vulkan 1.4 的 C++23 框架。公共接口只有 C++，源码着色器只支持 Slang。不依赖 VulcalEngine 或 Vulchovy，也不在 Daxa 之上再封装一层 RHI。
 
-### Full descriptor/binding abstraction. Full Bindless in shaders and host side.
-  * buffers, images, samplers, and acceleration structures are all exclusively accessed via IDs or pointers
-  * very efficient on modern hardware
-  * dramatically simplifies code as it completely removes one of the largest and headache inducing parts of modern GFX APIs
+目前已经能通过资源 ID 或 GPU 地址访问缓冲区，用 TaskGraph 调度计算与复制，以及在同一场景上执行 Ray Tracing Pipeline 和 Ray Query。**当前 Bindless 实现仍使用上游的全局描述符集，参数通过 Push Constants 传递。** Descriptor Heap、Push Data、Shader Object 和反射生成 C++ 类型属于[后续迁移](HATSUNE.md)。
 
-### Shader Utilities/ Shader Integration.
-  * provides full shader build system with #include management, shader hot loading, SPIRV caching and more
-  * provides daxa GLSL and SLANG headers allowing for bindless and other daxa feature access in shaders
-  * provides daxa.inl file that allows you to write code shareable between host and shader via macros
+## 构建与运行
 
-### TaskGraph acting as full-on rendering framework for your project.
-  * automatic synchronization between tasks,  multiple separate TaskGraphs and queues
-  * efficient precompilation model: allows you to record graph once and execute it many times, significantly reducing CPU overhead
-  * tons of utilities within task callbacks such as linear scratch buffer allocator and automatic image view generation
-  * tons of validation checks with detailed error messages explaining the issue and potential solutions
-  * automatic graph optimizations: reordering of tasks in order to minimize barriers, memory-aliased transient resources to reduce memory use and more
+在仓库根目录运行。需要 CMake 3.28+、Ninja、C++23 编译器、Vulkan 1.4 SDK 和 `vk_mem_alloc.h`。默认还需要提供 `slang::slang` 的 Slang CMake 包。Linux 下先加载 Vulkan SDK 环境，确认 `VULKAN_SDK` 已设置。开发环境使用 GCC 16、Vulkan SDK 1.4.357.1 和 Slang 2026.13.1。
 
-### Daxa also includes commonly supported Vulkan-middleware features:
-* automatic deferring of resource destruction post GPU execution
-* internal GPU memory allocator
-* default parameters for object construction, simplified object creation
-* swapchain synchronization and frame in flight handling
-* threadsafety
-* access to modern features such as raytracing, mesh shaders and multi queue
-* utilitiy classes such as a ringbuffer for staging memory or Dear-ImGui integration
+```sh
+cmake --preset hatsune
+cmake --build --preset hatsune
+ctest --preset hatsune
+```
 
-## Getting started
+`hatsune` 是 Debug 预设。将三条命令中的 `hatsune` 换成 `release` 可构建和测试 Release。
 
-To begin using Daxa, visit [docs.daxa.dev](https://docs.daxa.dev/), where you'll find a comprehensive tutorial and a Wiki containing detailed information about the Daxa API.
+### 无窗口光追示例
 
-* [Daxa Tutorial](https://docs.daxa.dev/tutorial/)
-* [Daxa Wiki](https://docs.daxa.dev/wiki/)
+```sh
+./build/hatsune/examples/ray_tracing/hatsune_ray_tracing
+./build/hatsune/examples/ray_tracing/hatsune_ray_tracing --query
+```
 
-Additionally, the Daxa repository includes a collection of example projects located in the **tests** folder.
+[示例](examples/ray_tracing/main.cpp) 构建一个三角形的 BLAS 和含一个实例的 TLAS。[同一份 Slang 源码](examples/ray_tracing/triangle.slang) 通过 `hatsune::TlasId` 访问场景，通过设备地址写回结果。两条射线分别穿过三角形中心和外侧，预期输出：
 
-Working on something with Daxa? Whether it's a renderer, a tool, or just a small experiment—feel free to share it or ask questions on the [Discord server](https://discord.gg/MJPJvZ4FK5). It’s a good place to connect with others using Daxa and stay up to date with ongoing work.
+```text
+TraceRays: hit=39 miss=7
+RayQuery: hit=39 miss=7
+```
+
+光追始终是核心 API 的一部分，不需要打开编译选项。示例分别通过 `Instance::try_choose_device()` 请求 `RAY_TRACING_PIPELINE` 或 `RAY_QUERY`，不要求两者同时存在。找不到满足条件的设备时返回 `77`，CTest 将对应测试标为跳过。无 GPU 时可以单独运行 CPU 测试。
+
+```sh
+ctest --preset hatsune -LE gpu  # 只验证 SBT 布局与记录选择
+ctest --preset hatsune -L rt -V # 只运行两条光追路径
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 ctest --preset hatsune -V
+```
+
+最后一条命令需要安装 Vulkan 验证层。GPU 测试也会检查输出中的 `VUID-` 和 `SYNC-HAZARD`，避免只看进程退出码而漏掉验证错误。
+
+## 作为子项目使用
+
+```cmake
+add_subdirectory(Hatsune)
+target_link_libraries(my_app PRIVATE hatsune::task_graph hatsune::shader_manager)
+```
+
+| CMake 目标 | 公共入口 | 用途 |
+| --- | --- | --- |
+| `hatsune::core` | `<hatsune/hatsune.hpp>` | 实例、设备、资源、命令、提交、BLAS/TLAS、管线和 SBT；接受预编译 SPIR-V |
+| `hatsune::task_graph` | `<hatsune/utils/task_graph.hpp>` | 任务依赖、临时资源、同步和多队列调度 |
+| `hatsune::shader_manager` | `<hatsune/utils/pipeline_manager.hpp>` | `PipelineManager`，运行时 Slang 编译、缓存与热重载 |
+
+后两个目标分别依赖 `hatsune::core`，彼此独立。`HATSUNE_BUILD_TASK_GRAPH` 和 `HATSUNE_BUILD_SHADER_MANAGER` 默认开启。`HATSUNE_BUILD_TESTS`、`HATSUNE_BUILD_EXAMPLES` 仅在顶层构建时默认开启。开启测试时，光追回归会复用示例程序，即使关闭了独立示例目标的构建。
+
+生产环境可以关闭 `HATSUNE_BUILD_SHADER_MANAGER`，仅使用预编译的 SPIR-V，不链接 Slang 编译器。下面的配置同时关闭 TaskGraph，仅保留核心库与 CPU 测试：
+
+```sh
+cmake -S . -B build/core-only -G Ninja \
+  -DHATSUNE_BUILD_SHADER_MANAGER=OFF -DHATSUNE_BUILD_TASK_GRAPH=OFF \
+  -DHATSUNE_BUILD_EXAMPLES=OFF -DHATSUNE_BUILD_TESTS=ON
+cmake --build build/core-only -j3
+ctest --test-dir build/core-only --output-on-failure
+```
+
+## 从代码开始
+
+- [Slang + TaskGraph](tests/slang_task_graph/main.cpp)：文件、内联源码、Bindless `BufferId` 三种路径。GPU 写入并复制 64 个整数，CPU 逐项检查 `3 * i + 39`。
+- [Slang 诊断](tests/slang_diagnostics/main.cpp)：拒绝错误扩展名、缺失源码、缺失入口和不匹配的着色器阶段，随后继续编译有效入口。
+- [SBT 布局](tests/sbt_layout/main.cpp)：乱序着色器组、多个 RayGen、空区域和记录偏移边界，不依赖 GPU。

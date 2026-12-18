@@ -1,8 +1,9 @@
 #include "impl_core.hpp"
 
 #include "impl_command_recorder.hpp"
+#include "sbt_layout.hpp"
 
-#include <daxa/c/types.h>
+#include "backend/types.h"
 #include <utility>
 
 #include "impl_sync.hpp"
@@ -375,7 +376,7 @@ auto daxa_cmd_build_acceleration_structures(daxa_CommandRecorder self, daxa_Buil
     daxa_Result result = DAXA_RESULT_SUCCESS;
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
-    if ((self->device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING) == 0)
+    if ((self->device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) == 0)
     {
         result = DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING;
     }
@@ -635,23 +636,23 @@ auto daxa_cmd_push_constant(daxa_CommandRecorder self, daxa_PushConstantInfo con
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
-    if (daxa::holds_alternative<daxa_ImplCommandRecorder::NoPipeline>(self->current_pipeline))
+    if (hatsune::holds_alternative<daxa_ImplCommandRecorder::NoPipeline>(self->current_pipeline))
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_PIPELINE_SET, DAXA_RESULT_NO_PIPELINE_SET);
     }
     VkPipelineLayout vk_pipeline_layout = {};
     u32 current_pipeline_push_constant_size = {};
-    if (auto * pipeline = daxa::get_if<daxa_ComputePipeline>(&self->current_pipeline))
+    if (auto * pipeline = hatsune::get_if<daxa_ComputePipeline>(&self->current_pipeline))
     {
         current_pipeline_push_constant_size = (**pipeline).info.push_constant_size;
         vk_pipeline_layout = (**pipeline).vk_pipeline_layout;
     }
-    if (auto * pipeline = daxa::get_if<daxa_RasterPipeline>(&self->current_pipeline))
+    if (auto * pipeline = hatsune::get_if<daxa_RasterPipeline>(&self->current_pipeline))
     {
         current_pipeline_push_constant_size = (**pipeline).info.push_constant_size;
         vk_pipeline_layout = (**pipeline).vk_pipeline_layout;
     }
-    if (auto * pipeline = daxa::get_if<daxa_RayTracingPipeline>(&self->current_pipeline))
+    if (auto * pipeline = hatsune::get_if<daxa_RayTracingPipeline>(&self->current_pipeline))
     {
         current_pipeline_push_constant_size = (**pipeline).info.push_constant_size;
         vk_pipeline_layout = (**pipeline).vk_pipeline_layout;
@@ -677,7 +678,7 @@ auto daxa_cmd_set_ray_tracing_pipeline(daxa_CommandRecorder self, daxa_RayTracin
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
     bool const prev_pipeline_rt = self->current_pipeline.index() == decltype(self->current_pipeline)::index_of<daxa_RayTracingPipeline>;
-    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_rt && daxa::get<daxa_RayTracingPipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
+    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_rt && hatsune::get<daxa_RayTracingPipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
     if (!same_type_same_layout_as_prev_pipe)
     {
         vkCmdBindDescriptorSets(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->vk_pipeline_layout, 0, 1, &self->device->gpu_sro_table.vk_descriptor_set, 0, nullptr);
@@ -695,7 +696,7 @@ auto daxa_cmd_set_compute_pipeline(daxa_CommandRecorder self, daxa_ComputePipeli
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
     bool const prev_pipeline_compute = self->current_pipeline.index() == decltype(self->current_pipeline)::index_of<daxa_ComputePipeline>;
-    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_compute && daxa::get<daxa_ComputePipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
+    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_compute && hatsune::get<daxa_ComputePipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
     if (!same_type_same_layout_as_prev_pipe)
     {
         vkCmdBindDescriptorSets(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->vk_pipeline_layout, 0, 1, &self->device->gpu_sro_table.vk_descriptor_set, 0, nullptr);
@@ -713,7 +714,7 @@ auto daxa_cmd_set_raster_pipeline(daxa_CommandRecorder self, daxa_RasterPipeline
     _DAXA_RETURN_IF_ERROR(result, result);
     daxa_cmd_flush_barriers(self);
     bool const prev_pipeline_raster = self->current_pipeline.index() == decltype(self->current_pipeline)::index_of<daxa_RasterPipeline>;
-    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_raster && daxa::get<daxa_RasterPipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
+    bool const same_type_same_layout_as_prev_pipe = prev_pipeline_raster && hatsune::get<daxa_RasterPipeline>(self->current_pipeline)->vk_pipeline_layout == pipeline->vk_pipeline_layout;
     if (!same_type_same_layout_as_prev_pipe)
     {
         vkCmdBindDescriptorSets(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vk_pipeline_layout, 0, 1, &self->device->gpu_sro_table.vk_descriptor_set, 0, nullptr);
@@ -723,67 +724,48 @@ auto daxa_cmd_set_raster_pipeline(daxa_CommandRecorder self, daxa_RasterPipeline
     return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_trace_rays(daxa_CommandRecorder self, daxa_TraceRaysInfo const * info) -> daxa_Result
+namespace hatsune::detail
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
-    _DAXA_RETURN_IF_ERROR(result, result);
-    // TODO: Check if those offsets are in range?
-    if (!daxa::holds_alternative<daxa_RayTracingPipeline>(self->current_pipeline))
+    template <typename Info>
+    static auto record_trace(daxa_CommandRecorder self, Info const & info) -> daxa_Result
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET, DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET);
-    }
-    daxa_cmd_flush_barriers(self);
-    auto const & binding_table = info->shader_binding_table;
-    auto raygen_handle = binding_table.raygen_region;
-    raygen_handle.deviceAddress += binding_table.raygen_region.stride * info->raygen_handle_offset;
-    auto miss_handle = binding_table.miss_region;
-    miss_handle.deviceAddress += binding_table.miss_region.stride * info->miss_handle_offset;
-    auto hit_handle = binding_table.hit_region;
-    hit_handle.deviceAddress += binding_table.hit_region.stride * info->hit_handle_offset;
-    auto call_handle = binding_table.callable_region;
-    call_handle.deviceAddress += binding_table.callable_region.stride * info->callable_handle_offset;
-    self->device->vkCmdTraceRaysKHR(
-        self->command_arena->vk_command_buffer,
-        &raygen_handle,
-        &miss_handle,
-        &hit_handle,
-        &call_handle,
-        info->width, info->height, info->depth);
-    return DAXA_RESULT_SUCCESS;
-}
+        DAXA_CHECK_UNCOMPLETED(self)
+        auto const result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
+        _DAXA_RETURN_IF_ERROR(result, result);
+        if (!holds_alternative<daxa_RayTracingPipeline>(self->current_pipeline))
+            return DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET;
 
-auto daxa_cmd_trace_rays_indirect(daxa_CommandRecorder self, daxa_TraceRaysIndirectInfo const * info) -> daxa_Result
-{
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
-    _DAXA_RETURN_IF_ERROR(result, result);
-    // TODO: Check if those offsets are in range?
-    if (!daxa::holds_alternative<daxa_RayTracingPipeline>(self->current_pipeline))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET, DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET);
+        auto const table = select_sbt_records(info.shader_binding_table, info.raygen_shader_binding_table_offset,
+                                              info.miss_shader_binding_table_offset, info.hit_shader_binding_table_offset,
+                                              info.callable_shader_binding_table_offset);
+        if (!table)
+            return DAXA_RESULT_RANGE_OUT_OF_BOUNDS;
+
+        auto const raygen = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->raygen_region);
+        auto const miss = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->miss_region);
+        auto const hit = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->hit_region);
+        auto const callable = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->callable_region);
+        daxa_cmd_flush_barriers(self);
+        auto const cmd = self->command_arena->vk_command_buffer;
+        if constexpr (std::same_as<Info, TraceRaysInfo>)
+            self->device->vkCmdTraceRaysKHR(cmd, &raygen, &miss, &hit, &callable, info.width, info.height, info.depth);
+        else
+            self->device->vkCmdTraceRaysIndirectKHR(cmd, &raygen, &miss, &hit, &callable, info.indirect_device_address);
+        return DAXA_RESULT_SUCCESS;
     }
-    daxa_cmd_flush_barriers(self);
-    auto const & binding_table = info->shader_binding_table;
-    auto raygen_handle = binding_table.raygen_region;
-    raygen_handle.deviceAddress += binding_table.raygen_region.stride * info->raygen_handle_offset;
-    auto miss_handle = binding_table.miss_region;
-    miss_handle.deviceAddress += binding_table.miss_region.stride * info->miss_handle_offset;
-    auto hit_handle = binding_table.hit_region;
-    hit_handle.deviceAddress += binding_table.hit_region.stride * info->hit_handle_offset;
-    auto call_handle = binding_table.callable_region;
-    call_handle.deviceAddress += binding_table.callable_region.stride * info->callable_handle_offset;
-    self->device->vkCmdTraceRaysIndirectKHR(
-        self->command_arena->vk_command_buffer,
-        &raygen_handle,
-        &miss_handle,
-        &hit_handle,
-        &call_handle,
-        info->indirect_device_address);
-    return DAXA_RESULT_SUCCESS;
-}
+
+    auto record_trace_rays(daxa_CommandRecorder self, TraceRaysInfo const & info) -> daxa_Result
+    {
+        return record_trace(self, info);
+    }
+
+    auto record_trace_rays(daxa_CommandRecorder self, TraceRaysIndirectInfo const & info) -> daxa_Result
+    {
+        if (!(self->device->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_TRACE_RAYS_INDIRECT))
+            return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
+        return record_trace(self, info);
+    }
+} // namespace hatsune::detail
 
 auto daxa_cmd_dispatch(daxa_CommandRecorder self, daxa_DispatchInfo const * info) -> daxa_Result
 {
@@ -792,7 +774,7 @@ auto daxa_cmd_dispatch(daxa_CommandRecorder self, daxa_DispatchInfo const * info
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     // TODO: Check if those offsets are in range?
-    if (!daxa::holds_alternative<daxa_ComputePipeline>(self->current_pipeline))
+    if (!hatsune::holds_alternative<daxa_ComputePipeline>(self->current_pipeline))
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, DAXA_RESULT_NO_COMPUTE_PIPELINE_SET);
     }
@@ -808,7 +790,7 @@ auto daxa_cmd_dispatch_indirect(daxa_CommandRecorder self, daxa_DispatchIndirect
     result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
     DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer)
-    if (!daxa::holds_alternative<daxa_ComputePipeline>(self->current_pipeline))
+    if (!hatsune::holds_alternative<daxa_ComputePipeline>(self->current_pipeline))
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, DAXA_RESULT_NO_COMPUTE_PIPELINE_SET);
     }
@@ -1256,7 +1238,7 @@ auto daxa_dvc_create_command_recorder(daxa_Device device, daxa_CommandRecorderIn
 
     if ((ret.device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && ret.info.name.size != 0)
     {
-        auto cmd_pool_name = ret.info.name;        
+        auto cmd_pool_name = ret.info.name;
         VkDebugUtilsObjectNameInfoEXT const cmd_buffer_name_info{
             .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
             .pNext = nullptr,

@@ -1,0 +1,4 @@
+add_executable(hatsune_test_slang_diagnostics main.cpp)
+target_link_libraries(hatsune_test_slang_diagnostics PRIVATE hatsune::shader_manager)
+add_test(NAME slang_diagnostics COMMAND hatsune_test_slang_diagnostics)
+hatsune_gpu_tests(slang_diagnostics)

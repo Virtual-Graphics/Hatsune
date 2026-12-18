@@ -4,11 +4,11 @@
 
 #include <unordered_map>
 #include <utility>
-#include "daxa/core.hpp"
+#include "hatsune/core.hpp"
 #include "impl_features.hpp"
 #include "impl_swapchain.hpp"
 #include "impl_instance.hpp"
-#include <daxa/profiling.hpp>
+#include <hatsune/profiling.hpp>
 
 /// --- Begin Helpers ---
 
@@ -55,7 +55,7 @@ namespace
         };
         return vk_image_create_info;
     }
-    using namespace daxa::types;
+    using namespace hatsune::types;
 
     inline auto create_buffer_use_flags(daxa_Device self) -> VkBufferUsageFlags
     {
@@ -65,11 +65,14 @@ namespace
                                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                     VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                                     VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        if (self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING)
+        if (self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE)
         {
             result |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
-                      VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
-                      VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
+                      VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR;
+        }
+        if (self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_RAY_TRACING_PIPELINE)
+        {
+            result |= VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
         }
         return result;
     }
@@ -203,7 +206,8 @@ auto create_buffer_helper(daxa_Device self, daxa_BufferInfo const * info, daxa_B
         VmaAllocationCreateInfo const vma_allocation_create_info{
             .flags = vma_allocation_flags,
             .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
-            .requiredFlags = {},
+            // buffer_host_address exposes persistent pointers without a manual flush/invalidate API.
+            .requiredFlags = host_accessible ? VkMemoryPropertyFlags{VK_MEMORY_PROPERTY_HOST_COHERENT_BIT} : 0u,
             .preferredFlags = {},
             .memoryTypeBits = std::numeric_limits<u32>::max(),
             .pool = nullptr,
@@ -495,7 +499,7 @@ auto create_acceleration_structure_helper(
     };
     // --- Begin Parameter Validation ---
 
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING) == 0)
+    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) == 0)
     {
         result = DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING;
         destroy_owned_external_buffer();
@@ -531,13 +535,13 @@ auto create_acceleration_structure_helper(
 
     if (buffer)
     {
-        ret.buffer_id = std::bit_cast<daxa::BufferId>(*buffer);
+        ret.buffer_id = std::bit_cast<hatsune::BufferId>(*buffer);
         ret.offset = *offset;
         ret.owns_buffer = owns_buffer_external;
     }
     else
     {
-        daxa::SmallString buffer_name{std::string_view{ret.info.name.data, ret.info.name.size}};
+        hatsune::SmallString buffer_name{std::string_view{ret.info.name.data, ret.info.name.size}};
         if (ret.info.name.size < DAXA_SMALL_STRING_CAPACITY)
             buffer_name.push_back(' ');
         if (ret.info.name.size < DAXA_SMALL_STRING_CAPACITY)
@@ -645,7 +649,7 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
         u64 version_refcnt = self->gpu_sro_table.buffer_slots.version_refcnt_of_slot(bi);
         if (GpuResourcePool<>::get_refcnt(version_refcnt) > 0)
         {
-            daxa::BufferId id = {bi, GpuResourcePool<>::get_version(version_refcnt)};
+            hatsune::BufferId id = {bi, GpuResourcePool<>::get_version(version_refcnt)};
             auto & slot = self->gpu_sro_table.buffer_slots.unsafe_get(id);
             auto & hot_slot = self->gpu_sro_table.buffer_slots.unsafe_get_hot(id);
             if (hot_slot.vk_buffer == nullptr)
@@ -691,7 +695,7 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
         u64 version_refcnt = self->gpu_sro_table.image_slots.version_refcnt_of_slot(ii);
         if (GpuResourcePool<>::get_refcnt(version_refcnt) > 0)
         {
-            daxa::ImageId id = {ii, GpuResourcePool<>::get_version(version_refcnt)};
+            hatsune::ImageId id = {ii, GpuResourcePool<>::get_version(version_refcnt)};
             auto & slot = self->gpu_sro_table.image_slots.unsafe_get(id);
             if (slot.vk_image == nullptr)
             {
@@ -736,7 +740,7 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
         u64 version_refcnt = self->gpu_sro_table.tlas_slots.version_refcnt_of_slot(ti);
         if (GpuResourcePool<>::get_refcnt(version_refcnt) > 0)
         {
-            daxa::TlasId id = {ti, GpuResourcePool<>::get_version(version_refcnt)};
+            hatsune::TlasId id = {ti, GpuResourcePool<>::get_version(version_refcnt)};
             auto & slot = self->gpu_sro_table.tlas_slots.unsafe_get(id);
             auto & hot_data = self->gpu_sro_table.tlas_slots.unsafe_get_hot(id);
             if (hot_data.vk_acceleration_structure == nullptr)
@@ -761,7 +765,7 @@ auto daxa_dvc_device_memory_report(daxa_Device self, daxa_DeviceMemoryReport * r
         u64 version_refcnt = self->gpu_sro_table.blas_slots.version_refcnt_of_slot(bli);
         if (GpuResourcePool<>::get_refcnt(version_refcnt) > 0)
         {
-            daxa::BlasId id = {bli, GpuResourcePool<>::get_version(version_refcnt)};
+            hatsune::BlasId id = {bli, GpuResourcePool<>::get_version(version_refcnt)};
             auto & slot = self->gpu_sro_table.blas_slots.unsafe_get(id);
             auto & hot_slot = self->gpu_sro_table.blas_slots.unsafe_get_hot(id);
             if (hot_slot.vk_acceleration_structure == nullptr)
@@ -812,9 +816,9 @@ auto daxa_default_device_score(daxa_DeviceProperties const * c_properties) -> i3
     i32 score = 0;
     switch (properties->device_type)
     {
-    case daxa::DeviceType::DISCRETE_GPU: score += 10000; break;
-    case daxa::DeviceType::VIRTUAL_GPU: score += 1000; break;
-    case daxa::DeviceType::INTEGRATED_GPU: score += 100; break;
+    case hatsune::DeviceType::DISCRETE_GPU: score += 10000; break;
+    case hatsune::DeviceType::VIRTUAL_GPU: score += 1000; break;
+    case hatsune::DeviceType::INTEGRATED_GPU: score += 100; break;
     default: break;
     }
     return score;
@@ -870,7 +874,7 @@ auto daxa_dvc_get_tlas_build_sizes(
     daxa_AccelerationStructureBuildSizesInfo * out)
     -> daxa_Result
 {
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING) == 0)
+    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) == 0)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING);
     }
@@ -913,7 +917,7 @@ auto daxa_dvc_get_blas_build_sizes(
     daxa_AccelerationStructureBuildSizesInfo * out)
     -> daxa_Result
 {
-    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING) == 0)
+    if ((self->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) == 0)
     {
         _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING);
     }
@@ -1283,7 +1287,7 @@ auto template_hot_or_slot(auto & self, auto id)
     auto daxa_dvc_is_##name##_valid(daxa_Device self, daxa_##Name##Id id) -> daxa_Bool8                                  \
     {                                                                                                                    \
         return std::bit_cast<daxa_Bool8>(self->gpu_sro_table.SLOT_NAME.is_id_valid(                                      \
-            std::bit_cast<daxa::GPUResourceId>(id)));                                                                    \
+            std::bit_cast<hatsune::GPUResourceId>(id)));                                                                    \
     }
 
 _DAXA_DECL_COMMON_GP_RES_FUNCTIONS(buffer, Buffer, BUFFER, buffer_slots, buffer, VkBuffer)
@@ -1355,11 +1359,11 @@ auto daxa_dvc_buffer_device_address_to_buffer(daxa_Device self, daxa_DeviceAddre
         u64 version_refcnt = self->gpu_sro_table.buffer_slots.version_refcnt_of_slot(bi);
         if (GpuResourcePool<>::get_refcnt(version_refcnt) > 0)
         {
-            daxa::BufferId id = {bi, GpuResourcePool<>::get_version(version_refcnt)};
+            hatsune::BufferId id = {bi, GpuResourcePool<>::get_version(version_refcnt)};
             ImplBufferSlot const & buffer_slot = self->slot(id);
             ImplBufferSlot::HotData const & buffer_hot_data = self->hot_slot(id);
 
-            bool const address_falls_into_buffer_memory = 
+            bool const address_falls_into_buffer_memory =
                 std::bit_cast<daxa_u64>(address) >= std::bit_cast<daxa_u64>(buffer_hot_data.device_address) &&
                 std::bit_cast<daxa_u64>(address) < std::bit_cast<daxa_u64>(buffer_hot_data.device_address) + buffer_slot.info.size;
 
@@ -1893,7 +1897,7 @@ auto daxa_dvc_report_supported_present_modes(daxa_Device device, daxa_NativeWind
     // Nvidia drivers may report present modes from extensions that are not enabled.
     for (u32 i = 0; i < *out_present_mode_count;)
     {
-        bool const is_illegal_present_mode = 
+        bool const is_illegal_present_mode =
             out_present_modes[i] != VK_PRESENT_MODE_IMMEDIATE_KHR &&
             out_present_modes[i] != VK_PRESENT_MODE_MAILBOX_KHR &&
             out_present_modes[i] != VK_PRESENT_MODE_FIFO_KHR &&
@@ -2039,7 +2043,7 @@ auto daxa_dvc_dec_refcnt(daxa_Device self) -> u64
 auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & info, ImplPhysicalDevice const & physical_device, daxa_DeviceProperties const & properties, daxa_Device out_device) -> daxa_Result
 {
     DAXA_PROFILE_SCOPE(__FUNCTION__);
-    using namespace daxa;
+    using namespace hatsune;
     daxa_Result result = {};
 
     // Set properties and feature variables:
@@ -2047,7 +2051,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
     self->vk_physical_device = physical_device.vk_handle;
     self->properties = properties;
     self->instance = instance;
-    self->info = std::bit_cast<DeviceInfo2>(info);
+    self->info = std::bit_cast<DeviceInfo>(info);
 
     // Verify DeviceOptions:
     if (self->info.max_allowed_buffers > self->properties.limits.max_descriptor_set_storage_buffers || self->info.max_allowed_buffers == 0)
@@ -2069,7 +2073,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
     }
     _DAXA_RETURN_IF_ERROR(result, result)
 
-    if ((properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING) != 0)
+    if ((properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) != 0)
     {
         if (self->info.max_allowed_acceleration_structures > self->properties.acceleration_structure_properties.value.max_descriptor_set_update_after_bind_acceleration_structures ||
             self->info.max_allowed_acceleration_structures == 0)
@@ -2260,7 +2264,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
             self->vkCmdDrawMeshTasksIndirectCountEXT = r_cast<PFN_vkCmdDrawMeshTasksIndirectCountEXT>(vkGetDeviceProcAddr(self->vk_device, "vkCmdDrawMeshTasksIndirectCountEXT"));
         }
 
-        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING)
+        if (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE)
         {
             self->vkGetAccelerationStructureBuildSizesKHR = r_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(vkGetDeviceProcAddr(self->vk_device, "vkGetAccelerationStructureBuildSizesKHR"));
             self->vkCreateAccelerationStructureKHR = r_cast<PFN_vkCreateAccelerationStructureKHR>(vkGetDeviceProcAddr(self->vk_device, "vkCreateAccelerationStructureKHR"));
@@ -2373,7 +2377,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
         .pHeapSizeLimit = nullptr,
         .pVulkanFunctions = &vma_vulkan_functions,
         .instance = self->instance->vk_instance,
-        .vulkanApiVersion = VK_API_VERSION_1_3,
+        .vulkanApiVersion = VK_API_VERSION_1_4,
         .pTypeExternalMemoryHandleTypes = {},
     };
 
@@ -2455,7 +2459,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
                 .pNext = nullptr,
                 .objectType = VK_OBJECT_TYPE_BUFFER,
                 .objectHandle = std::bit_cast<uint64_t>(self->vk_null_buffer),
-                .pObjectName = "daxa null_buffer",
+                .pObjectName = "hatsune null_buffer",
             };
             self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &buffer_name_info);
         }
@@ -2496,7 +2500,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
                 .pNext = nullptr,
                 .objectType = VK_OBJECT_TYPE_IMAGE,
                 .objectHandle = std::bit_cast<uint64_t>(self->vk_null_image),
-                .pObjectName = "daxa null_image",
+                .pObjectName = "hatsune null_image",
             };
             self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &image_name_info);
         }
@@ -2533,7 +2537,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
                 .pNext = nullptr,
                 .objectType = VK_OBJECT_TYPE_IMAGE_VIEW,
                 .objectHandle = std::bit_cast<uint64_t>(self->vk_null_image_view),
-                .pObjectName = "daxa null_image_view",
+                .pObjectName = "hatsune null_image_view",
             };
             self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &image_name_info);
         }
@@ -2609,7 +2613,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
                 .pNext = nullptr,
                 .objectType = VK_OBJECT_TYPE_SAMPLER,
                 .objectHandle = std::bit_cast<uint64_t>(self->vk_null_sampler),
-                .pObjectName = "daxa null_sampler",
+                .pObjectName = "hatsune null_sampler",
             };
             self->vkSetDebugUtilsObjectNameEXT(self->vk_device, &sampler_name_info);
         }
@@ -2704,7 +2708,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
         self->info.max_allowed_buffers,
         self->info.max_allowed_images,
         self->info.max_allowed_samplers,
-        (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_BASIC_RAY_TRACING) ? self->info.max_allowed_acceleration_structures : (~0u),
+        (properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) ? self->info.max_allowed_acceleration_structures : (~0u),
         self->vk_device,
         self->buffer_device_address_buffer,
         self->vkSetDebugUtilsObjectNameEXT);
@@ -2713,7 +2717,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
     result = static_cast<daxa_Result>(vkEndCommandBuffer(init_cmd_buffer));
     _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS)
 
-    // Submit initial commands to set up the daxa device.
+    // Submit initial commands to set up the hatsune device.
     VkPipelineStageFlags wait_stage_mask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo init_submit{
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
@@ -2940,7 +2944,7 @@ void daxa_ImplDevice::cleanup_image_view(ImageViewId id)
     {
         // Does not need external sync given we use update after bind.
         // https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDescriptorBindingFlagBits.html
-        write_descriptor_set_image(this->vk_device, this->gpu_sro_table.vk_descriptor_set, this->vk_null_image_view, ImageUsageFlagBits::SHADER_STORAGE | ImageUsageFlagBits::SHADER_SAMPLED, std::bit_cast<daxa::ImageViewId>(id).index);
+        write_descriptor_set_image(this->vk_device, this->gpu_sro_table.vk_descriptor_set, this->vk_null_image_view, ImageUsageFlagBits::SHADER_STORAGE | ImageUsageFlagBits::SHADER_SAMPLED, std::bit_cast<hatsune::ImageViewId>(id).index);
     }
     vkDestroyImageView(vk_device, image_slot.vk_image_view, nullptr);
     gpu_sro_table.image_slots.unsafe_destroy_zombie_slot(std::bit_cast<GPUResourceId>(id));
@@ -2976,62 +2980,62 @@ void daxa_ImplDevice::cleanup_blas(BlasId id)
 
 auto daxa_ImplDevice::slot(daxa_BufferId buffer) const -> ImplBufferSlot const &
 {
-    return gpu_sro_table.buffer_slots.unsafe_get(std::bit_cast<daxa::GPUResourceId>(buffer));
+    return gpu_sro_table.buffer_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(buffer));
 }
 
 auto daxa_ImplDevice::slot(daxa_ImageId image) const -> ImplImageSlot const &
 {
-    return gpu_sro_table.image_slots.unsafe_get(std::bit_cast<daxa::GPUResourceId>(image));
+    return gpu_sro_table.image_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(image));
 }
 
 auto daxa_ImplDevice::slot(daxa_ImageViewId image_view) const -> ImplImageViewSlot const &
 {
-    return gpu_sro_table.image_slots.unsafe_get(std::bit_cast<daxa::GPUResourceId>(image_view)).view_slot;
+    return gpu_sro_table.image_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(image_view)).view_slot;
 }
 
 auto daxa_ImplDevice::slot(daxa_SamplerId sampler) const -> ImplSamplerSlot const &
 {
-    return gpu_sro_table.sampler_slots.unsafe_get(std::bit_cast<daxa::GPUResourceId>(sampler));
+    return gpu_sro_table.sampler_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(sampler));
 }
 
 auto daxa_ImplDevice::slot(daxa_TlasId tlas) const -> ImplTlasSlot const &
 {
-    return gpu_sro_table.tlas_slots.unsafe_get(std::bit_cast<daxa::GPUResourceId>(tlas));
+    return gpu_sro_table.tlas_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(tlas));
 }
 
 auto daxa_ImplDevice::slot(daxa_BlasId blas) const -> ImplBlasSlot const &
 {
-    return gpu_sro_table.blas_slots.unsafe_get(std::bit_cast<daxa::GPUResourceId>(blas));
+    return gpu_sro_table.blas_slots.unsafe_get(std::bit_cast<hatsune::GPUResourceId>(blas));
 }
 
 auto daxa_ImplDevice::hot_slot(daxa_BufferId buffer) const -> ImplBufferSlot::HotData const &
 {
-    return gpu_sro_table.buffer_slots.unsafe_get_hot(std::bit_cast<daxa::GPUResourceId>(buffer));
+    return gpu_sro_table.buffer_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(buffer));
 }
 
 auto daxa_ImplDevice::hot_slot(daxa_ImageId image) const -> ImplImageSlot::HotData const &
 {
-    return gpu_sro_table.image_slots.unsafe_get_hot(std::bit_cast<daxa::GPUResourceId>(image));
+    return gpu_sro_table.image_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(image));
 }
 
 auto daxa_ImplDevice::hot_slot(daxa_ImageViewId image_view) const -> ImplImageViewSlot::HotData const &
 {
-    return gpu_sro_table.image_slots.unsafe_get_hot(std::bit_cast<daxa::GPUResourceId>(image_view));
+    return gpu_sro_table.image_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(image_view));
 }
 
 auto daxa_ImplDevice::hot_slot(daxa_SamplerId sampler) const -> ImplSamplerSlot::HotData const &
 {
-    return gpu_sro_table.sampler_slots.unsafe_get_hot(std::bit_cast<daxa::GPUResourceId>(sampler));
+    return gpu_sro_table.sampler_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(sampler));
 }
 
 auto daxa_ImplDevice::hot_slot(daxa_TlasId tlas) const -> ImplTlasSlot::HotData const &
 {
-    return gpu_sro_table.tlas_slots.unsafe_get_hot(std::bit_cast<daxa::GPUResourceId>(tlas));
+    return gpu_sro_table.tlas_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(tlas));
 }
 
 auto daxa_ImplDevice::hot_slot(daxa_BlasId blas) const -> ImplBlasSlot::HotData const &
 {
-    return gpu_sro_table.blas_slots.unsafe_get_hot(std::bit_cast<daxa::GPUResourceId>(blas));
+    return gpu_sro_table.blas_slots.unsafe_get_hot(std::bit_cast<hatsune::GPUResourceId>(blas));
 }
 
 void daxa_ImplDevice::zero_ref_callback(ImplHandle const * handle)

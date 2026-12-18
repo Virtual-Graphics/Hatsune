@@ -1,18 +1,18 @@
 #pragma once
 
 #include "impl_core.hpp"
-#include <daxa/daxa.hpp>
-#include <daxa/device.hpp>
+#include <hatsune/hatsune.hpp>
+#include <hatsune/device.hpp>
 
 
-#include <daxa/c/device.h>
+#include "backend/device.h"
 #include <vulkan/vulkan_core.h>
 
-// Adding a new vulkan feature bool to daxa:
+// Adding a new vulkan feature bool to hatsune:
 //
 // 1. first classify the feature
 //   - a feature is either required, implicit or explicit
-//   - required features are features that will always be enabled, daxa needs them to work
+//   - required features are features that will always be enabled, hatsune needs them to work
 //   - implicit are optional features with no perf overhead, they get enabled when supported
 //   - explicit are optional features with perf impact, they are explicitly enabled in device creation
 //
@@ -27,17 +27,17 @@
 //   - PLEASE make sure to guard the init behind the extension beeing present in initialize
 //
 // 4. Now in impl_features.cpp, add the feature to either REQUIRED_FEATURES, IMPLICIT_FEATURES or EXPLICIT_FEATURES
-//   - daxa uses these arrays to process features in create_feature_flags, create_problem_flags and fill_create_features
+//   - hatsune uses these arrays to process features in create_feature_flags, create_problem_flags and fill_create_features
 //   - orient yourself on other features.
-//   - please encompass as many feature booleans into one daxa feature!
+//   - please encompass as many feature booleans into one hatsune feature!
 //   - now you will also have to to daxa_MissingRequiredVkFeature, daxa_DeviceImplicitFeatureFlagBits or daxa_DeviceExplicitFeatureFlagBits.
 //   - please add it to the c and c++ code.
 //
-// 5. When adding new functions using a new daxa feature make sure to check if the feature flag is set.
+// 5. When adding new functions using a new hatsune feature make sure to check if the feature flag is set.
 //   - also consider adding a new daxa_Result code
 //   - if you add a new daxa_Result code, update the print function in cpp_wrapper
 
-namespace daxa
+namespace hatsune
 {
     struct PhysicalDeviceExtensionsStruct
     {
@@ -168,4 +168,4 @@ namespace daxa
     };
 
     void fill_daxa_device_properties(PhysicalDeviceExtensionsStruct const & extensions, PhysicalDeviceFeaturesStruct const & features, VkPhysicalDevice physical_device, daxa_DeviceProperties * out);
-} // namespace daxa
+} // namespace hatsune

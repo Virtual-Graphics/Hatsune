@@ -3,16 +3,16 @@
 #include <queue>
 
 #include "impl_core.hpp"
-#include <daxa/sync.hpp>
+#include <hatsune/sync.hpp>
 
 
-namespace daxa
+namespace hatsune
 {
     struct TimelineQueryPoolZombie
     {
         VkQueryPool vk_timeline_query_pool = {};
     };
-} // namespace daxa
+} // namespace hatsune
 
 struct daxa_ImplTimelineQueryPool final : ImplHandle
 {

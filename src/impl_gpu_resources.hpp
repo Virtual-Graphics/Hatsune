@@ -2,7 +2,7 @@
 
 #include "impl_core.hpp"
 
-#include <daxa/gpu_resources.hpp>
+#include <hatsune/gpu_resources.hpp>
 
 #include <atomic>
 #include <mutex>
@@ -15,7 +15,7 @@
 // TODO:    Remove buffer descriptors.
 // TODO:    Remove tlas descriptors.
 
-namespace daxa
+namespace hatsune
 {
     /// NOTE: HotData should be small and contain data that is accessed very frequently.
     ///       Only add things to HotData when it is an actual performance benefit that is proven bu profiling.
@@ -253,7 +253,7 @@ namespace daxa
                     this->valid_page_count.fetch_add(1, std::memory_order_seq_cst);
                 }
             }
-            
+
             // Under the current logic, it us guaranteed that this section of code is the only code that will ever write to this index, even in a multi threaded scenario!
             u64 version_refcnt = this->hot_data.at(index).second.load();
             u64 version = get_version(version_refcnt);
@@ -450,4 +450,4 @@ namespace daxa
     void write_descriptor_set_image(VkDevice vk_device, VkDescriptorSet vk_descriptor_set, VkImageView vk_image_view, ImageUsageFlags usage, u32 index);
 
     void write_descriptor_set_acceleration_structure(VkDevice vk_device, VkDescriptorSet vk_descriptor_set, VkAccelerationStructureKHR vk_acceleration_structure, u32 index);
-} // namespace daxa
+} // namespace hatsune

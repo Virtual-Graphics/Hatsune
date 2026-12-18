@@ -1,0 +1,7 @@
+if(NOT TARGET hatsune_ray_tracing)
+    add_subdirectory("${PROJECT_SOURCE_DIR}/examples/ray_tracing" example)
+endif()
+add_test(NAME ray_tracing_pipeline COMMAND hatsune_ray_tracing)
+add_test(NAME ray_query COMMAND hatsune_ray_tracing --query)
+hatsune_gpu_tests(ray_tracing_pipeline ray_query)
+set_property(TEST ray_tracing_pipeline ray_query APPEND PROPERTY LABELS rt)

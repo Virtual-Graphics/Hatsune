@@ -1,5 +1,3 @@
-#if DAXA_BUILT_WITH_UTILS_TASK_GRAPH || defined(__INTELLISENSE__)
-
 #include "../impl_core.hpp"
 
 #include <algorithm>
@@ -10,10 +8,8 @@
 
 #include "impl_task_graph.hpp"
 #include "impl_task_graph_debug.hpp"
-#include "impl_task_graph_ui.hpp"
-#include "impl_resource_viewer.hpp"
 
-namespace daxa
+namespace hatsune
 {
     void test_ArenaDynamicArray8k()
     {
@@ -292,7 +288,7 @@ namespace daxa
         DAXA_DBG_ASSERT_TRUE_M(
             !view.is_empty(),
             std::format("ERROR: The view of {} attachment \"{}\" (index: {}) of task \"{}\" in task graph \"{}\" is empty (default initialized)! "
-                        "Every attachment view must either be a valid {} view or explicitly null (e.g. daxa::NullTaskBuffer, daxa::NullTaskImage).",
+                        "Every attachment view must either be a valid {} view or explicitly null (e.g. hatsune::NullTaskBuffer, hatsune::NullTaskImage).",
                         type_name, attach_name, attach_i, task_name, impl.info.name, type_name));
 
         if (view.is_null())
@@ -378,7 +374,7 @@ namespace daxa
 
     auto task_stage_to_pipeline_stage(TaskStages stage) -> PipelineStageFlags
     {
-        return static_cast<daxa::PipelineStageFlags>(static_cast<u64>(stage) & ~static_cast<u64>(TaskStages::JOKER));
+        return static_cast<hatsune::PipelineStageFlags>(static_cast<u64>(stage) & ~static_cast<u64>(TaskStages::JOKER));
     }
 
     auto is_task_stage_shader_access(TaskStages stage) -> bool
@@ -508,7 +504,7 @@ namespace daxa
     auto TaskInterface::get(TaskBufferView view) const -> TaskBufferAttachmentInfo const &
     {
         auto iter = std::find_if(attachment_infos.begin(), attachment_infos.end(), [&](auto const & other)
-                                 { 
+                                 {
             if (other.type == TaskAttachmentType::BUFFER)
             {
                 return other.value.buffer.view == view || other.value.buffer.translated_view == view;
@@ -531,7 +527,7 @@ namespace daxa
     auto TaskInterface::get(TaskBlasView view) const -> TaskBlasAttachmentInfo const &
     {
         auto iter = std::find_if(attachment_infos.begin(), attachment_infos.end(), [&](auto const & other)
-                                 { 
+                                 {
             if (other.type == TaskAttachmentType::BLAS)
             {
                 return other.value.blas.view == view || other.value.blas.translated_view == view;
@@ -554,7 +550,7 @@ namespace daxa
     auto TaskInterface::get(TaskTlasView view) const -> TaskTlasAttachmentInfo const &
     {
         auto iter = std::find_if(attachment_infos.begin(), attachment_infos.end(), [&](auto const & other)
-                                 { 
+                                 {
             if (other.type == TaskAttachmentType::TLAS)
             {
                 return other.value.tlas.view == view || other.value.tlas.translated_view == view;
@@ -577,7 +573,7 @@ namespace daxa
     auto TaskInterface::get(TaskImageView view) const -> TaskImageAttachmentInfo const &
     {
         auto iter = std::find_if(attachment_infos.begin(), attachment_infos.end(), [&](auto const & other)
-                                 { 
+                                 {
             if (other.type == TaskAttachmentType::IMAGE)
             {
                 return other.value.image.view == view || other.value.image.translated_view == view;
@@ -1904,7 +1900,7 @@ namespace daxa
     }
 
     void TaskGraph::add_task(
-        void (*task_callback)(daxa::TaskInterface, void *),
+        void (*task_callback)(hatsune::TaskInterface, void *),
         u64 * task_callback_memory,
         std::span<TaskAttachmentInfo> attachments,
         u32 attachment_shader_blob_size,
@@ -2242,7 +2238,7 @@ namespace daxa
 
         // As the double buffer resources have difference access timelines between the current and previous frame,
         // the access modifiers such as usage, the queue bits etc must be merged together for both.
-        
+
         for (u32 i = 0; i < impl.resources.size(); ++i)
         {
             ImplTaskResource* resource = &impl.resources[i];
@@ -2316,7 +2312,7 @@ namespace daxa
                         u32 const first_significant_bit_idx = 31u - static_cast<u32>(std::countl_zero(queue_iter));
                         queue_iter &= ~(1u << first_significant_bit_idx);
 
-                        queue_string += std::string(daxa::to_string(queue_index_to_queue(first_significant_bit_idx)));
+                        queue_string += std::string(hatsune::to_string(queue_index_to_queue(first_significant_bit_idx)));
                         if (queue_iter != 0)
                         {
                             queue_string += ", ";
@@ -3499,7 +3495,7 @@ namespace daxa
         impl.compiled = true;
     }
 
-    auto TaskGraph::get_resource_memory_block_size() -> daxa::usize
+    auto TaskGraph::get_resource_memory_block_size() -> hatsune::usize
     {
         auto & impl = *r_cast<ImplTaskGraph *>(this->object);
         return impl.resource_memory_block.info().requirements.size;
@@ -3692,7 +3688,7 @@ namespace daxa
             // swap current and prevous double buffer
             ImplTaskResource* back_buffer_resource = resource->double_buffer_pair_resource.first;
             std::swap(resource->id, back_buffer_resource->id);
-            
+
             // As the ids changed, all datastructures must be patched.
             for (u32 access_group_i = 0; access_group_i < resource->access_timeline.size(); ++access_group_i)
             {
@@ -3741,8 +3737,8 @@ namespace daxa
         // For practical purposes, the api allows users to mark persistent resources to be cleared.
         // The clear is recorded as the first commands on the relevant queue.
         // For performance, images are always re-initialized for every clear.
-        // On some gpus, the hardware compression format can degrate over time, re-initializing the image fully re-instantiates the compression. 
-        
+        // On some gpus, the hardware compression format can degrate over time, re-initializing the image fully re-instantiates the compression.
+
         struct TmpResourceClear
         {
             ImplTaskResource* resource = {};
@@ -3771,7 +3767,7 @@ namespace daxa
             {
                 AccessGroup const & first_access = resource->access_timeline[0];
                 DAXA_DBG_ASSERT_TRUE_M(std::popcount(first_access.queue_bits) == 1, "IMPOSSIBLE CASE! ALL IMAGES FIRST ACCESS MUST BE ON A SINGLE QUEUE! THIS SHOULD BE VALIDATED IN COMPILATION!");
-                
+
                 first_access_queue_index = queue_bits_to_first_queue_index(first_access.queue_bits);
                 first_access_submit_index = first_access.tasks[0].task->submit_index;
             }
@@ -3807,23 +3803,11 @@ namespace daxa
         // Reset clear requests
         impl.resource_clear_request_count = {};
 
-#if DAXA_BUILT_WITH_UTILS_IMGUI
-        /// =======================
-        /// ==== DEBUG UI HOOK ====
-        /// =======================
-
-        ImplTaskGraphDebugUi * debug_ui_context = info.debug_ui ? info.debug_ui->get() : nullptr;
-        if (debug_ui_context && debug_ui_context->resource_viewer_states.size() == 0)
-        {
-            debug_ui_context = nullptr; // We only care about the debug ui when there are active attachment viewers.
-        }
-#endif
-
         /// ====================================
         /// ==== RECORD AND SUBMIT COMMANDS ====
         /// ====================================
 
-        daxa::Device & device = impl.info.device;
+        hatsune::Device & device = impl.info.device;
         for (u32 submit_index = 0; submit_index < impl.submits.size(); ++submit_index)
         {
             TasksSubmit & submit = impl.submits[submit_index];
@@ -3946,7 +3930,7 @@ namespace daxa
                         cr.clear_image(ImageClearInfo{
                             .image = resource_clear.resource->id.image,
                             .slice = device.image_view_info(resource_clear.resource->id.image.default_view()).value().slice,
-                            .clear_value = daxa::is_format_depth_stencil(resource_clear.resource->info.image.format) ? ClearValue{DepthValue{0.0f, 0u}} : ClearValue{std::array{0u, 0u, 0u, 0u}},
+                            .clear_value = hatsune::is_format_depth_stencil(resource_clear.resource->info.image.format) ? ClearValue{DepthValue{0.0f, 0u}} : ClearValue{std::array{0u, 0u, 0u, 0u}},
                         });
                     }
                     else
@@ -4086,12 +4070,6 @@ namespace daxa
                                 .name = task.name.data(),
                             });
                         }
-#if DAXA_BUILT_WITH_UTILS_IMGUI
-                        if (debug_ui_context)
-                        {
-                            task_resource_viewer_debug_ui_hook(*debug_ui_context, &impl, task_i, interface, true);
-                        }
-#endif
                         if (impl.info.pre_task_callback)
                         {
                             impl.info.pre_task_callback(interface);
@@ -4101,12 +4079,6 @@ namespace daxa
                         {
                             impl.info.post_task_callback(interface);
                         }
-#if DAXA_BUILT_WITH_UTILS_IMGUI
-                        if (debug_ui_context)
-                        {
-                            task_resource_viewer_debug_ui_hook(*debug_ui_context, &impl, task_i, interface, false);
-                        }
-#endif
                         if (impl.info.enable_command_labels)
                         {
                             impl_runtime.recorder.end_label();
@@ -4338,6 +4310,4 @@ namespace daxa
         auto const * self = r_cast<ImplTaskGraph const *>(handle);
         delete self;
     }
-} // namespace daxa
-
-#endif
+} // namespace hatsune

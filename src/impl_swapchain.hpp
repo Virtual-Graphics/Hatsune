@@ -2,9 +2,9 @@
 
 #include "impl_core.hpp"
 
-#include <daxa/swapchain.hpp>
+#include <hatsune/swapchain.hpp>
 
-#include <daxa/c/device.h>
+#include "backend/device.h"
 
 /// I (pahrens) am going to document the internals here as wsi is really confusing and strange in vulkan.
 /// Every frame we get a swapchain image index. This index can be non sequential in the case of mail box presentation and other modes.

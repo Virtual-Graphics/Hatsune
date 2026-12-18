@@ -2,11 +2,11 @@
 
 #include "impl_core.hpp"
 
-#include <daxa/c/command_recorder.h>
-#include <daxa/command_recorder.hpp>
+#include "backend/command_recorder.h"
+#include <hatsune/command_recorder.hpp>
 #include <mutex>
 
-using namespace daxa;
+using namespace hatsune;
 
 struct ImplDevice;
 
@@ -27,7 +27,7 @@ struct ImplTransientCommandArena
     VkCommandBuffer vk_command_buffer = {};
     daxa_QueueType queue_type = {};
     u32 vk_queue_type_index = {};
-    
+
     /// TODO: Replace these with arena dynamic arrays
     /// TODO: Add Automatically growing memory arena (when writing this i like the idea of having a per device pool of slabs (maybe 1-128kib) that the arenas can source their memory from)
     std::vector<std::pair<GPUResourceId, u8>> deferred_destructions = {};
@@ -45,7 +45,7 @@ struct ImplTransientCommandArenas
     std::array<std::deque<u32>, DAXA_QUEUE_TYPE_MAX_ENUM> available_arenas = {};
     std::mutex mtx = {};
 
-    void initialize() 
+    void initialize()
     {
 
     }
@@ -99,7 +99,7 @@ struct ImplTransientCommandArenas
                 {
                     vkDestroyCommandPool(vk_device, transient_cmd_arena.vk_command_pool, nullptr);
                 }
-            };                
+            };
 
             // Create Command Buffer
             VkCommandBufferAllocateInfo const vk_command_buffer_allocate_info{
@@ -184,3 +184,9 @@ struct daxa_ImplExecutableCommandList final : ImplHandle
 };
 
 void executable_cmd_list_execute_deferred_destructions(daxa_Device device, ExecutableCommandListData & cmd_list);
+
+namespace hatsune::detail
+{
+    auto record_trace_rays(daxa_CommandRecorder self, TraceRaysInfo const & info) -> daxa_Result;
+    auto record_trace_rays(daxa_CommandRecorder self, TraceRaysIndirectInfo const & info) -> daxa_Result;
+} // namespace hatsune::detail

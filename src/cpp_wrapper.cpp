@@ -1,7 +1,7 @@
 #include "impl_core.hpp"
 
-#include <daxa/c/daxa.h>
-#include <daxa/daxa.hpp>
+#include "backend/hatsune.h"
+#include <hatsune/hatsune.hpp>
 
 #include <iostream>
 #include <utility>
@@ -11,11 +11,12 @@
 
 #include "impl_device.hpp"
 #include "impl_instance.hpp"
+#include "sbt_layout.hpp"
 
-static_assert(sizeof(daxa::Queue) == sizeof(daxa_Queue));
-static_assert(alignof(daxa::Queue) == alignof(daxa_Queue));
+static_assert(sizeof(hatsune::Queue) == sizeof(daxa_Queue));
+static_assert(alignof(hatsune::Queue) == alignof(daxa_Queue));
 
-#define DAXA_ASSERT_INFO_SAME_SIZE(T) static_assert(sizeof(daxa::T) == sizeof(daxa_##T))
+#define DAXA_ASSERT_INFO_SAME_SIZE(T) static_assert(sizeof(hatsune::T) == sizeof(daxa_##T))
 DAXA_ASSERT_INFO_SAME_SIZE(AccelerationStructureBuildSizesInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(AttachmentResolveInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(BarrierInfo);
@@ -71,8 +72,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(PresentInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(PushConstantInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RasterizerInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RasterPipelineInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(RayTracingPipelineInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(RayTracingShaderGroupInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderAttachmentInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderPassBeginInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ResetEventInfo);
@@ -87,8 +86,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(TimelineSemaphoreInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasBuildInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasInstanceInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(TraceRaysIndirectInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(TraceRaysInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(WaitOnSubmitInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(WriteTimestampInfo);
 #undef DAXA_ASSERT_INFO_SAME_SIZE
@@ -244,7 +241,7 @@ void check_result(daxa_Result result, [[maybe_unused]] char const * message, std
     {
 #if DAXA_VALIDATION
         std::cout << std::format(
-                         "[[DAXA ASSERT FAILURE]]: error code: {}, {}.\n\n",
+                         "[[HATSUNE ASSERT FAILURE]]: error code: {}, {}.\n\n",
                          daxa_result_to_string(result),
                          message)
                   << std::flush;
@@ -255,7 +252,7 @@ void check_result(daxa_Result result, [[maybe_unused]] char const * message, std
 
 // --- End Helpers ---
 
-namespace daxa
+namespace hatsune
 {
     /// --- Begin Instance ---
 
@@ -269,7 +266,7 @@ namespace daxa
         return ret;
     }
 
-    auto Instance::create_device_2(DeviceInfo2 const & info) -> Device
+    auto Instance::create_device(DeviceInfo const & info) -> Device
     {
         Device ret = {};
         check_result(daxa_instance_create_device_2(
@@ -280,28 +277,25 @@ namespace daxa
         return ret;
     }
 
-    auto Instance::choose_device(ImplicitFeatureFlags desired_features, DeviceInfo2 const & p_info) -> DeviceInfo2
+    auto Instance::choose_device(ImplicitFeatureFlags required, DeviceInfo const & base) const -> DeviceInfo
     {
-        auto info = p_info;
-        check_result(daxa_instance_choose_device(
-                         r_cast<daxa_Instance>(this->object),
-                         static_cast<daxa_ImplicitFeatureFlags>(desired_features.data),
-                         r_cast<daxa_DeviceInfo2 *>(&info)),
-                     "failed to find fitting device");
-        return info;
+        auto selected = try_choose_device(required, base);
+        if (!selected)
+        {
+            check_result(DAXA_RESULT_ERROR_NO_SUITABLE_DEVICE_FOUND, "No Vulkan 1.4 device satisfies the required features and limits");
+        }
+        return *selected;
     }
 
-    auto Instance::list_devices_properties() -> std::span<DeviceProperties const>
+    auto Instance::list_devices_properties() const -> std::span<DeviceProperties const>
     {
-        DeviceProperties const * data = {};
-        u32 size = {};
-        daxa_instance_list_devices_properties(r_cast<daxa_Instance>(this->object), r_cast<daxa_DeviceProperties const **>(&data), &size);
-        return {data, size};
+        static_assert(sizeof(DeviceProperties) == sizeof(daxa_DeviceProperties));
+        return {r_cast<DeviceProperties const *>(object->device_properties.data()), object->device_properties.size()};
     }
 
     auto Instance::info() const -> InstanceInfo const &
     {
-        return *r_cast<InstanceInfo const *>(daxa_instance_info(rc_cast<daxa_Instance>(this->object)));
+        return object->info;
     }
 
     auto Instance::inc_refcnt(ImplHandle const * object) -> u64
@@ -419,28 +413,28 @@ namespace daxa
     {                                                                 \
         auto result = daxa_dvc_inc_refcnt_##name(                     \
             r_cast<daxa_Device>(this->object),                        \
-            static_cast<daxa_##Name##Id>(id));                        \
+            id);                        \
         return result == DAXA_RESULT_SUCCESS;                         \
     }                                                                 \
     void Device::destroy_##name(Name##Id id)                          \
     {                                                                 \
         auto result = daxa_dvc_destroy_##name(                        \
             r_cast<daxa_Device>(this->object),                        \
-            static_cast<daxa_##Name##Id>(id));                        \
+            id);                        \
         check_result(result, "invalid resource id");                  \
     }                                                                 \
     auto Device::is_##name##_id_valid(Name##Id id) const->bool        \
     {                                                                 \
         return daxa_dvc_is_##name##_valid(                            \
             rc_cast<daxa_Device>(this->object),                       \
-            static_cast<daxa_##Name##Id>(id));                        \
+            id);                        \
     }                                                                 \
     auto Device::name##_info(Name##Id id) const->Optional<Name##Info> \
     {                                                                 \
         Name##Info info = {};                                         \
         auto result = daxa_dvc_info_##name(                           \
             rc_cast<daxa_Device>(this->object),                       \
-            static_cast<daxa_##Name##Id>(id),                         \
+            id,                         \
             r_cast<daxa_##Name##Info *>(&info));                      \
         if (result == DAXA_RESULT_SUCCESS)                            \
         {                                                             \
@@ -518,7 +512,7 @@ namespace daxa
         DeviceAddress ret = 0;
         auto result = daxa_dvc_buffer_device_address(
             rc_cast<daxa_Device>(this->object),
-            static_cast<daxa_BufferId>(id),
+            id,
             r_cast<daxa_DeviceAddress *>(&ret));
         if (result == DAXA_RESULT_SUCCESS)
         {
@@ -532,7 +526,7 @@ namespace daxa
         DeviceAddress ret = 0;
         auto result = daxa_dvc_tlas_device_address(
             rc_cast<daxa_Device>(this->object),
-            static_cast<daxa_TlasId>(id),
+            id,
             r_cast<daxa_DeviceAddress *>(&ret));
         if (result == DAXA_RESULT_SUCCESS)
         {
@@ -546,7 +540,7 @@ namespace daxa
         DeviceAddress ret = 0;
         auto result = daxa_dvc_blas_device_address(
             rc_cast<daxa_Device>(this->object),
-            static_cast<daxa_BlasId>(id),
+            id,
             r_cast<daxa_DeviceAddress *>(&ret));
         if (result == DAXA_RESULT_SUCCESS)
         {
@@ -560,7 +554,7 @@ namespace daxa
         std::byte * ret = nullptr;
         auto result = daxa_dvc_buffer_host_address(
             rc_cast<daxa_Device>(this->object),
-            static_cast<daxa_BufferId>(id),
+            id,
             r_cast<void **>(&ret));
         if (result == DAXA_RESULT_SUCCESS)
         {
@@ -571,7 +565,7 @@ namespace daxa
 
     auto Device::buffer_device_address_to_buffer(DeviceAddress address) -> Optional<BufferOffsetPair>
     {
-        daxa_BufferOffsetPair id_offset_pair = {}; 
+        daxa_BufferOffsetPair id_offset_pair = {};
         auto result = daxa_dvc_buffer_device_address_to_buffer(r_cast<daxa_Device>(this->object), std::bit_cast<daxa_DeviceAddress>(address), &id_offset_pair);
         if (result == DAXA_RESULT_SUCCESS)
         {
@@ -634,9 +628,9 @@ namespace daxa
     DAXA_DECL_DVC_CREATE_FN(Event, event)
     DAXA_DECL_DVC_CREATE_FN(TimelineQueryPool, timeline_query_pool)
 
-    auto Device::info() const -> DeviceInfo2 const &
+    auto Device::info() const -> DeviceInfo const &
     {
-        return *r_cast<DeviceInfo2 const *>(daxa_dvc_info(rc_cast<daxa_Device>(this->object)));
+        return *r_cast<DeviceInfo const *>(daxa_dvc_info(rc_cast<daxa_Device>(this->object)));
     }
 
     void Device::wait_idle()
@@ -701,7 +695,7 @@ namespace daxa
         return out_value;
     }
 
-    auto Device::latest_queue_submit_index(daxa::Queue queue) const -> u64
+    auto Device::latest_queue_submit_index(hatsune::Queue queue) const -> u64
     {
         daxa_Result result = DAXA_RESULT_SUCCESS;
         u64 out_value = {};
@@ -1101,18 +1095,42 @@ namespace daxa
 
     auto RayTracingPipeline::info() const -> RayTracingPipelineInfo const &
     {
-        return *r_cast<RayTracingPipelineInfo const *>(daxa_ray_tracing_pipeline_info(rc_cast<daxa_RayTracingPipeline>(this->object)));
+        return object->info;
     }
 
     auto RayTracingPipeline::create_default_sbt() const -> SbtPair
     {
-        auto result = SbtPair{};
-        auto daxa_res = daxa_ray_tracing_pipeline_create_default_sbt(
-            rc_cast<daxa_RayTracingPipeline>(this->object),
-            r_cast<daxa_RayTracingShaderBindingTable *>(&result.table),
-            r_cast<daxa_BufferId *>(&result.buffer));
-        check_result(daxa_res, "failed in create_default_sbt");
-        return result;
+        auto * device = object->device;
+        auto const & props = device->properties.ray_tracing_pipeline_properties.value;
+        auto const handle_size = props.shader_group_handle_size;
+        auto const alignment = std::max(props.shader_group_handle_alignment, props.shader_group_base_alignment);
+        auto layout = detail::make_sbt_layout(object->info, handle_size, props.shader_group_handle_alignment, props.shader_group_base_alignment);
+        if (!layout || layout->table.raygen_region.stride > props.max_shader_group_stride)
+        {
+            check_result(DAXA_RESULT_ERROR_INVALID_SHADER_NV, "Invalid default shader binding table layout");
+        }
+        std::vector<std::byte> handles(layout->group_offsets.size() * handle_size);
+        get_shader_group_handles(handles.data());
+
+        // Align the actual address, not just the offset relative to an arbitrary allocation.
+        auto const buffer_info = daxa_BufferInfo{
+            .size = layout->size + alignment - 1,
+            .memory_flags = DAXA_MEMORY_FLAG_HOST_ACCESS_SEQUENTIAL_WRITE,
+            .name = std::bit_cast<daxa_SmallString>(object->info.name),
+        };
+        BufferId buffer;
+        check_result(daxa_dvc_create_buffer(device, &buffer_info, &buffer), "Failed to allocate the SBT");
+        auto const & storage = device->hot_slot(buffer);
+        auto const padding = (0ull - storage.device_address) & (alignment - 1);
+        auto * mapped = static_cast<std::byte *>(storage.host_address) + padding;
+        for (usize i = 0; i < layout->group_offsets.size(); ++i)
+        {
+            std::memcpy(mapped + layout->group_offsets[i], handles.data() + i * handle_size, handle_size);
+        }
+        auto const flush = vmaFlushAllocation(device->vma_allocator, device->slot(buffer).vma_allocation, padding, layout->size);
+        check_result(static_cast<daxa_Result>(flush), "Failed to flush the SBT");
+        layout->relocate(storage.device_address + padding);
+        return {.buffer = buffer, .table = layout->table};
     }
 
     void RayTracingPipeline::get_shader_group_handles(void * out_blob, uint32_t first_group, int32_t group_count) const
@@ -1134,7 +1152,7 @@ namespace daxa
 
     auto RayTracingPipelineLibrary::info() const -> RayTracingPipelineInfo const &
     {
-        return *r_cast<RayTracingPipelineInfo const *>(daxa_ray_tracing_pipeline_library_info(rc_cast<daxa_RayTracingPipelineLibrary>(this->object)));
+        return object->info;
     }
 
     void RayTracingPipelineLibrary::get_shader_group_handles(void * out_blob, uint32_t first_group, int32_t group_count) const
@@ -1343,7 +1361,7 @@ namespace daxa
 
     DAXA_DECL_COMMAND_LIST_WRAPPER_CHECK_RESULT(CommandRecorder, signal_event, EventSignalInfo)
 
-    void CommandRecorder::wait_events(daxa::Span<EventWaitInfo const> const & infos)
+    void CommandRecorder::wait_events(hatsune::Span<EventWaitInfo const> const & infos)
     {
         (void)daxa_cmd_wait_events(
             this->internal, r_cast<daxa_EventSignalInfo const *>(infos.data()), infos.size());
@@ -1357,7 +1375,7 @@ namespace daxa
     {                                                            \
         auto result = daxa_cmd_destroy_##name##_deferred(        \
             this->internal,                                      \
-            static_cast<daxa_##Name##Id>(id));                   \
+            id);                   \
         check_result(result, "failed to destroy " #name);        \
     }
     DAXA_DECL_COMMAND_LIST_DESTROY_DEFERRED_FN(buffer, Buffer)
@@ -1390,8 +1408,16 @@ namespace daxa
     }
 
     DAXA_DECL_COMMAND_LIST_WRAPPER_CHECK_RESULT(CommandRecorder, dispatch_indirect, DispatchIndirectInfo)
-    DAXA_DECL_COMMAND_LIST_WRAPPER_CHECK_RESULT(CommandRecorder, trace_rays, TraceRaysInfo)
-    DAXA_DECL_COMMAND_LIST_WRAPPER_CHECK_RESULT(CommandRecorder, trace_rays_indirect, TraceRaysIndirectInfo)
+
+    void CommandRecorder::trace_rays(TraceRaysInfo const & info)
+    {
+        check_result(detail::record_trace_rays(internal, info), "failed to trace rays");
+    }
+
+    void CommandRecorder::trace_rays_indirect(TraceRaysIndirectInfo const & info)
+    {
+        check_result(detail::record_trace_rays(internal, info), "failed to trace rays indirectly");
+    }
 
     void CommandRecorder::set_pipeline(RayTracingPipeline const & pipeline)
     {
@@ -2494,4 +2520,4 @@ namespace daxa
     auto is_format_depth_stencil(Format format) -> bool { return daxa_is_format_depth_stencil(std::bit_cast<VkFormat>(format)); }
     auto is_format_float(Format format) -> bool { return daxa_is_format_float(std::bit_cast<VkFormat>(format)); }
     auto is_format_int(Format format) -> bool { return daxa_is_format_int(std::bit_cast<VkFormat>(format)); }
-} // namespace daxa
+} // namespace hatsune
