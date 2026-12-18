@@ -1345,20 +1345,6 @@ auto daxa_dvc_buffer_device_address_to_buffer(daxa_Device self, daxa_DeviceAddre
     return DAXA_RESULT_ERROR_ADDRESS_BELONGS_TO_NO_BUFFER;
 }
 
-auto daxa_dvc_get_vk_queue(daxa_Device self, daxa_Queue queue, VkQueue * vk_queue, uint32_t * vk_queue_type_index) -> daxa_Result
-{
-    if (!self->valid_queue(queue))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE);
-    }
-    auto const & daxa_queue = self->get_queue(queue);
-    if (vk_queue)
-        *vk_queue = daxa_queue.vk_queue;
-    if (vk_queue_type_index)
-        *vk_queue_type_index = daxa_queue.vk_queue_type_index;
-    return DAXA_RESULT_SUCCESS;
-}
-
 auto daxa_dvc_wait_idle(daxa_Device self) -> daxa_Result
 {
     for (u32 queue_i = 0; queue_i < static_cast<u32>(self->queues.size()); ++queue_i)
@@ -1381,307 +1367,6 @@ auto daxa_dvc_wait_idle(daxa_Device self) -> daxa_Result
     }
 
     _DAXA_RETURN_IF_ERROR(result, result)
-    return result;
-}
-
-auto daxa_dvc_queue_wait_idle(daxa_Device self, daxa_Queue queue) -> daxa_Result
-{
-    if (!self->valid_queue(queue))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE);
-    }
-    ImplDevice::ImplQueue & impl_queue = self->get_queue(queue);
-    std::unique_lock queue_lock{impl_queue.mtx};
-
-    daxa_Result result = std::bit_cast<daxa_Result>(vkQueueWaitIdle(impl_queue.vk_queue));
-    _DAXA_RETURN_IF_ERROR(result, result)
-    return result;
-}
-
-auto daxa_dvc_queue_count(daxa_Device self, daxa_QueueType queue_type, u32 * out_value) -> daxa_Result
-{
-    if (queue_type >= DAXA_QUEUE_TYPE_MAX_ENUM)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE);
-    }
-    *out_value = self->queue_families[queue_type].queue_count;
-    return DAXA_RESULT_SUCCESS;
-}
-
-auto daxa_dvc_latest_submit_index(daxa_Device self, daxa_u64 * submit_index) -> daxa_Result
-{
-    *submit_index = self->global_submit_timeline.load();
-    return DAXA_RESULT_SUCCESS;
-}
-
-auto daxa_dvc_oldest_pending_submit_index(daxa_Device self, daxa_u64 * submit_index) -> daxa_Result
-{
-    u64 min_pending_device_timeline_value_of_all_queues = std::numeric_limits<u64>::max();
-    for (auto & queue : self->queues)
-    {
-        std::optional<u64> latest_pending_submit = {};
-        auto result = queue.get_oldest_pending_submit(self->vk_device, latest_pending_submit);
-        _DAXA_RETURN_IF_ERROR(result, result)
-
-        if (latest_pending_submit.has_value())
-        {
-            min_pending_device_timeline_value_of_all_queues = std::min(min_pending_device_timeline_value_of_all_queues, latest_pending_submit.value());
-        }
-    }
-    *submit_index = min_pending_device_timeline_value_of_all_queues;
-    return DAXA_RESULT_SUCCESS;
-}
-
-auto queue_to_queue_index(daxa_Queue queue) -> u32
-{
-    u32 offsets[3] = {
-        0,
-        1,
-        1 + MAX_COMPUTE_QUEUE_COUNT,
-    };
-    return offsets[static_cast<u32>(queue.type)] + queue.index;
-}
-
-auto daxa_dvc_latest_queue_submit_index(daxa_Device self, daxa_Queue queue, daxa_u64 * submit_index) -> daxa_Result
-{
-    if (!self->valid_queue(queue))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE);
-    }
-    u32 queue_index = queue_to_queue_index(queue);
-    auto & impl_queue = self->queues[queue_index];
-    *submit_index = impl_queue.latest_pending_submit_timeline_value.load();
-    return DAXA_RESULT_SUCCESS;
-}
-
-auto daxa_dvc_wait_on_submit(daxa_Device self, daxa_WaitOnSubmitInfo const * info) -> daxa_Result
-{
-    HATSUNE_PROFILE_SCOPE(__FUNCTION__);
-    if (!self->valid_queue(info->queue))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE);
-    }
-    u32 queue_index = queue_to_queue_index(info->queue);
-    auto & impl_queue = self->queues[queue_index];
-
-    VkSemaphoreWaitInfo const vk_semaphore_wait_info{
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
-        .pNext = nullptr,
-        .flags = {},
-        .semaphoreCount = 1,
-        .pSemaphores = &impl_queue.gpu_queue_local_timeline,
-        .pValues = &info->queue_submit_index,
-    };
-
-    return static_cast<daxa_Result>(vkWaitSemaphores(self->vk_device, &vk_semaphore_wait_info, info->timeout));
-}
-
-auto daxa_dvc_submit_commands(daxa_Device self, daxa_CommandSubmitInfo const * info, daxa_u64 * out_submit_index) -> daxa_Result
-{
-    std::array<u8, 1u << 13u /*8kib*/> stack_memory;
-    MemoryArena m_arena = MemoryArena{"daxa_dvc_submit_commands dyn stack memory", stack_memory};
-
-    if (!self->valid_queue(info->queue))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE);
-    }
-
-    std::shared_lock lifetime_lock{self->gpu_sro_table.lifetime_lock};
-
-    for (daxa_ExecutableCommandList commands : std::span{info->command_lists, info->command_list_count})
-    {
-        if (commands->info.queue_type != info->queue.type)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_CMD_LIST_SUBMIT_QUEUE_TYPE_MISMATCH, DAXA_RESULT_ERROR_CMD_LIST_SUBMIT_QUEUE_TYPE_MISMATCH);
-        }
-        for (BufferId id : commands->command_arena->used_buffers)
-        {
-            if (!daxa_dvc_is_buffer_valid(self, id))
-            {
-                _DAXA_RETURN_IF_ERROR(DAXA_RESULT_COMMAND_REFERENCES_INVALID_BUFFER_ID, DAXA_RESULT_COMMAND_REFERENCES_INVALID_BUFFER_ID);
-            }
-        }
-        for (ImageId id : commands->command_arena->used_images)
-        {
-            if (!daxa_dvc_is_image_valid(self, id))
-            {
-                _DAXA_RETURN_IF_ERROR(DAXA_RESULT_COMMAND_REFERENCES_INVALID_IMAGE_ID, DAXA_RESULT_COMMAND_REFERENCES_INVALID_IMAGE_ID);
-            }
-        }
-        for (ImageViewId id : commands->command_arena->used_image_views)
-        {
-            if (!daxa_dvc_is_image_view_valid(self, id))
-            {
-                _DAXA_RETURN_IF_ERROR(DAXA_RESULT_COMMAND_REFERENCES_INVALID_IMAGE_VIEW_ID, DAXA_RESULT_COMMAND_REFERENCES_INVALID_IMAGE_VIEW_ID);
-            }
-        }
-        for (SamplerId id : commands->command_arena->used_samplers)
-        {
-            if (!daxa_dvc_is_sampler_valid(self, id))
-            {
-                _DAXA_RETURN_IF_ERROR(DAXA_RESULT_COMMAND_REFERENCES_INVALID_SAMPLER_ID, DAXA_RESULT_COMMAND_REFERENCES_INVALID_SAMPLER_ID);
-            }
-        }
-    }
-
-    ImplDevice::ImplQueue & queue = self->get_queue(info->queue);
-    std::unique_lock queue_lock{queue.mtx}; // lock MUST BE before timeline fetch and until after vkQueueSubmit. Otherwise the timeline order can be broken.
-
-    u64 const current_timeline_value = self->global_submit_timeline.fetch_add(1) + 1;
-    queue.latest_pending_submit_timeline_value.store(current_timeline_value);
-    if (out_submit_index != nullptr)
-    {
-        *out_submit_index = current_timeline_value;
-    }
-
-    for (auto const & commands : std::span{info->command_lists, info->command_list_count})
-    {
-        for (auto [id, index] : commands->command_arena->deferred_destructions)
-        {
-            [[maybe_unused]] daxa_Result _ignore = {};
-            switch (index)
-            {
-            case DEFERRED_DESTRUCTION_BUFFER_INDEX: _ignore = daxa_dvc_destroy_buffer(self, std::bit_cast<daxa_BufferId>(id)); break;
-            case DEFERRED_DESTRUCTION_IMAGE_INDEX: _ignore = daxa_dvc_destroy_image(self, std::bit_cast<daxa_ImageId>(id)); break;
-            case DEFERRED_DESTRUCTION_IMAGE_VIEW_INDEX: _ignore = daxa_dvc_destroy_image_view(self, std::bit_cast<daxa_ImageViewId>(id)); break;
-            case DEFERRED_DESTRUCTION_SAMPLER_INDEX: _ignore = daxa_dvc_destroy_sampler(self, std::bit_cast<daxa_SamplerId>(id)); break;
-            }
-        }
-        commands->command_arena->deferred_destructions.clear();
-    }
-
-    ArenaDynamicArray8k<VkCommandBuffer> submit_vk_command_buffers = {&m_arena};
-    for (auto const & commands : std::span{info->command_lists, info->command_list_count})
-    {
-        submit_vk_command_buffers.push_back(commands->command_arena->vk_command_buffer);
-    }
-
-    ArenaDynamicArray8k<VkSemaphore> submit_semaphore_signals = {&m_arena}; // All timeline semaphores come first, then binary semaphores follow.
-    ArenaDynamicArray8k<u64> submit_semaphore_signal_values = {&m_arena};   // Used for timeline semaphores. Ignored (push dummy value) for binary semaphores.
-
-    // Add main queue timeline signaling as first timeline semaphore signaling:
-    submit_semaphore_signals.push_back(queue.gpu_queue_local_timeline);
-    submit_semaphore_signal_values.push_back(current_timeline_value);
-
-    for (auto const & pair : std::span{info->signal_timeline_semaphores, info->signal_timeline_semaphore_count})
-    {
-        submit_semaphore_signals.push_back(pair.semaphore->vk_semaphore);
-        submit_semaphore_signal_values.push_back(pair.value);
-    }
-
-    for (auto const & binary_semaphore : std::span{info->signal_binary_semaphores, info->signal_binary_semaphore_count})
-    {
-        submit_semaphore_signals.push_back(binary_semaphore->vk_semaphore);
-        submit_semaphore_signal_values.push_back(0); // The vulkan spec requires to have dummy values for binary semaphores.
-    }
-
-    // used to synchronize with previous submits:
-    ArenaDynamicArray8k<VkSemaphore> submit_semaphore_waits = {&m_arena}; // All timeline semaphores come first, then binary semaphores follow.
-    ArenaDynamicArray8k<VkPipelineStageFlags> submit_semaphore_wait_stage_masks = {&m_arena};
-    ArenaDynamicArray8k<u64> submit_semaphore_wait_values = {&m_arena}; // Used for timeline semaphores. Ignored (push dummy value) for binary semaphores.
-
-    for (auto const & pair : std::span{info->wait_timeline_semaphores, info->wait_timeline_semaphore_count})
-    {
-        submit_semaphore_waits.push_back(pair.semaphore->vk_semaphore);
-        submit_semaphore_wait_stage_masks.push_back(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-        submit_semaphore_wait_values.push_back(pair.value);
-    }
-
-    for (auto const & binary_semaphore : std::span{info->wait_binary_semaphores, info->wait_binary_semaphore_count})
-    {
-        submit_semaphore_waits.push_back(binary_semaphore->vk_semaphore);
-        submit_semaphore_wait_stage_masks.push_back(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-        submit_semaphore_wait_values.push_back(0);
-    }
-
-    for (auto const & queue_submit_index : std::span{info->wait_queue_submit_indices, info->wait_queue_submit_indices_count})
-    {
-        ImplDevice::ImplQueue & wait_queue = self->get_queue(queue_submit_index.queue);
-        submit_semaphore_waits.push_back(wait_queue.gpu_queue_local_timeline);
-        submit_semaphore_wait_stage_masks.push_back(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-        submit_semaphore_wait_values.push_back(queue_submit_index.index);
-    }
-
-    VkTimelineSemaphoreSubmitInfo timeline_info{
-        .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
-        .pNext = nullptr,
-        .waitSemaphoreValueCount = static_cast<u32>(submit_semaphore_wait_values.size()),
-        .pWaitSemaphoreValues = submit_semaphore_wait_values.clone_to_contiguous().data(),
-        .signalSemaphoreValueCount = static_cast<u32>(submit_semaphore_signal_values.size()),
-        .pSignalSemaphoreValues = submit_semaphore_signal_values.clone_to_contiguous().data(),
-    };
-
-    VkSubmitInfo const vk_submit_info{
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .pNext = r_cast<void *>(&timeline_info),
-        .waitSemaphoreCount = static_cast<u32>(submit_semaphore_waits.size()),
-        .pWaitSemaphores = submit_semaphore_waits.clone_to_contiguous().data(),
-        .pWaitDstStageMask = submit_semaphore_wait_stage_masks.clone_to_contiguous().data(),
-        .commandBufferCount = static_cast<u32>(submit_vk_command_buffers.size()),
-        .pCommandBuffers = submit_vk_command_buffers.clone_to_contiguous().data(),
-        .signalSemaphoreCount = static_cast<u32>(submit_semaphore_signals.size()),
-        .pSignalSemaphores = submit_semaphore_signals.clone_to_contiguous().data(),
-    };
-
-    daxa_Result result = static_cast<daxa_Result>(vkQueueSubmit(queue.vk_queue, 1, &vk_submit_info, VK_NULL_HANDLE));
-    _DAXA_RETURN_IF_ERROR(result, result)
-
-    return result;
-}
-
-auto daxa_dvc_present_frame(daxa_Device self, daxa_PresentInfo const * info) -> daxa_Result
-{
-    if (info->queue.type != static_cast<daxa_QueueType>(info->swapchain->info.queue_type))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_PRESENT_QUEUE_TYPE_MISMATCH, DAXA_RESULT_ERROR_PRESENT_QUEUE_TYPE_MISMATCH)
-    }
-    if (!self->valid_queue(info->queue))
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_INVALID_QUEUE, DAXA_RESULT_ERROR_INVALID_QUEUE)
-    }
-    // used to synchronize with previous submits:
-    std::vector<VkSemaphore> submit_semaphore_waits = {};
-
-    for (auto const & binary_semaphore : std::span{info->wait_binary_semaphores, info->wait_binary_semaphore_count})
-    {
-        submit_semaphore_waits.push_back(binary_semaphore->vk_semaphore);
-    }
-
-    // Tag every present with an increasing id so present timing can be observed with vkWaitForPresentKHR.
-    u64 const present_id = info->swapchain->present_id_counter + 1;
-    VkPresentIdKHR const present_id_info{
-        .sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR,
-        .pNext = nullptr,
-        .swapchainCount = 1,
-        .pPresentIds = &present_id,
-    };
-    bool const use_present_id = (self->properties.implicit_features & ImplicitFeatureFlagBits::PRESENT_WAIT) != ImplicitFeatureFlagBits::NONE;
-
-    VkPresentInfoKHR const present_info{
-        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-        .pNext = use_present_id ? &present_id_info : nullptr,
-        .waitSemaphoreCount = static_cast<u32>(submit_semaphore_waits.size()),
-        .pWaitSemaphores = submit_semaphore_waits.data(),
-        .swapchainCount = static_cast<u32>(1),
-        .pSwapchains = &info->swapchain->vk_swapchain,
-        .pImageIndices = &info->swapchain->current_image_index,
-        .pResults = {},
-    };
-
-    ImplDevice::ImplQueue & impl_queue = self->get_queue(info->queue);
-    std::unique_lock queue_lock{impl_queue.mtx};
-
-    auto result = static_cast<daxa_Result>(vkQueuePresentKHR(impl_queue.vk_queue, &present_info));
-    if (use_present_id)
-    {
-        // The driver was handed this id either way, so it must never be used again: a later wait would then be
-        // satisfied by this present. Only a present that reached the presentation engine can be waited for.
-        info->swapchain->present_id_counter = present_id;
-        if (result == DAXA_RESULT_SUCCESS || result == DAXA_RESULT_SUBOPTIMAL_KHR)
-        {
-            info->swapchain->valid_present_id = present_id;
-        }
-    }
     return result;
 }
 
@@ -1710,7 +1395,7 @@ auto daxa_dvc_collect_garbage(daxa_Device self) -> daxa_Result
     std::unique_lock command_pools_lock{self->commands.mtx};
 
     u64 min_pending_device_timeline_value_of_all_queues = 0;
-    auto result = daxa_dvc_oldest_pending_submit_index(self, &min_pending_device_timeline_value_of_all_queues);
+    auto result = self->oldest_pending_submit_index(min_pending_device_timeline_value_of_all_queues);
     _DAXA_RETURN_IF_ERROR(result, result);
 
     auto check_and_cleanup_gpu_resources = [&](auto & zombies, auto const & cleanup_fn)
@@ -2240,7 +1925,7 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .pNext = nullptr,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-        .queueFamilyIndex = self->get_queue(DAXA_QUEUE_MAIN).vk_queue_type_index,
+        .queueFamilyIndex = self->get_queue(QUEUE_MAIN).vk_queue_type_index,
     };
 
     result = static_cast<daxa_Result>(vkCreateCommandPool(self->vk_device, &vk_command_pool_create_info, nullptr, &init_cmd_pool));
@@ -2661,21 +2346,18 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
     _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS)
 
     // Submit initial commands to set up the hatsune device.
-    VkPipelineStageFlags wait_stage_mask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    VkSubmitInfo init_submit{
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .pNext = {},
-        .waitSemaphoreCount = {},
-        .pWaitSemaphores = {},
-        .pWaitDstStageMask = &wait_stage_mask,
-        .commandBufferCount = 1,
-        .pCommandBuffers = &init_cmd_buffer,
-        .signalSemaphoreCount = {},
-        .pSignalSemaphores = {},
+    VkCommandBufferSubmitInfo const init_commands{
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+        .commandBuffer = init_cmd_buffer,
+    };
+    VkSubmitInfo2 const init_submit{
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+        .commandBufferInfoCount = 1,
+        .pCommandBufferInfos = &init_commands,
     };
     {
-        HATSUNE_PROFILE_SCOPE("vkQueueSubmit");
-        result = static_cast<daxa_Result>(vkQueueSubmit(self->get_queue(DAXA_QUEUE_MAIN).vk_queue, 1, &init_submit, {}));
+        HATSUNE_PROFILE_SCOPE("vkQueueSubmit2");
+        result = static_cast<daxa_Result>(vkQueueSubmit2(self->get_queue(QUEUE_MAIN).vk_queue, 1, &init_submit, VK_NULL_HANDLE));
         _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS)
     }
 
@@ -2684,27 +2366,6 @@ auto ImplDevice::initialize(daxa_Instance instance, DeviceInfo const & info, Imp
     _DAXA_RETURN_IF_ERROR(result, DAXA_RESULT_FAILED_TO_SUBMIT_DEVICE_INIT_COMMANDS)
 
     return DAXA_RESULT_SUCCESS;
-}
-
-auto ImplDevice::get_queue(daxa_Queue queue) -> ImplDevice::ImplQueue &
-{
-    u32 offsets[3] = {
-        0,
-        1,
-        1 + MAX_COMPUTE_QUEUE_COUNT,
-    };
-    return this->queues[offsets[queue.type] + queue.index];
-}
-
-auto ImplDevice::valid_queue(daxa_Queue queue) -> bool
-{
-    bool const in_range = queue.type < DAXA_QUEUE_TYPE_MAX_ENUM && queue.index < this->queue_families[queue.type].queue_count;
-    if (in_range)
-    {
-        u32 const queue_index = queue_to_queue_index(queue);
-        return this->queues[queue_index].vk_queue != VK_NULL_HANDLE;
-    }
-    return false;
 }
 
 auto ImplDevice::validate_image_slice(daxa_ImageMipArraySlice const & slice, daxa_ImageId image) -> daxa_ImageMipArraySlice

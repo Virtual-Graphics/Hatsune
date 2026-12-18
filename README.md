@@ -151,6 +151,8 @@ execution.wait(device);
 
 如果消费者是后续 GPU 提交，可以不阻塞 CPU，直接把 `execution.submissions.span()` 传给 `CommandSubmitInfo::wait_queue_submit_indices`。见[跨队列回归](tests/task_graph_submission/main.cpp)。
 
+手动提交使用 `vkQueueSubmit2`，`CommandSubmitInfo` 的数组字段都是 `std::span`，只需在 `submit_commands()` 调用期间有效。`device.wait_on_submit({.queue = queue, .queue_submit_index = index, .timeout = 0})` 可以非阻塞地查询进度：已完成返回 `true`，超时返回 `false`。省略 `timeout` 时等待完成。
+
 ## 作为子项目使用
 
 ```cmake

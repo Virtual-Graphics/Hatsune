@@ -22,16 +22,6 @@ namespace hatsune
         EXCLUSIVE
     };
 
-    inline auto queue_to_queue_index(hatsune::Queue queue) -> u32
-    {
-        u32 offsets[3] = {
-            0,
-            1,
-            1 + MAX_COMPUTE_QUEUE_COUNT,
-        };
-        return offsets[static_cast<u32>(queue.type)] + queue.index;
-    }
-
     inline auto queue_index_to_queue(u32 flat_index) -> hatsune::Queue
     {
         hatsune::Queue queues[] = {

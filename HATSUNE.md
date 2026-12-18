@@ -41,6 +41,7 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 - 计算、光栅、光追与光追库直接读取原生 C++ 管线描述，光追阶段和组使用 `std::span`。管线保留元数据，不保留外部 SPIR-V 指针。录制器在绑定时保存管线类型、Push Data 范围和 SBT 来源，不再借用管线指针做后续校验。
 - 实例和设备创建、特性筛选、属性查询统一使用 C++ 描述。Vulkan 属性逐字段转换，扩展属性使用 `std::optional`，不再假设两边内存布局相同。[设备测试](tests/device_properties)检查特性标志、可选属性、队列数和设备选择结果。
 - 公共 C++ 和 Slang 头已移除 Daxa 兼容宏，句柄直接持有各自的实现指针。引用计数由所属模块实例化。[句柄测试](tests/managed_handles)覆盖单一持有者的自赋值、复制和移动，以及提交后释放命令列表和信号量。
+- 设备初始化和日常提交统一走 `vkQueueSubmit2`。命令列表、信号量和跨队列等待直接读取 `std::span`，不再依赖句柄或 `std::pair` 的内存布局。提交前检查设备归属与资源 ID，包括 BLAS 和 TLAS。[句柄测试](tests/managed_handles)还覆盖零超时轮询、延迟销毁和一次提交 256 个时间线信号量。
 
 ### 后续工作
 

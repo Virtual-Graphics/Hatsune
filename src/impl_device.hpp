@@ -16,17 +16,6 @@
 
 using namespace hatsune;
 
-struct SubmitZombie
-{
-    std::vector<daxa_BinarySemaphore> binary_semaphores = {};
-    std::vector<daxa_TimelineSemaphore> timeline_semaphores = {};
-};
-
-static inline constexpr u64 MAX_PENDING_SUBMISSIONS_PER_QUEUE = 64;
-static inline constexpr u64 MAIN_QUEUE_INDEX = 0;
-static inline constexpr u64 FIRST_COMPUTE_QUEUE_IDX = 1;
-static inline constexpr u64 FIRST_TRANSFER_QUEUE_IDX = FIRST_COMPUTE_QUEUE_IDX + MAX_COMPUTE_QUEUE_COUNT;
-
 struct ImplPhysicalDevice;
 
 struct hatsune::ImplDevice final : public ImplHandle
@@ -160,7 +149,7 @@ struct hatsune::ImplDevice final : public ImplHandle
         void cleanup(VkDevice device);
         auto get_oldest_pending_submit(VkDevice vk_device, std::optional<u64> & out) -> daxa_Result;
     };
-    std::array<ImplQueue, MAX_COMPUTE_QUEUE_COUNT + MAX_TRANSFER_QUEUE_COUNT + 1> queues = {
+    std::array<ImplQueue, MAX_TOTAL_QUEUE_COUNT> queues = {
         ImplQueue{.type = DAXA_QUEUE_TYPE_MAIN, .queue_index = 0},
         ImplQueue{.type = DAXA_QUEUE_TYPE_COMPUTE, .queue_index = 0},
         ImplQueue{.type = DAXA_QUEUE_TYPE_COMPUTE, .queue_index = 1},
@@ -170,8 +159,8 @@ struct hatsune::ImplDevice final : public ImplHandle
         ImplQueue{.type = DAXA_QUEUE_TYPE_TRANSFER, .queue_index = 1},
     };
 
-    auto get_queue(daxa_Queue queue) -> ImplQueue &;
-    auto valid_queue(daxa_Queue queue) -> bool;
+    auto get_queue(Queue queue) -> ImplQueue &;
+    auto oldest_pending_submit_index(u64 & index) -> daxa_Result;
 
     struct ImplQueueType
     {

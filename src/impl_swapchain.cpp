@@ -322,7 +322,7 @@ auto ImplSwapchain::recreate() -> daxa_Result
         .imageUsage = usage.data,
         .imageSharingMode = VkSharingMode::VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount = 1,
-        .pQueueFamilyIndices = &this->device->get_queue(DAXA_QUEUE_MAIN).vk_queue_type_index,
+        .pQueueFamilyIndices = &this->device->get_queue(QUEUE_MAIN).vk_queue_type_index,
         .preTransform = static_cast<VkSurfaceTransformFlagBitsKHR>(info.present_operation),
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
         .presentMode = static_cast<VkPresentModeKHR>(info.present_mode),

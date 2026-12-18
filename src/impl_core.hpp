@@ -105,6 +105,12 @@ void daxa_as_build_info_to_vk(
 
 namespace hatsune
 {
+    inline constexpr auto queue_to_queue_index(Queue queue) -> u32
+    {
+        constexpr u32 offsets[] = {0, 1, 1 + MAX_COMPUTE_QUEUE_COUNT};
+        return offsets[static_cast<u32>(queue.type)] + queue.index;
+    }
+
     struct ImplHandle
     {
         // Counts every owner: user handles AND child objects that depend on this object.

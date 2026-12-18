@@ -9,68 +9,6 @@
 
 typedef struct
 {
-    daxa_QueueType type;
-    daxa_u32 index;
-} daxa_Queue;
-
-static daxa_Queue const DAXA_QUEUE_MAIN = {DAXA_QUEUE_TYPE_MAIN, 0};
-static daxa_Queue const DAXA_QUEUE_COMPUTE_0 = {DAXA_QUEUE_TYPE_COMPUTE, 0};
-static daxa_Queue const DAXA_QUEUE_COMPUTE_1 = {DAXA_QUEUE_TYPE_COMPUTE, 1};
-static daxa_Queue const DAXA_QUEUE_COMPUTE_2 = {DAXA_QUEUE_TYPE_COMPUTE, 2};
-static daxa_Queue const DAXA_QUEUE_COMPUTE_3 = {DAXA_QUEUE_TYPE_COMPUTE, 3};
-static daxa_Queue const DAXA_QUEUE_TRANSFER_0 = {DAXA_QUEUE_TYPE_TRANSFER, 0};
-static daxa_Queue const DAXA_QUEUE_TRANSFER_1 = {DAXA_QUEUE_TYPE_TRANSFER, 1};
-
-typedef struct
-{
-    daxa_Queue queue;
-    uint64_t index;
-} daxa_QueueSubmitIndexPair;
-
-typedef struct
-{
-    daxa_Queue queue;
-    daxa_ExecutableCommandList const * command_lists;
-    uint64_t command_list_count;
-    daxa_BinarySemaphore const * wait_binary_semaphores;
-    uint64_t wait_binary_semaphore_count;
-    daxa_BinarySemaphore const * signal_binary_semaphores;
-    uint64_t signal_binary_semaphore_count;
-    daxa_TimelinePair const * wait_timeline_semaphores;
-    uint64_t wait_timeline_semaphore_count;
-    daxa_TimelinePair const * signal_timeline_semaphores;
-    uint64_t signal_timeline_semaphore_count;
-    daxa_QueueSubmitIndexPair const * wait_queue_submit_indices;
-    uint64_t wait_queue_submit_indices_count;
-} daxa_CommandSubmitInfo;
-
-static daxa_CommandSubmitInfo const DAXA_DEFAULT_COMMAND_SUBMIT_INFO = DAXA_ZERO_INIT;
-
-typedef struct
-{
-    daxa_BinarySemaphore const * wait_binary_semaphores;
-    uint64_t wait_binary_semaphore_count;
-    daxa_Swapchain swapchain;
-    daxa_Queue queue;
-} daxa_PresentInfo;
-
-static daxa_PresentInfo const DAXA_DEFAULT_PRESENT_INFO = DAXA_ZERO_INIT;
-
-typedef struct
-{
-    daxa_Queue queue;
-    uint64_t queue_submit_index;
-    uint64_t timeout;
-} daxa_WaitOnSubmitInfo;
-
-static daxa_WaitOnSubmitInfo const DAXA_DEFAULT_WAIT_ON_SUBMIT_INFO = {
-    .queue = DAXA_ZERO_INIT,
-    .queue_submit_index = DAXA_ZERO_INIT,
-    .timeout = ~0ull,
-};
-
-typedef struct
-{
     daxa_BufferInfo buffer_info;
     daxa_MemoryBlock * memory_block;
     size_t offset;
@@ -357,28 +295,8 @@ daxa_dvc_copy_image_to_memory(daxa_Device device, daxa_ImageToMemoryCopyInfo con
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_image_layout_operation(daxa_Device device, daxa_HostImageLayoutOperationInfo const * info);
 
-daxa_Result
-daxa_dvc_get_vk_queue(daxa_Device self, daxa_Queue queue, VkQueue* vk_queue, uint32_t* vk_queue_type_index);
-
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_queue_wait_idle(daxa_Device device, daxa_Queue queue);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_queue_count(daxa_Device device, daxa_QueueType queue_type, daxa_u32 * out_value);
-
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_wait_idle(daxa_Device device);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_submit_commands(daxa_Device device, daxa_CommandSubmitInfo const * info, daxa_u64 * out_submit_index);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_latest_submit_index(daxa_Device device, daxa_u64 * submit_index);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_oldest_pending_submit_index(daxa_Device device, daxa_u64 * submit_index);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_latest_queue_submit_index(daxa_Device device, daxa_Queue queue, daxa_u64 * submit_index);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_wait_on_submit(daxa_Device device, daxa_WaitOnSubmitInfo const * info);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_present_frame(daxa_Device device, daxa_PresentInfo const * info);
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_collect_garbage(daxa_Device device);
 DAXA_NO_DISCARD daxa_Result

@@ -177,12 +177,4 @@ typedef daxa_EventSignalInfo daxa_EventWaitInfo;
 daxa_EventInfo const *
 daxa_event_info(daxa_Event event);
 
-typedef struct
-{
-    daxa_TimelineSemaphore semaphore;
-    uint64_t value;
-} daxa_TimelinePair;
-
-static const daxa_TimelinePair DAXA_DEFAULT_TIMELINE_PAIR = DAXA_ZERO_INIT;
-
 #endif // #if __DAXA_SYNC_H__

@@ -42,8 +42,13 @@ auto main() -> int
         binary.info().name.view() != "binary" || event.info().name.view() != "event" || queries.info().query_count != 2)
         return 1;
 
+    if (device.wait_on_submit({.queue_submit_index = device.latest_submit_index() + 1, .timeout = 0}))
+        return 1;
     timeline.signal_value(23);
     auto recorder = device.create_command_recorder({.name = "recorder"});
+    auto const buffer = device.create_buffer({.size = 64});
+    recorder.clear_buffer({.buffer = buffer, .size = 64, .clear_value = 39});
+    recorder.destroy_buffer_deferred(buffer);
     auto commands = recorder.complete_current_commands();
     if (!check_ownership(commands) || recorder.info().name.view() != "recorder")
         return 1;
@@ -58,7 +63,22 @@ auto main() -> int
     });
     commands = {};
     binary = {};
-    device.wait_on_submit({.queue = hs::QUEUE_MAIN, .queue_submit_index = last});
+    if (!device.wait_on_submit({.queue_submit_index = last}) || !device.wait_on_submit({.queue_submit_index = last, .timeout = 0}))
+        return 1;
     device.collect_garbage();
-    return timeline.wait_for_value(39, 0) && timeline.value() == 39 ? 0 : 1;
+    if (device.is_id_valid(buffer) || !timeline.wait_for_value(39, 0) || timeline.value() != 39)
+        return 1;
+
+    // A single batch larger than the submission path's stack storage.
+    std::array<std::pair<hs::TimelineSemaphore, hs::u64>, 256> signals;
+    hs::u64 value = 0;
+    for (auto & pair : signals)
+        pair = {device.create_timeline_semaphore({}), ++value};
+    auto const large = device.submit_commands({.signal_timeline_semaphores = signals});
+    if (!device.wait_on_submit({.queue_submit_index = large}))
+        return 1;
+    for (auto const & [semaphore, expected] : signals)
+        if (semaphore.value() != expected)
+            return 1;
+    return 0;
 }

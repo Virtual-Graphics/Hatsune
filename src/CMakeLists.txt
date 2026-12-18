@@ -28,6 +28,7 @@ add_library(hatsune_core STATIC
     impl_gpu_resources.cpp
     impl_instance.cpp
     impl_pipeline.cpp
+    impl_queue.cpp
     impl_swapchain.cpp
     impl_sync.cpp
     impl_timeline_query.cpp

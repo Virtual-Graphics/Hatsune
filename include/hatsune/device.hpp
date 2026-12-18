@@ -9,6 +9,7 @@
 
 #include <bit>
 #include <optional>
+#include <span>
 
 namespace hatsune
 {
@@ -399,17 +400,17 @@ namespace hatsune
     struct CommandSubmitInfo
     {
         Queue queue = hatsune::QUEUE_MAIN;
-        hatsune::Span<ExecutableCommandList const> command_lists = {};
-        hatsune::Span<BinarySemaphore const> wait_binary_semaphores = {};
-        hatsune::Span<BinarySemaphore const> signal_binary_semaphores = {};
-        hatsune::Span<std::pair<TimelineSemaphore, u64> const> wait_timeline_semaphores = {};
-        hatsune::Span<std::pair<TimelineSemaphore, u64> const> signal_timeline_semaphores = {};
-        hatsune::Span<std::pair<Queue, u64> const> wait_queue_submit_indices = {};
+        std::span<ExecutableCommandList const> command_lists = {};
+        std::span<BinarySemaphore const> wait_binary_semaphores = {};
+        std::span<BinarySemaphore const> signal_binary_semaphores = {};
+        std::span<std::pair<TimelineSemaphore, u64> const> wait_timeline_semaphores = {};
+        std::span<std::pair<TimelineSemaphore, u64> const> signal_timeline_semaphores = {};
+        std::span<std::pair<Queue, u64> const> wait_queue_submit_indices = {};
     };
 
     struct PresentInfo
     {
-        hatsune::Span<BinarySemaphore const> wait_binary_semaphores = {};
+        std::span<BinarySemaphore const> wait_binary_semaphores = {};
         Swapchain swapchain = {};
         Queue queue = QUEUE_MAIN;
     };
@@ -711,7 +712,7 @@ namespace hatsune
         void wait_idle();
 
         void queue_wait_idle(Queue queue);
-        auto queue_count(QueueType queue_count) -> u32;
+        auto queue_count(QueueType queue_type) const -> u32;
 
         /// @brief  Submits a command list to the device.
         /// @return a unique id for each submit, can be used to wait for it to finish.
@@ -734,8 +735,8 @@ namespace hatsune
         ///         queue submit index can be passed into following submission to wait on that queues submit to complete.
         auto latest_queue_submit_index(hatsune::Queue queue) const -> u64;
 
-        /// @brief  Waits on a specific queues submit to complete on the cpu.
-        void wait_on_submit(WaitOnSubmitInfo const & info) const;
+        /// Waits for a queue submission on the CPU. Returns false on timeout (nanoseconds).
+        auto wait_on_submit(WaitOnSubmitInfo const & info) const -> bool;
 
         /// @brief  Actually destroys all resources that are ready to be destroyed.
         ///         When calling destroy, or removing all references to an object, it is zombified not really destroyed.

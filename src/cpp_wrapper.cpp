@@ -13,9 +13,6 @@
 #include "impl_instance.hpp"
 #include "sbt_layout.hpp"
 
-static_assert(sizeof(hatsune::Queue) == sizeof(daxa_Queue));
-static_assert(alignof(hatsune::Queue) == alignof(daxa_Queue));
-
 #define DAXA_ASSERT_INFO_SAME_SIZE(T) static_assert(sizeof(hatsune::T) == sizeof(daxa_##T))
 DAXA_ASSERT_INFO_SAME_SIZE(AccelerationStructureBuildSizesInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(AttachmentResolveInfo);
@@ -34,7 +31,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(BufferTlasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ChooseSwapchainSurfaceFormatInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(CommandLabelInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(CommandRecorderInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(CommandSubmitInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DepthBiasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DispatchIndirectInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(DispatchInfo);
@@ -61,7 +57,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockBufferInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockImageInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryBlockInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(MemoryToImageCopyInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(PresentInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderAttachmentInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(RenderPassBeginInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(ResetEventInfo);
@@ -74,7 +69,6 @@ DAXA_ASSERT_INFO_SAME_SIZE(TimelineSemaphoreInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasBuildInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(TlasInstanceInfo);
-DAXA_ASSERT_INFO_SAME_SIZE(WaitOnSubmitInfo);
 DAXA_ASSERT_INFO_SAME_SIZE(WriteTimestampInfo);
 #undef DAXA_ASSERT_INFO_SAME_SIZE
 
@@ -578,91 +572,6 @@ namespace hatsune
     {
         auto result = daxa_dvc_wait_idle(object);
         check_result(result, "failed to wait idle device");
-    }
-
-    void Device::queue_wait_idle(Queue queue)
-    {
-        auto result = daxa_dvc_queue_wait_idle(object, std::bit_cast<daxa_Queue>(queue));
-        check_result(result, "failed to queue wait idle device");
-    }
-
-    auto Device::queue_count(QueueType queue_type) -> u32
-    {
-        u32 out_value = {};
-        auto result = daxa_dvc_queue_count(object, static_cast<daxa_QueueType>(queue_type), &out_value);
-        check_result(result, "failed to get queue count");
-        return out_value;
-    }
-
-    auto Device::submit_commands(CommandSubmitInfo const & submit_info) -> u64
-    {
-        daxa_CommandSubmitInfo const c_submit_info = {
-            .queue = std::bit_cast<daxa_Queue>(submit_info.queue),
-            .command_lists = reinterpret_cast<daxa_ExecutableCommandList const *>(submit_info.command_lists.data()),
-            .command_list_count = submit_info.command_lists.size(),
-            .wait_binary_semaphores = reinterpret_cast<daxa_BinarySemaphore const *>(submit_info.wait_binary_semaphores.data()),
-            .wait_binary_semaphore_count = submit_info.wait_binary_semaphores.size(),
-            .signal_binary_semaphores = reinterpret_cast<daxa_BinarySemaphore const *>(submit_info.signal_binary_semaphores.data()),
-            .signal_binary_semaphore_count = submit_info.signal_binary_semaphores.size(),
-            .wait_timeline_semaphores = reinterpret_cast<daxa_TimelinePair const *>(submit_info.wait_timeline_semaphores.data()),
-            .wait_timeline_semaphore_count = submit_info.wait_timeline_semaphores.size(),
-            .signal_timeline_semaphores = reinterpret_cast<daxa_TimelinePair const *>(submit_info.signal_timeline_semaphores.data()),
-            .signal_timeline_semaphore_count = submit_info.signal_timeline_semaphores.size(),
-            .wait_queue_submit_indices = reinterpret_cast<daxa_QueueSubmitIndexPair const *>(submit_info.wait_queue_submit_indices.data()),
-            .wait_queue_submit_indices_count = submit_info.wait_queue_submit_indices.size(),
-        };
-        u64 submit_index = {};
-        check_result(
-            daxa_dvc_submit_commands(object, &c_submit_info, &submit_index),
-            "failed to submit commands");
-        return submit_index;
-    }
-
-    auto Device::latest_submit_index() const -> u64
-    {
-        daxa_Result result = DAXA_RESULT_SUCCESS;
-        u64 out_value = {};
-        result = daxa_dvc_latest_submit_index(object, &out_value);
-        check_result(result, "failed to get latest submit index");
-        return out_value;
-    }
-
-    auto Device::oldest_pending_submit_index() const -> u64
-    {
-        daxa_Result result = DAXA_RESULT_SUCCESS;
-        u64 out_value = {};
-        result = daxa_dvc_oldest_pending_submit_index(object, &out_value);
-        check_result(result, "failed to get oldest pending submit index");
-        return out_value;
-    }
-
-    auto Device::latest_queue_submit_index(hatsune::Queue queue) const -> u64
-    {
-        daxa_Result result = DAXA_RESULT_SUCCESS;
-        u64 out_value = {};
-        result = daxa_dvc_latest_queue_submit_index(object, std::bit_cast<daxa_Queue>(queue), &out_value);
-        check_result(result, "failed to get latest queue submit index");
-        return out_value;
-    }
-
-    void Device::wait_on_submit(WaitOnSubmitInfo const & info) const
-    {
-        daxa_Result result = DAXA_RESULT_SUCCESS;
-        result = daxa_dvc_wait_on_submit(object, r_cast<daxa_WaitOnSubmitInfo const *>(&info));
-        check_result(result, "failed to get latest queue submit index");
-    }
-
-    void Device::present_frame(PresentInfo const & info)
-    {
-        daxa_PresentInfo const c_present_info = {
-            .wait_binary_semaphores = reinterpret_cast<daxa_BinarySemaphore const *>(info.wait_binary_semaphores.data()),
-            .wait_binary_semaphore_count = info.wait_binary_semaphores.size(),
-            .swapchain = *reinterpret_cast<daxa_Swapchain const *>(&info.swapchain),
-            .queue = std::bit_cast<daxa_Queue>(info.queue),
-        };
-        check_result(
-            daxa_dvc_present_frame(object, &c_present_info),
-            "failed to present frame", {DAXA_RESULT_SUCCESS, DAXA_RESULT_SUBOPTIMAL_KHR, DAXA_RESULT_ERROR_OUT_OF_DATE_KHR});
     }
 
     void Device::collect_garbage()
