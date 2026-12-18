@@ -61,20 +61,20 @@ auto main() -> int
     std::this_thread::sleep_for(260ms);
     write_shader("missing_symbol");
     auto const failed = manager.reload_all();
-    passed &= hs::holds_alternative<hs::PipelineReloadError>(failed) && pipeline.is_sbt_current(sbt.table) && trace() == 39;
+    passed &= std::holds_alternative<hs::PipelineReloadError>(failed) && pipeline.is_sbt_current(sbt.table) && trace() == 39;
 
     std::this_thread::sleep_for(260ms);
     write_shader("7", "int"); // Same address size, incompatible pointer target.
     auto const incompatible = manager.reload_all();
-    auto const * mismatch = hs::get_if<hs::PipelineReloadError>(&incompatible);
+    auto const * mismatch = std::get_if<hs::PipelineReloadError>(&incompatible);
     passed &= mismatch && mismatch->message.contains("incompatible Slang push-data layout") && pipeline.is_sbt_current(sbt.table) && trace() == 39;
 
     std::this_thread::sleep_for(260ms);
     write_shader("7");
     auto const reloaded = manager.reload_all();
-    if (auto const * error = hs::get_if<hs::PipelineReloadError>(&reloaded))
+    if (auto const * error = std::get_if<hs::PipelineReloadError>(&reloaded))
         std::cerr << error->message << '\n';
-    passed &= hs::holds_alternative<hs::PipelineReloadSuccess>(reloaded) && !pipeline.is_sbt_current(sbt.table);
+    passed &= std::holds_alternative<hs::PipelineReloadSuccess>(reloaded) && !pipeline.is_sbt_current(sbt.table);
     if (!pipeline.is_sbt_current(sbt.table))
     {
         auto const previous = sbt.buffer;

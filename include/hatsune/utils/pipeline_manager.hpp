@@ -18,7 +18,7 @@ namespace hatsune
         std::string string;
     };
 
-    using ShaderSource = Variant<Monostate, ShaderFile, ShaderCode>;
+    using ShaderSource = std::variant<std::monostate, ShaderFile, ShaderCode>;
 
     struct ShaderDefine
     {
@@ -28,7 +28,7 @@ namespace hatsune
 
     struct ShaderCompileInfo
     {
-        ShaderSource source = Monostate{};
+        ShaderSource source = std::monostate{};
         std::optional<std::string> entry_point = {};
         std::vector<ShaderDefine> defines = {};
         std::optional<bool> enable_debug_info = {};
@@ -52,7 +52,7 @@ namespace hatsune
 
     struct ComputePipelineCompileInfo
     {
-        ShaderSource source = Monostate{};
+        ShaderSource source = std::monostate{};
         std::optional<std::string> entry_point = {};
         std::vector<ShaderDefine> defines = {};
         std::optional<bool> enable_debug_info = {};
@@ -141,9 +141,9 @@ namespace hatsune
     {
         std::string message;
     };
-    using NoPipelineChanged = Monostate;
+    using NoPipelineChanged = std::monostate;
 
-    using PipelineReloadResult = Variant<NoPipelineChanged, PipelineReloadSuccess, PipelineReloadError>;
+    using PipelineReloadResult = std::variant<NoPipelineChanged, PipelineReloadSuccess, PipelineReloadError>;
 
     struct ImplPipelineManager;
     extern template struct ManagedPtr<ImplPipelineManager>;

@@ -2,19 +2,12 @@
 
 #include "impl_core.hpp"
 
-#include "backend/command_recorder.h"
 #include <hatsune/command_recorder.hpp>
 #include <mutex>
 
 using namespace hatsune;
 
-static inline constexpr usize DAXA_MAX_COMMAND_POOLS = 128u;
-
-static inline constexpr u8 DEFERRED_DESTRUCTION_BUFFER_INDEX = 0u;
-static inline constexpr u8 DEFERRED_DESTRUCTION_IMAGE_INDEX = 1u;
-static inline constexpr u8 DEFERRED_DESTRUCTION_IMAGE_VIEW_INDEX = 2u;
-static inline constexpr u8 DEFERRED_DESTRUCTION_SAMPLER_INDEX = 3u;
-static inline constexpr u8 DEFERRED_DESTRUCTION_TIMELINE_QUERY_POOL_INDEX = 4u;
+static inline constexpr usize MAX_COMMAND_POOLS = 128u;
 
 static inline constexpr usize COMMAND_RECORDER_BARRIER_MAX_BATCH_SIZE = 16u;
 static inline constexpr usize COMMAND_LIST_COLOR_ATTACHMENT_MAX = 8u;
@@ -23,12 +16,12 @@ struct ImplTransientCommandArena
 {
     VkCommandPool vk_command_pool = {};
     VkCommandBuffer vk_command_buffer = {};
-    daxa_QueueType queue_type = {};
+    QueueType queue_type = {};
     u32 vk_queue_type_index = {};
 
     /// TODO: Replace these with arena dynamic arrays
     /// TODO: Add Automatically growing memory arena (when writing this i like the idea of having a per device pool of slabs (maybe 1-128kib) that the arenas can source their memory from)
-    std::vector<std::pair<GPUResourceId, u8>> deferred_destructions = {};
+    std::vector<std::variant<BufferId, ImageId, ImageViewId, SamplerId>> deferred_destructions = {};
     std::vector<BufferId> used_buffers = {};
     std::vector<ImageId> used_images = {};
     std::vector<ImageViewId> used_image_views = {};
@@ -39,8 +32,8 @@ struct ImplTransientCommandArena
 
 struct ImplTransientCommandArenas
 {
-    std::pair<std::array<ImplTransientCommandArena, DAXA_MAX_COMMAND_POOLS>, u32> transient_command_arenas = {};
-    std::array<std::deque<u32>, DAXA_QUEUE_TYPE_MAX_ENUM> available_arenas = {};
+    std::pair<std::array<ImplTransientCommandArena, MAX_COMMAND_POOLS>, u32> transient_command_arenas = {};
+    std::array<std::deque<u32>, 3> available_arenas = {};
     std::mutex mtx = {};
 
     void initialize()
@@ -56,18 +49,18 @@ struct ImplTransientCommandArenas
         }
     }
 
-    auto get_arena(VkDevice vk_device, daxa_QueueType queue_type, u32 queue_type_index, ImplTransientCommandArena*& out, std::unique_lock<std::mutex>* lock = {}) -> daxa_Result
+    auto get_arena(VkDevice vk_device, QueueType queue_type, u32 queue_type_index, ImplTransientCommandArena*& out, std::unique_lock<std::mutex>* lock = {}) -> daxa_Result
     {
         std::unique_lock<std::mutex> local_lock = lock == nullptr ? std::unique_lock(mtx) : std::unique_lock<std::mutex>{};
 
         out = {};
         daxa_Result result = DAXA_RESULT_SUCCESS;
-        std::deque<u32>& available_command_pools = available_arenas[queue_type];
+        std::deque<u32>& available_command_pools = available_arenas[static_cast<u32>(queue_type)];
 
         if (available_command_pools.size() == 0)
         {
             // Get new Pool in array
-            if (transient_command_arenas.second >= DAXA_MAX_COMMAND_POOLS)
+            if (transient_command_arenas.second >= MAX_COMMAND_POOLS)
             {
                 result = DAXA_RESULT_ERROR_EXCEEDED_MAX_COMMAND_POOLS;
             }
@@ -143,22 +136,18 @@ struct ImplTransientCommandArenas
         cmd_arena->used_blass.clear();
         cmd_arena->deferred_destructions.clear();
 
-        available_arenas[cmd_arena->queue_type].push_front(cmd_arena_index);
+        available_arenas[static_cast<u32>(cmd_arena->queue_type)].push_front(cmd_arena_index);
 
         return result;
     }
 };
 
-struct ExecutableCommandListData
-{
-};
-
 struct hatsune::ImplCommandRecorder final : ImplHandle
 {
-    daxa_Device device = {};
+    ImplDevice * device = {};
     bool in_renderpass = {};
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-    daxa_CommandRecorderInfo info = {};
+    CommandRecorderInfo info = {};
     std::array<VkMemoryBarrier2, COMMAND_RECORDER_BARRIER_MAX_BATCH_SIZE> memory_barrier_batch = {};
     std::array<VkImageMemoryBarrier2, COMMAND_RECORDER_BARRIER_MAX_BATCH_SIZE> image_barrier_batch = {};
     usize image_barrier_batch_count = {};
@@ -178,17 +167,9 @@ struct hatsune::ImplCommandRecorder final : ImplHandle
 
 struct hatsune::ImplExecutableCommandList final : ImplHandle
 {
-    daxa_Device device = {};
-    daxa_CommandRecorderInfo info = {};
+    ImplDevice * device = {};
+    CommandRecorderInfo info = {};
     ImplTransientCommandArena* command_arena = {};
 
     static void zero_ref_callback(ImplHandle const * handle);
 };
-
-void executable_cmd_list_execute_deferred_destructions(daxa_Device device, ExecutableCommandListData & cmd_list);
-
-namespace hatsune::detail
-{
-    auto record_trace_rays(daxa_CommandRecorder self, TraceRaysInfo const & info) -> daxa_Result;
-    auto record_trace_rays(daxa_CommandRecorder self, TraceRaysIndirectInfo const & info) -> daxa_Result;
-} // namespace hatsune::detail

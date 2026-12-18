@@ -3,7 +3,6 @@
 #include "impl_command_recorder.hpp"
 #include "sbt_layout.hpp"
 
-#include "backend/types.h"
 #include <utility>
 
 #include "impl_sync.hpp"
@@ -12,37 +11,40 @@
 
 /// --- Begin Helpers ---
 
-#define DAXA_CHECK_UNCOMPLETED(self)              \
-    if (self->command_arena == nullptr)                      \
-    {                                                        \
-        return DAXA_RESULT_ERROR_CMD_LIST_ALREADY_COMPLETED; \
-    }
+static auto recording(ImplCommandRecorder * self) -> ImplCommandRecorder *
+{
+    if (!self || !self->command_arena)
+        check_result(DAXA_RESULT_ERROR_CMD_LIST_ALREADY_COMPLETED, "command recorder is empty or has been completed");
+    return self;
+}
+
+static void flush_barriers(ImplCommandRecorder * self);
 
 // DO NOT VALIDATE RENDER PASS COMMANDS
 // VALIDATING THE START OF A RENDERPASS SHOULD ALWAYS BE ENOUGH!
-auto validate_queue_type(daxa_QueueType recorder_qf, daxa_QueueType command_qf) -> daxa_Result
+auto validate_queue_type(QueueType recorder_qf, QueueType command_qf) -> daxa_Result
 {
     daxa_Result result = DAXA_RESULT_SUCCESS;
-    bool const main_on_transfer = command_qf == DAXA_QUEUE_TYPE_MAIN && recorder_qf == DAXA_QUEUE_TYPE_TRANSFER;
-    bool const comp_on_transfer = command_qf == DAXA_QUEUE_TYPE_COMPUTE && recorder_qf == DAXA_QUEUE_TYPE_TRANSFER;
-    bool const main_on_comp = command_qf == DAXA_QUEUE_TYPE_MAIN && recorder_qf == DAXA_QUEUE_TYPE_COMPUTE;
+    bool const main_on_transfer = command_qf == QueueType::MAIN && recorder_qf == QueueType::TRANSFER;
+    bool const comp_on_transfer = command_qf == QueueType::COMPUTE && recorder_qf == QueueType::TRANSFER;
+    bool const main_on_comp = command_qf == QueueType::MAIN && recorder_qf == QueueType::COMPUTE;
     result = main_on_transfer ? DAXA_RESULT_ERROR_MAIN_TYPE_CMD_ON_TRANSFER_QUEUE_RECORDER : result;
     result = comp_on_transfer ? DAXA_RESULT_ERROR_COMPUTE_TYPE_CMD_ON_TRANSFER_QUEUE_RECORDER : result;
     result = main_on_comp ? DAXA_RESULT_ERROR_MAIN_TYPE_CMD_ON_COMPUTE_QUEUE_RECORDER : result;
     return result;
 }
 
-auto get_vk_image_memory_barrier(daxa_ImageBarrierInfo const & image_barrier, daxa_ImageMipArraySlice image_slice, VkImage vk_image, VkImageAspectFlags aspect_flags) -> VkImageMemoryBarrier2
+auto get_vk_image_memory_barrier(ImageBarrierInfo const & image_barrier, auto const & image_slice, VkImage vk_image, VkImageAspectFlags aspect_flags) -> VkImageMemoryBarrier2
 {
     return VkImageMemoryBarrier2{
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         .pNext = nullptr,
-        .srcStageMask = image_barrier.src_access.stages,
-        .srcAccessMask = image_barrier.src_access.access_type,
-        .dstStageMask = image_barrier.dst_access.stages,
-        .dstAccessMask = image_barrier.dst_access.access_type,
-        .oldLayout = image_barrier.layout_operation == DAXA_IMAGE_LAYOUT_OPERATION_TO_GENERAL ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
-        .newLayout = image_barrier.layout_operation == DAXA_IMAGE_LAYOUT_OPERATION_TO_PRESENT_SRC ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_GENERAL,
+        .srcStageMask = image_barrier.src_access.stages.data,
+        .srcAccessMask = image_barrier.src_access.type.data,
+        .dstStageMask = image_barrier.dst_access.stages.data,
+        .dstAccessMask = image_barrier.dst_access.type.data,
+        .oldLayout = image_barrier.layout_operation == ImageLayoutOperation::TO_GENERAL ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
+        .newLayout = image_barrier.layout_operation == ImageLayoutOperation::TO_PRESENT_SRC ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_GENERAL,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = vk_image,
@@ -50,15 +52,15 @@ auto get_vk_image_memory_barrier(daxa_ImageBarrierInfo const & image_barrier, da
     };
 }
 
-auto get_vk_memory_barrier(daxa_BarrierInfo const & memory_barrier) -> VkMemoryBarrier2
+auto get_vk_memory_barrier(BarrierInfo const & memory_barrier) -> VkMemoryBarrier2
 {
     return VkMemoryBarrier2{
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .pNext = nullptr,
-        .srcStageMask = memory_barrier.src_access.stages,
-        .srcAccessMask = memory_barrier.src_access.access_type,
-        .dstStageMask = memory_barrier.dst_access.stages,
-        .dstAccessMask = memory_barrier.dst_access.access_type,
+        .srcStageMask = memory_barrier.src_access.stages.data,
+        .srcAccessMask = memory_barrier.src_access.type.data,
+        .dstStageMask = memory_barrier.dst_access.stages.data,
+        .dstAccessMask = memory_barrier.dst_access.type.data,
     };
 }
 
@@ -79,162 +81,69 @@ auto get_vk_dependency_info(
     };
 }
 
-template <typename T>
-auto only_check_buffer(daxa_CommandRecorder self, T id) -> bool
+template <typename Id>
+static void track(ImplCommandRecorder * self, Id id)
 {
-    if constexpr (std::is_same_v<T, daxa_BufferId>)
+    if constexpr (std::same_as<Id, BufferId>)
     {
-        return daxa_dvc_is_buffer_valid(self->device, id);
+        if (!self->device->gpu_sro_table.buffer_slots.is_id_valid(id))
+            check_result(DAXA_RESULT_INVALID_BUFFER_ID, "invalid buffer used by command recorder");
+        self->command_arena->used_buffers.push_back(id);
     }
-    else
+    if constexpr (std::same_as<Id, ImageId>)
     {
-        return true;
+        if (!self->device->gpu_sro_table.image_slots.is_id_valid(id))
+            check_result(DAXA_RESULT_INVALID_IMAGE_ID, "invalid image used by command recorder");
+        self->command_arena->used_images.push_back(id);
     }
-}
-template <typename T>
-auto only_check_image(daxa_CommandRecorder self, T id) -> bool
-{
-    if constexpr (std::is_same_v<T, daxa_ImageId>)
+    if constexpr (std::same_as<Id, ImageViewId>)
     {
-        return daxa_dvc_is_image_valid(self->device, id);
+        if (!self->device->gpu_sro_table.image_slots.is_id_valid(id))
+            check_result(DAXA_RESULT_INVALID_IMAGE_VIEW_ID, "invalid image_view used by command recorder");
+        self->command_arena->used_image_views.push_back(id);
     }
-    else
+    if constexpr (std::same_as<Id, SamplerId>)
     {
-        return true;
+        if (!self->device->gpu_sro_table.sampler_slots.is_id_valid(id))
+            check_result(DAXA_RESULT_INVALID_SAMPLER_ID, "invalid sampler used by command recorder");
+        self->command_arena->used_samplers.push_back(id);
     }
-}
-template <typename T>
-auto only_check_image_view(daxa_CommandRecorder self, T id) -> bool
-{
-    if constexpr (std::is_same_v<T, daxa_ImageViewId>)
+    if constexpr (std::same_as<Id, TlasId>)
     {
-        return daxa_dvc_is_image_view_valid(self->device, id);
+        if (!self->device->gpu_sro_table.tlas_slots.is_id_valid(id))
+            check_result(DAXA_RESULT_INVALID_TLAS_ID, "invalid tlas used by command recorder");
+        self->command_arena->used_tlass.push_back(id);
     }
-    else
+    if constexpr (std::same_as<Id, BlasId>)
     {
-        return true;
-    }
-}
-template <typename T>
-auto only_check_sampler(daxa_CommandRecorder self, T id) -> bool
-{
-    if constexpr (std::is_same_v<T, daxa_SamplerId>)
-    {
-        return daxa_dvc_is_sampler_valid(self->device, id);
-    }
-    else
-    {
-        return true;
-    }
-}
-template <typename T>
-auto only_check_tlas(daxa_CommandRecorder self, T id) -> bool
-{
-    if constexpr (std::is_same_v<T, daxa_TlasId>)
-    {
-        return daxa_dvc_is_tlas_valid(self->device, id);
-    }
-    else
-    {
-        return true;
-    }
-}
-template <typename T>
-auto only_check_blas(daxa_CommandRecorder self, T id) -> bool
-{
-    if constexpr (std::is_same_v<T, daxa_BlasId>)
-    {
-        return daxa_dvc_is_blas_valid(self->device, id);
-    }
-    else
-    {
-        return true;
-    }
-}
-template <typename T>
-void remember_ids(daxa_CommandRecorder self, T id)
-{
-    if constexpr (std::is_same_v<daxa_BufferId, T>)
-    {
-        self->command_arena->used_buffers.push_back(std::bit_cast<BufferId>(id));
-    }
-    if constexpr (std::is_same_v<daxa_ImageId, T>)
-    {
-        self->command_arena->used_images.push_back(std::bit_cast<ImageId>(id));
-    }
-    if constexpr (std::is_same_v<daxa_ImageViewId, T>)
-    {
-        self->command_arena->used_image_views.push_back(std::bit_cast<ImageViewId>(id));
-    }
-    if constexpr (std::is_same_v<daxa_SamplerId, T>)
-    {
-        self->command_arena->used_samplers.push_back(std::bit_cast<SamplerId>(id));
-    }
-    if constexpr (std::is_same_v<daxa_TlasId, T>)
-    {
-        self->command_arena->used_tlass.push_back(std::bit_cast<TlasId>(id));
-    }
-    if constexpr (std::is_same_v<daxa_BlasId, T>)
-    {
-        self->command_arena->used_blass.push_back(std::bit_cast<BlasId>(id));
+        if (!self->device->gpu_sro_table.blas_slots.is_id_valid(id))
+            check_result(DAXA_RESULT_INVALID_BLAS_ID, "invalid blas used by command recorder");
+        self->command_arena->used_blass.push_back(id);
     }
 }
 
-template <typename... Args>
-auto check_ids([[maybe_unused]] daxa_CommandRecorder self, [[maybe_unused]] Args... args) -> daxa_Result
+static auto vk_offset(Offset3D v) -> VkOffset3D { return {v.x, v.y, v.z}; }
+static auto vk_extent(Extent3D v) -> VkExtent3D { return {v.x, v.y, v.z}; }
+static auto vk_rect(Rect2D v) -> VkRect2D { return {{v.x, v.y}, {v.width, v.height}}; }
+
+static auto vk_clear_value(ClearValue const & value) -> VkClearValue
 {
-#if HATSUNE_VALIDATION
-    if (!(only_check_buffer(self, args) && ...))
-    {
-        return DAXA_RESULT_INVALID_BUFFER_ID;
-    }
-    if (!(only_check_image(self, args) && ...))
-    {
-        return DAXA_RESULT_INVALID_IMAGE_ID;
-    }
-    if (!(only_check_image_view(self, args) && ...))
-    {
-        return DAXA_RESULT_INVALID_IMAGE_VIEW_ID;
-    }
-    if (!(only_check_sampler(self, args) && ...))
-    {
-        return DAXA_RESULT_INVALID_SAMPLER_ID;
-    }
-    if (!(only_check_tlas(self, args) && ...))
-    {
-        return DAXA_RESULT_INVALID_TLAS_ID;
-    }
-    if (!(only_check_blas(self, args) && ...))
-    {
-        return DAXA_RESULT_INVALID_BLAS_ID;
-    }
-#endif
-    return DAXA_RESULT_SUCCESS;
+    VkClearValue result{};
+    std::visit([&](auto const & v) {
+        using T = std::remove_cvref_t<decltype(v)>;
+        if constexpr (std::same_as<T, DepthValue>)
+            result.depthStencil = {v.depth, v.stencil};
+        else if constexpr (std::same_as<T, std::array<f32, 4>>)
+            std::copy(v.begin(), v.end(), result.color.float32);
+        else if constexpr (std::same_as<T, std::array<i32, 4>>)
+            std::copy(v.begin(), v.end(), result.color.int32);
+        else
+            std::copy(v.begin(), v.end(), result.color.uint32);
+    }, value);
+    return result;
 }
 
-template <typename... Args>
-void remember_ids(daxa_CommandRecorder self, Args... args)
-{
-    (remember_ids(self, args), ...);
-}
-
-#define _DAXA_CHECK_IDS(...)                                                  \
-    {                                                                         \
-        auto _DAXA_CHECK_IDS_RESULT = check_ids(__VA_ARGS__);                 \
-        _DAXA_RETURN_IF_ERROR(_DAXA_CHECK_IDS_RESULT, _DAXA_CHECK_IDS_RESULT) \
-    }
-
-#define _DAXA_REMEMBER_IDS(...) remember_ids(__VA_ARGS__);
-
-#define DAXA_CHECK_AND_REMEMBER_IDS(...) \
-    _DAXA_CHECK_IDS(__VA_ARGS__)         \
-    _DAXA_REMEMBER_IDS(__VA_ARGS__)
-
-/// --- End Helpers ---
-
-/// --- Begin API Functions ---
-
-static void set_samples(daxa_CommandRecorder self, VkSampleCountFlagBits samples)
+static void set_samples(ImplCommandRecorder * self, VkSampleCountFlagBits samples)
 {
     auto const cmd = self->command_arena->vk_command_buffer;
     constexpr VkSampleMask mask[] = {~0u, ~0u};
@@ -242,106 +151,100 @@ static void set_samples(daxa_CommandRecorder self, VkSampleCountFlagBits samples
     self->device->vkCmdSetSampleMaskEXT(cmd, samples, mask);
 }
 
-auto daxa_cmd_set_rasterization_samples(daxa_CommandRecorder self, VkSampleCountFlagBits samples) -> daxa_Result
+void RenderCommandRecorder::set_rasterization_samples(RasterizationSamples info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    if (self->device->vkCmdSetRasterizationSamplesEXT == nullptr)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT);
-    }
-    daxa_cmd_flush_barriers(self);
-    self->samples = samples;
-    set_samples(self, samples);
-    return DAXA_RESULT_SUCCESS;
+    auto * self = recording(internal);
+    if (!self->device->vkCmdSetRasterizationSamplesEXT)
+        check_result(DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT, "dynamic rasterization samples unavailable");
+    flush_barriers(self);
+    self->samples = static_cast<VkSampleCountFlagBits>(info);
+    set_samples(self, self->samples);
 }
 
-auto daxa_cmd_copy_buffer_to_buffer(daxa_CommandRecorder self, daxa_BufferCopyInfo const * info) -> daxa_Result
+void CommandRecorder::copy_buffer_to_buffer(BufferCopyInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->src_buffer, info->dst_buffer)
-    auto const * vk_buffer_copy = reinterpret_cast<VkBufferCopy const *>(&info->src_offset);
-    ImplBufferSlot const & src_slot = self->device->slot(info->src_buffer);
-    ImplBufferSlot const & dst_slot = self->device->slot(info->dst_buffer);
-    bool in_bounds = true;
-    in_bounds = in_bounds && ((static_cast<u64>(vk_buffer_copy->srcOffset) + static_cast<u64>(vk_buffer_copy->size)) <= static_cast<u64>(src_slot.info.size));
-    in_bounds = in_bounds && ((static_cast<u64>(vk_buffer_copy->dstOffset) + static_cast<u64>(vk_buffer_copy->size)) <= static_cast<u64>(dst_slot.info.size));
-    if (!in_bounds)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS, DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS);
-    }
+    auto * self = recording(internal);
+    flush_barriers(self);
+    track(self, info.src_buffer);
+    track(self, info.dst_buffer);
+    VkBufferCopy const region{info.src_offset, info.dst_offset, info.size};
+    auto const src_size = self->device->slot(info.src_buffer).info.size;
+    auto const dst_size = self->device->slot(info.dst_buffer).info.size;
+    if (info.src_offset > src_size || info.size > src_size - info.src_offset ||
+        info.dst_offset > dst_size || info.size > dst_size - info.dst_offset)
+        check_result(DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS, "buffer copy exceeds source or destination");
     vkCmdCopyBuffer(
         self->command_arena->vk_command_buffer,
-        self->device->hot_slot(info->src_buffer).vk_buffer,
-        self->device->hot_slot(info->dst_buffer).vk_buffer,
+        self->device->hot_slot(info.src_buffer).vk_buffer,
+        self->device->hot_slot(info.dst_buffer).vk_buffer,
         1,
-        vk_buffer_copy);
-    return DAXA_RESULT_SUCCESS;
+        &region);
 }
 
-auto daxa_cmd_copy_buffer_to_image(daxa_CommandRecorder self, daxa_BufferImageCopyInfo const * info) -> daxa_Result
+void CommandRecorder::copy_buffer_to_image(BufferImageCopyInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->src_buffer, info->dst_image)
-    auto const & img_slot = self->device->slot(info->dst_image);
+    auto * self = recording(internal);
+    flush_barriers(self);
+    track(self, info.src_buffer);
+    track(self, info.dst_image);
+    auto const & img_slot = self->device->slot(info.dst_image);
     VkBufferImageCopy const vk_buffer_image_copy{
-        .bufferOffset = info->buffer_offset,
+        .bufferOffset = info.buffer_offset,
         // TODO(general): make sense of these parameters:
         .bufferRowLength = 0u,   // self->image_extent.x,
         .bufferImageHeight = 0u, // self->image_extent.y,
-        .imageSubresource = make_subresource_layers(info->image_slice, img_slot.aspect_flags),
-        .imageOffset = info->image_offset,
-        .imageExtent = info->image_extent,
+        .imageSubresource = make_subresource_layers(info.image_slice, img_slot.aspect_flags),
+        .imageOffset = vk_offset(info.image_offset),
+        .imageExtent = vk_extent(info.image_extent),
     };
     vkCmdCopyBufferToImage(
         self->command_arena->vk_command_buffer,
-        self->device->hot_slot(info->src_buffer).vk_buffer,
+        self->device->hot_slot(info.src_buffer).vk_buffer,
         img_slot.vk_image,
         VK_IMAGE_LAYOUT_GENERAL,
         1,
         &vk_buffer_image_copy);
-    return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_copy_image_to_buffer(daxa_CommandRecorder self, daxa_ImageBufferCopyInfo const * info) -> daxa_Result
+void CommandRecorder::copy_image_to_buffer(ImageBufferCopyInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->src_image, info->dst_buffer)
-    auto const & img_slot = self->device->slot(info->src_image);
+    auto * self = recording(internal);
+    flush_barriers(self);
+    track(self, info.src_image);
+    track(self, info.dst_buffer);
+    auto const & img_slot = self->device->slot(info.src_image);
     VkBufferImageCopy const vk_buffer_image_copy{
-        .bufferOffset = info->buffer_offset,
+        .bufferOffset = info.buffer_offset,
         // TODO(general): make sense of these parameters:
         .bufferRowLength = 0u,   // info.image_extent.x,
         .bufferImageHeight = 0u, // info.image_extent.y,
-        .imageSubresource = make_subresource_layers(info->image_slice, img_slot.aspect_flags),
-        .imageOffset = info->image_offset,
-        .imageExtent = info->image_extent,
+        .imageSubresource = make_subresource_layers(info.image_slice, img_slot.aspect_flags),
+        .imageOffset = vk_offset(info.image_offset),
+        .imageExtent = vk_extent(info.image_extent),
     };
     vkCmdCopyImageToBuffer(
         self->command_arena->vk_command_buffer,
         img_slot.vk_image,
         VK_IMAGE_LAYOUT_GENERAL,
-        self->device->hot_slot(info->dst_buffer).vk_buffer,
+        self->device->hot_slot(info.dst_buffer).vk_buffer,
         1,
         &vk_buffer_image_copy);
-    return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_copy_image_to_image(daxa_CommandRecorder self, daxa_ImageCopyInfo const * info) -> daxa_Result
+void CommandRecorder::copy_image_to_image(ImageCopyInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->src_image, info->dst_image)
-    auto const & src_slot = self->device->slot(info->src_image);
-    auto const & dst_slot = self->device->slot(info->dst_image);
+    auto * self = recording(internal);
+    flush_barriers(self);
+    track(self, info.src_image);
+    track(self, info.dst_image);
+    auto const & src_slot = self->device->slot(info.src_image);
+    auto const & dst_slot = self->device->slot(info.dst_image);
     VkImageCopy const vk_image_copy{
-        .srcSubresource = make_subresource_layers(info->src_slice, src_slot.aspect_flags),
-        .srcOffset = {*reinterpret_cast<VkOffset3D const *>(&info->src_offset)},
-        .dstSubresource = make_subresource_layers(info->dst_slice, dst_slot.aspect_flags),
-        .dstOffset = {*reinterpret_cast<VkOffset3D const *>(&info->dst_offset)},
-        .extent = {*reinterpret_cast<VkExtent3D const *>(&info->extent)},
+        .srcSubresource = make_subresource_layers(info.src_slice, src_slot.aspect_flags),
+        .srcOffset = vk_offset(info.src_offset),
+        .dstSubresource = make_subresource_layers(info.dst_slice, dst_slot.aspect_flags),
+        .dstOffset = vk_offset(info.dst_offset),
+        .extent = vk_extent(info.extent),
     };
     vkCmdCopyImage(
         self->command_arena->vk_command_buffer,
@@ -351,21 +254,21 @@ auto daxa_cmd_copy_image_to_image(daxa_CommandRecorder self, daxa_ImageCopyInfo 
         VK_IMAGE_LAYOUT_GENERAL,
         1,
         &vk_image_copy);
-    return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_blit_image_to_image(daxa_CommandRecorder self, daxa_ImageBlitInfo const * info) -> daxa_Result
+void CommandRecorder::blit_image_to_image(ImageBlitInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->src_image, info->dst_image)
-    auto const & src_slot = self->device->slot(info->src_image);
-    auto const & dst_slot = self->device->slot(info->dst_image);
+    auto * self = recording(internal);
+    flush_barriers(self);
+    track(self, info.src_image);
+    track(self, info.dst_image);
+    auto const & src_slot = self->device->slot(info.src_image);
+    auto const & dst_slot = self->device->slot(info.dst_image);
     VkImageBlit const vk_blit{
-        .srcSubresource = make_subresource_layers(info->src_slice, src_slot.aspect_flags),
-        .srcOffsets = {info->src_offsets[0], info->src_offsets[1]},
-        .dstSubresource = make_subresource_layers(info->dst_slice, dst_slot.aspect_flags),
-        .dstOffsets = {info->dst_offsets[0], info->dst_offsets[1]},
+        .srcSubresource = make_subresource_layers(info.src_slice, src_slot.aspect_flags),
+        .srcOffsets = {vk_offset(info.src_offsets[0]), vk_offset(info.src_offsets[1])},
+        .dstSubresource = make_subresource_layers(info.dst_slice, dst_slot.aspect_flags),
+        .dstOffsets = {vk_offset(info.dst_offsets[0]), vk_offset(info.dst_offsets[1])},
     };
     vkCmdBlitImage(
         self->command_arena->vk_command_buffer,
@@ -375,276 +278,164 @@ auto daxa_cmd_blit_image_to_image(daxa_CommandRecorder self, daxa_ImageBlitInfo 
         VK_IMAGE_LAYOUT_GENERAL,
         1,
         &vk_blit,
-        static_cast<VkFilter>(info->filter));
-    return DAXA_RESULT_SUCCESS;
+        static_cast<VkFilter>(info.filter));
 }
 
-auto daxa_cmd_build_acceleration_structures(daxa_CommandRecorder self, daxa_BuildAccelerationStucturesInfo const * info) -> daxa_Result
+void CommandRecorder::build_acceleration_structures(BuildAccelerationStructuresInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
-    _DAXA_RETURN_IF_ERROR(result, result);
-    if ((self->device->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
+    auto * self = recording(internal);
+    check_result(validate_queue_type(self->info.queue_type, QueueType::COMPUTE), "invalid queue for AS build");
+    if (!(self->device->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE))
+        check_result(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, "acceleration structures not enabled");
+    if (info.tlas_build_infos.empty() && info.blas_build_infos.empty())
+        return;
+    for (auto const & tlas : info.tlas_build_infos)
     {
-        result = DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING;
+        track(self, tlas.dst_tlas);
+        if (!tlas.src_tlas.is_empty())
+            track(self, tlas.src_tlas);
     }
-    _DAXA_RETURN_IF_ERROR(result, result)
-    daxa_cmd_flush_barriers(self);
-    for (auto const & tb_info : std::span{info->tlas_build_infos, info->tlas_build_info_count})
+    for (auto const & blas : info.blas_build_infos)
     {
-        _DAXA_CHECK_IDS(self, tb_info.dst_tlas)
+        track(self, blas.dst_blas);
+        if (!blas.src_blas.is_empty())
+            track(self, blas.src_blas);
     }
-    for (auto const & bb_info : std::span{info->blas_build_infos, info->blas_build_info_count})
-    {
-        _DAXA_CHECK_IDS(self, bb_info.dst_blas)
-    }
-    for (auto const & tb_info : std::span{info->tlas_build_infos, info->tlas_build_info_count})
-    {
-        _DAXA_REMEMBER_IDS(self, tb_info.dst_tlas)
-    }
-    for (auto const & bb_info : std::span{info->blas_build_infos, info->blas_build_info_count})
-    {
-        _DAXA_REMEMBER_IDS(self, bb_info.dst_blas)
-    }
-    // TODO(Raytracing): properties validation!
-    std::vector<VkAccelerationStructureBuildGeometryInfoKHR> vk_build_geometry_infos;
-    std::vector<VkAccelerationStructureGeometryKHR> vk_geometry_infos;
-    std::vector<u32> primitive_counts;
-    std::vector<u32 const *> primitive_counts_ptrs;
-    daxa_as_build_info_to_vk(
-        self->device,
-        info->tlas_build_infos,
-        info->tlas_build_info_count,
-        info->blas_build_infos,
-        info->blas_build_info_count,
-        vk_build_geometry_infos,
-        vk_geometry_infos,
-        primitive_counts,
-        primitive_counts_ptrs);
-    // Convert the primitive count arrays to build range arrays:
-    std::vector<VkAccelerationStructureBuildRangeInfoKHR> vk_build_ranges;
-    vk_build_ranges.reserve(primitive_counts.size());
-    for (auto prim_count : primitive_counts)
-    {
-        vk_build_ranges.push_back(VkAccelerationStructureBuildRangeInfoKHR{
-            .primitiveCount = prim_count,
-            .primitiveOffset = {},
-            .firstVertex = {},
-            .transformOffset = {},
-        });
-    }
-    std::vector<VkAccelerationStructureBuildRangeInfoKHR const *> vk_build_ranges_ptrs;
-    vk_build_ranges_ptrs.reserve(primitive_counts_ptrs.size());
-    for (auto const * prim_counts_ptr : primitive_counts_ptrs)
-    {
-        u64 const prim_counts_start_idx = static_cast<u64>(prim_counts_ptr - primitive_counts.data());
-        vk_build_ranges_ptrs.push_back(vk_build_ranges.data() + prim_counts_start_idx);
-    }
-    self->device->vkCmdBuildAccelerationStructuresKHR(
-        self->command_arena->vk_command_buffer,
-        static_cast<u32>(vk_build_geometry_infos.size()),
-        vk_build_geometry_infos.data(),
-        vk_build_ranges_ptrs.data());
-    return result;
+    flush_barriers(self);
+    AccelerationStructureBuildBatch const batch{*self->device, info};
+    std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
+    ranges.reserve(batch.primitive_counts.size());
+    for (auto count : batch.primitive_counts)
+        ranges.push_back({.primitiveCount = count});
+    std::vector<VkAccelerationStructureBuildRangeInfoKHR const *> starts;
+    starts.reserve(batch.builds.size());
+    for (auto const & build : batch.builds)
+        starts.push_back(ranges.data() + (build.pGeometries - batch.geometries.data()));
+    self->device->vkCmdBuildAccelerationStructuresKHR(self->command_arena->vk_command_buffer,
+        static_cast<u32>(batch.builds.size()), batch.builds.data(), starts.data());
 }
 
-auto daxa_cmd_clear_buffer(daxa_CommandRecorder self, daxa_BufferClearInfo const * info) -> daxa_Result
+void CommandRecorder::clear_buffer(BufferClearInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->buffer)
-    ImplBufferSlot const & dst_slot = self->device->slot(info->buffer);
-    bool const in_bounds = ((static_cast<u64>(info->offset) + static_cast<u64>(info->size)) <= static_cast<u64>(dst_slot.info.size));
-    if (!in_bounds)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS, DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS);
-    }
+    auto * self = recording(internal);
+    flush_barriers(self);
+    track(self, info.buffer);
+    ImplBufferSlot const & dst_slot = self->device->slot(info.buffer);
+    if (info.offset > dst_slot.info.size || info.size > dst_slot.info.size - info.offset)
+        check_result(DAXA_RESULT_ERROR_COPY_OUT_OF_BOUNDS, "buffer clear exceeds destination");
     vkCmdFillBuffer(
         self->command_arena->vk_command_buffer,
-        self->device->hot_slot(info->buffer).vk_buffer,
-        static_cast<VkDeviceSize>(info->offset),
-        static_cast<VkDeviceSize>(info->size),
-        info->clear_value);
-    return DAXA_RESULT_SUCCESS;
+        self->device->hot_slot(info.buffer).vk_buffer,
+        static_cast<VkDeviceSize>(info.offset),
+        static_cast<VkDeviceSize>(info.size),
+        info.clear_value);
 }
 
-auto daxa_cmd_clear_image(daxa_CommandRecorder self, daxa_ImageClearInfo const * info) -> daxa_Result
+void CommandRecorder::clear_image(ImageClearInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->image)
-    auto const & img_slot = self->device->slot(info->image);
-    bool const is_image_depth_stencil = daxa_is_format_depth_stencil(img_slot.info.format);
-    bool const is_clear_depth_stencil = info->clear_value.index == 3;
-    if (is_clear_depth_stencil)
-    {
-        if (!is_image_depth_stencil)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_CLEAR_VALUE, DAXA_RESULT_INVALID_CLEAR_VALUE);
-        }
-        VkImageSubresourceRange const sub_range = make_subresource_range(info->slice, img_slot.aspect_flags);
-        vkCmdClearDepthStencilImage(
-            self->command_arena->vk_command_buffer,
-            img_slot.vk_image,
-            VK_IMAGE_LAYOUT_GENERAL,
-            &info->clear_value.values.depthStencil,
-            1,
-            &sub_range);
-    }
+    auto * self = recording(internal);
+    flush_barriers(self);
+    track(self, info.image);
+    auto const & img_slot = self->device->slot(info.image);
+    auto const depth_stencil = std::holds_alternative<DepthValue>(info.clear_value);
+    if (depth_stencil != is_format_depth_stencil(static_cast<Format>(img_slot.info.format)))
+        check_result(DAXA_RESULT_INVALID_CLEAR_VALUE, "clear value does not match image aspect");
+    auto const range = make_subresource_range(info.slice, img_slot.aspect_flags);
+    auto const clear = vk_clear_value(info.clear_value);
+    auto const cmd = self->command_arena->vk_command_buffer;
+    if (depth_stencil)
+        vkCmdClearDepthStencilImage(cmd, img_slot.vk_image, VK_IMAGE_LAYOUT_GENERAL, &clear.depthStencil, 1, &range);
     else
-    {
-        if (is_image_depth_stencil)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_CLEAR_VALUE, DAXA_RESULT_INVALID_CLEAR_VALUE);
-        }
-        VkImageSubresourceRange const sub_range = make_subresource_range(info->slice, img_slot.aspect_flags);
-        vkCmdClearColorImage(
-            self->command_arena->vk_command_buffer,
-            img_slot.vk_image,
-            VK_IMAGE_LAYOUT_GENERAL,
-            &info->clear_value.values.color,
-            1,
-            &sub_range);
-    }
-    return DAXA_RESULT_SUCCESS;
+        vkCmdClearColorImage(cmd, img_slot.vk_image, VK_IMAGE_LAYOUT_GENERAL, &clear.color, 1, &range);
 }
 
-auto daxa_cmd_pipeline_barrier(daxa_CommandRecorder self, daxa_BarrierInfo const * info) -> daxa_Result
+void CommandRecorder::pipeline_barrier(BarrierInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
+    auto * self = recording(internal);
     if (self->memory_barrier_batch_count == COMMAND_RECORDER_BARRIER_MAX_BATCH_SIZE)
     {
-        daxa_cmd_flush_barriers(self);
+        flush_barriers(self);
     }
-    self->memory_barrier_batch.at(self->memory_barrier_batch_count++) = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        .pNext = nullptr,
-        .srcStageMask = info->src_access.stages,
-        .srcAccessMask = info->src_access.access_type,
-        .dstStageMask = info->dst_access.stages,
-        .dstAccessMask = info->dst_access.access_type,
-    };
-    return DAXA_RESULT_SUCCESS;
+    self->memory_barrier_batch.at(self->memory_barrier_batch_count++) = get_vk_memory_barrier(info);
 }
 
-auto daxa_cmd_pipeline_image_barrier(daxa_CommandRecorder self, daxa_ImageBarrierInfo const * info) -> daxa_Result
+void CommandRecorder::pipeline_image_barrier(ImageBarrierInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->image)
+    auto * self = recording(internal);
+    track(self, info.image);
     if (self->image_barrier_batch_count == COMMAND_RECORDER_BARRIER_MAX_BATCH_SIZE)
     {
-        daxa_cmd_flush_barriers(self);
+        flush_barriers(self);
     }
-    auto const & img_slot = self->device->slot(info->image);
-    self->image_barrier_batch.at(self->image_barrier_batch_count++) = get_vk_image_memory_barrier(*info, img_slot.view_slot.info.slice, img_slot.vk_image, img_slot.aspect_flags);
-    return DAXA_RESULT_SUCCESS;
+    auto const & img_slot = self->device->slot(info.image);
+    self->image_barrier_batch.at(self->image_barrier_batch_count++) = get_vk_image_memory_barrier(info, img_slot.view_slot.info.slice, img_slot.vk_image, img_slot.aspect_flags);
 }
-struct SplitBarrierDependencyInfoBuffer
+struct EventDependency
 {
-    std::vector<VkImageMemoryBarrier2> vk_image_memory_barriers = {};
-    std::vector<VkMemoryBarrier2> vk_memory_barriers = {};
+    std::vector<VkImageMemoryBarrier2> images;
+    std::vector<VkMemoryBarrier2> memory;
+
+    auto prepare(ImplCommandRecorder * self, EventSignalInfo const & info) -> VkDependencyInfo
+    {
+        memory.reserve(info.barriers.size());
+        images.reserve(info.image_barriers.size());
+        for (auto const & barrier : info.barriers)
+            memory.push_back(get_vk_memory_barrier(barrier));
+        for (auto const & barrier : info.image_barriers)
+        {
+            track(self, barrier.image);
+            auto const & slot = self->device->slot(barrier.image);
+            images.push_back(get_vk_image_memory_barrier(barrier, slot.view_slot.info.slice, slot.vk_image, slot.aspect_flags));
+        }
+        return get_vk_dependency_info(images, memory);
+    }
 };
 
-inline static thread_local std::vector<SplitBarrierDependencyInfoBuffer> tl_split_barrier_dependency_infos_aux_buffer = {}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-inline static thread_local std::vector<VkDependencyInfo> tl_split_barrier_dependency_infos_buffer = {};                     // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-inline static thread_local std::vector<VkEvent> tl_split_barrier_events_buffer = {};
-
-auto daxa_cmd_signal_event(daxa_CommandRecorder self, daxa_EventSignalInfo const * info) -> daxa_Result
+void CommandRecorder::signal_event(EventSignalInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    tl_split_barrier_dependency_infos_aux_buffer.push_back({});
-    auto & dependency_infos_aux_buffer = tl_split_barrier_dependency_infos_aux_buffer.back();
-    for (u64 i = 0; i < info->barrier_count; ++i)
+    auto * self = recording(internal);
+    flush_barriers(self);
+    EventDependency storage;
+    auto const dependency = storage.prepare(self, info);
+    vkCmdSetEvent2(self->command_arena->vk_command_buffer, checked_handle(self->device, info.event)->vk_event, &dependency);
+}
+
+void CommandRecorder::wait_events(std::span<EventWaitInfo const> infos)
+{
+    auto * self = recording(internal);
+    if (infos.empty())
+        return;
+    flush_barriers(self);
+    std::vector<EventDependency> storage(infos.size());
+    std::vector<VkDependencyInfo> dependencies(infos.size());
+    std::vector<VkEvent> events(infos.size());
+    for (usize i = 0; i < infos.size(); ++i)
     {
-        auto const & barrier = info->barriers[i];
-        dependency_infos_aux_buffer.vk_memory_barriers.push_back(get_vk_memory_barrier(barrier));
+        events[i] = checked_handle(self->device, infos[i].event)->vk_event;
+        dependencies[i] = storage[i].prepare(self, infos[i]);
     }
-    for (u64 i = 0; i < info->image_barrier_count; ++i)
-    {
-        auto const & image_barrier = info->image_barriers[i];
-        auto const & img_slot = self->device->slot(image_barrier.image);
-        dependency_infos_aux_buffer.vk_image_memory_barriers.push_back(
-            get_vk_image_memory_barrier(
-                image_barrier,
-                img_slot.view_slot.info.slice,
-                img_slot.vk_image,
-                img_slot.aspect_flags));
-    }
-    VkDependencyInfo const vk_dependency_info = get_vk_dependency_info(
-        dependency_infos_aux_buffer.vk_image_memory_barriers,
-        dependency_infos_aux_buffer.vk_memory_barriers);
-    vkCmdSetEvent2(self->command_arena->vk_command_buffer, (**info->event).vk_event, &vk_dependency_info);
-    tl_split_barrier_dependency_infos_aux_buffer.clear();
-    return DAXA_RESULT_SUCCESS;
+    vkCmdWaitEvents2(self->command_arena->vk_command_buffer, static_cast<u32>(events.size()), events.data(), dependencies.data());
 }
 
-auto daxa_cmd_wait_events(daxa_CommandRecorder self, daxa_EventWaitInfo const * infos, size_t info_count) -> daxa_Result
+void CommandRecorder::wait_event(EventWaitInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    for (u64 i = 0; i < info_count; ++i)
-    {
-        auto const & end_info = infos[i];
-        tl_split_barrier_dependency_infos_aux_buffer.push_back({});
-        auto & dependency_infos_aux_buffer = tl_split_barrier_dependency_infos_aux_buffer.back();
-        for (u64 j = 0; j < end_info.barrier_count; ++j)
-        {
-            auto const & barrier = end_info.barriers[j];
-            dependency_infos_aux_buffer.vk_memory_barriers.push_back(get_vk_memory_barrier(barrier));
-        }
-        for (u64 j = 0; j < end_info.image_barrier_count; ++j)
-        {
-            auto const & image_barrier = end_info.image_barriers[j];
-            auto const & img_slot = self->device->slot(image_barrier.image);
-            dependency_infos_aux_buffer.vk_image_memory_barriers.push_back(get_vk_image_memory_barrier(
-                image_barrier,
-                img_slot.view_slot.info.slice,
-                img_slot.vk_image,
-                img_slot.aspect_flags));
-        }
-        tl_split_barrier_dependency_infos_buffer.push_back(get_vk_dependency_info(
-            dependency_infos_aux_buffer.vk_image_memory_barriers,
-            dependency_infos_aux_buffer.vk_memory_barriers));
-
-        tl_split_barrier_events_buffer.push_back((**end_info.event).vk_event);
-    }
-    vkCmdWaitEvents2(
-        self->command_arena->vk_command_buffer,
-        static_cast<u32>(tl_split_barrier_events_buffer.size()),
-        tl_split_barrier_events_buffer.data(),
-        tl_split_barrier_dependency_infos_buffer.data());
-    tl_split_barrier_dependency_infos_aux_buffer.clear();
-    tl_split_barrier_dependency_infos_buffer.clear();
-    tl_split_barrier_events_buffer.clear();
-    return DAXA_RESULT_SUCCESS;
+    wait_events({&info, 1});
 }
 
-auto daxa_cmd_wait_event(daxa_CommandRecorder self, daxa_EventWaitInfo const * info) -> daxa_Result
+void CommandRecorder::reset_event(ResetEventInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    return daxa_cmd_wait_events(self, info, 1);
+    auto * self = recording(internal);
+    flush_barriers(self);
+    vkCmdResetEvent2(self->command_arena->vk_command_buffer, checked_handle(self->device, info.event)->vk_event, info.stage.data);
 }
 
-auto daxa_cmd_reset_event(daxa_CommandRecorder self, daxa_ResetEventInfo const * info) -> daxa_Result
+static auto record_push_data(ImplCommandRecorder * self, PushDataInfo const & info) -> daxa_Result
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    vkCmdResetEvent2(
-        self->command_arena->vk_command_buffer,
-        (**info->barrier).vk_event,
-        info->stage_masks);
-    return DAXA_RESULT_SUCCESS;
-}
-
-static auto record_push_data(daxa_CommandRecorder self, PushDataInfo const & info) -> daxa_Result
-{
-    DAXA_CHECK_UNCOMPLETED(self)
+    recording(self);
     daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
+    result = validate_queue_type(self->info.queue_type, QueueType::COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
-    daxa_cmd_flush_barriers(self);
+    flush_barriers(self);
     if (self->current_pipeline.bind_point == VK_PIPELINE_BIND_POINT_MAX_ENUM)
         return DAXA_RESULT_NO_PIPELINE_SET;
     auto const current_pipeline_push_data_size = self->current_pipeline.push_data_size;
@@ -661,38 +452,38 @@ static auto record_push_data(daxa_CommandRecorder self, PushDataInfo const & inf
     return DAXA_RESULT_SUCCESS;
 }
 
-static auto record_pipeline(daxa_CommandRecorder self, ImplRayTracingPipeline const * pipeline) -> daxa_Result
+static auto record_pipeline(ImplCommandRecorder * self, ImplRayTracingPipeline const * pipeline) -> daxa_Result
 {
-    DAXA_CHECK_UNCOMPLETED(self)
+    recording(self);
     daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
+    result = validate_queue_type(self->info.queue_type, QueueType::COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
-    daxa_cmd_flush_barriers(self);
+    flush_barriers(self);
     self->current_pipeline = {VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->info.push_data_size, pipeline->sbt_id};
     vkCmdBindPipeline(self->command_arena->vk_command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline->vk_pipeline);
     return DAXA_RESULT_SUCCESS;
 }
 
-static auto record_pipeline(daxa_CommandRecorder self, ImplComputePipeline const * pipeline) -> daxa_Result
+static auto record_pipeline(ImplCommandRecorder * self, ImplComputePipeline const * pipeline) -> daxa_Result
 {
-    DAXA_CHECK_UNCOMPLETED(self)
+    recording(self);
     daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
+    result = validate_queue_type(self->info.queue_type, QueueType::COMPUTE);
     _DAXA_RETURN_IF_ERROR(result, result);
-    daxa_cmd_flush_barriers(self);
+    flush_barriers(self);
     self->current_pipeline = {VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->info.push_data_size};
     constexpr VkShaderStageFlagBits stage = VK_SHADER_STAGE_COMPUTE_BIT;
     self->device->vkCmdBindShadersEXT(self->command_arena->vk_command_buffer, 1, &stage, pipeline->shader_objects.data());
     return DAXA_RESULT_SUCCESS;
 }
 
-static auto record_pipeline(daxa_CommandRecorder self, ImplRasterPipeline const * pipeline) -> daxa_Result
+static auto record_pipeline(ImplCommandRecorder * self, ImplRasterPipeline const * pipeline) -> daxa_Result
 {
-    DAXA_CHECK_UNCOMPLETED(self)
+    recording(self);
     daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_MAIN);
+    result = validate_queue_type(self->info.queue_type, QueueType::MAIN);
     _DAXA_RETURN_IF_ERROR(result, result);
-    daxa_cmd_flush_barriers(self);
+    flush_barriers(self);
     self->current_pipeline = {VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->info.push_data_size};
     auto const cmd = self->command_arena->vk_command_buffer;
     auto & d = *self->device;
@@ -795,10 +586,10 @@ void CommandRecorder::set_pipeline(RayTracingPipeline const & pipeline)
 namespace hatsune::detail
 {
     template <typename Info>
-    static auto record_trace(daxa_CommandRecorder self, Info const & info) -> daxa_Result
+    static auto record_trace(ImplCommandRecorder * self, Info const & info) -> daxa_Result
     {
-        DAXA_CHECK_UNCOMPLETED(self)
-        auto const result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
+        recording(self);
+        auto const result = validate_queue_type(self->info.queue_type, QueueType::COMPUTE);
         _DAXA_RETURN_IF_ERROR(result, result);
         if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR)
             return DAXA_RESULT_NO_RAYTRACING_PIPELINE_SET;
@@ -816,7 +607,7 @@ namespace hatsune::detail
         auto const miss = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->miss_region);
         auto const hit = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->hit_region);
         auto const callable = std::bit_cast<VkStridedDeviceAddressRegionKHR>(table->callable_region);
-        daxa_cmd_flush_barriers(self);
+        flush_barriers(self);
         auto const cmd = self->command_arena->vk_command_buffer;
         if constexpr (std::same_as<Info, TraceRaysInfo>)
             self->device->vkCmdTraceRaysKHR(cmd, &raygen, &miss, &hit, &callable, info.width, info.height, info.depth);
@@ -825,12 +616,12 @@ namespace hatsune::detail
         return DAXA_RESULT_SUCCESS;
     }
 
-    auto record_trace_rays(daxa_CommandRecorder self, TraceRaysInfo const & info) -> daxa_Result
+    auto record_trace_rays(ImplCommandRecorder * self, TraceRaysInfo const & info) -> daxa_Result
     {
         return record_trace(self, info);
     }
 
-    auto record_trace_rays(daxa_CommandRecorder self, TraceRaysIndirectInfo const & info) -> daxa_Result
+    auto record_trace_rays(ImplCommandRecorder * self, TraceRaysIndirectInfo const & info) -> daxa_Result
     {
         if (!(self->device->properties.implicit_features & ImplicitFeatureFlagBits::TRACE_RAYS_INDIRECT))
             return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
@@ -838,173 +629,116 @@ namespace hatsune::detail
     }
 } // namespace hatsune::detail
 
-auto daxa_cmd_dispatch(daxa_CommandRecorder self, daxa_DispatchInfo const * info) -> daxa_Result
+void CommandRecorder::dispatch(DispatchInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
-    _DAXA_RETURN_IF_ERROR(result, result);
+    auto * self = recording(internal);
+    check_result(validate_queue_type(self->info.queue_type, QueueType::COMPUTE), "invalid queue for dispatch");
     // TODO: Check if those offsets are in range?
     if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_COMPUTE)
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, DAXA_RESULT_NO_COMPUTE_PIPELINE_SET);
+        check_result(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, "failed to dispatch");
     }
-    daxa_cmd_flush_barriers(self);
-    vkCmdDispatch(self->command_arena->vk_command_buffer, info->x, info->y, info->z);
-    return DAXA_RESULT_SUCCESS;
+    flush_barriers(self);
+    vkCmdDispatch(self->command_arena->vk_command_buffer, info.x, info.y, info.z);
 }
 
-auto daxa_cmd_dispatch_indirect(daxa_CommandRecorder self, daxa_DispatchIndirectInfo const * info) -> daxa_Result
+void CommandRecorder::dispatch_indirect(DispatchIndirectInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_COMPUTE);
-    _DAXA_RETURN_IF_ERROR(result, result);
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer)
+    auto * self = recording(internal);
+    check_result(validate_queue_type(self->info.queue_type, QueueType::COMPUTE), "invalid queue for dispatch_indirect");
+    track(self, info.indirect_buffer);
     if (self->current_pipeline.bind_point != VK_PIPELINE_BIND_POINT_COMPUTE)
     {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, DAXA_RESULT_NO_COMPUTE_PIPELINE_SET);
+        check_result(DAXA_RESULT_NO_COMPUTE_PIPELINE_SET, "failed to dispatch_indirect");
     }
-    daxa_cmd_flush_barriers(self);
-    vkCmdDispatchIndirect(self->command_arena->vk_command_buffer, self->device->hot_slot(info->indirect_buffer).vk_buffer, info->offset);
-    return DAXA_RESULT_SUCCESS;
+    flush_barriers(self);
+    vkCmdDispatchIndirect(self->command_arena->vk_command_buffer, self->device->hot_slot(info.indirect_buffer).vk_buffer, info.offset);
 }
 
-auto daxa_cmd_destroy_buffer_deferred(daxa_CommandRecorder self, daxa_BufferId buffer) -> daxa_Result
+void CommandRecorder::destroy_buffer_deferred(BufferId buffer)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, buffer)
-    self->command_arena->deferred_destructions.emplace_back(std::bit_cast<GPUResourceId>(buffer), DEFERRED_DESTRUCTION_BUFFER_INDEX);
-    return DAXA_RESULT_SUCCESS;
+    auto * self = recording(internal);
+    track(self, buffer);
+    self->command_arena->deferred_destructions.emplace_back(buffer);
 }
 
-auto daxa_cmd_destroy_image_deferred(daxa_CommandRecorder self, daxa_ImageId image) -> daxa_Result
+void CommandRecorder::destroy_image_deferred(ImageId image)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, image)
-    self->command_arena->deferred_destructions.emplace_back(std::bit_cast<GPUResourceId>(image), DEFERRED_DESTRUCTION_IMAGE_INDEX);
-    return DAXA_RESULT_SUCCESS;
+    auto * self = recording(internal);
+    track(self, image);
+    self->command_arena->deferred_destructions.emplace_back(image);
 }
 
-auto daxa_cmd_destroy_image_view_deferred(daxa_CommandRecorder self, daxa_ImageViewId image_view) -> daxa_Result
+void CommandRecorder::destroy_image_view_deferred(ImageViewId image_view)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, image_view)
-    self->command_arena->deferred_destructions.emplace_back(std::bit_cast<GPUResourceId>(image_view), DEFERRED_DESTRUCTION_IMAGE_VIEW_INDEX);
-    return DAXA_RESULT_SUCCESS;
+    auto * self = recording(internal);
+    track(self, image_view);
+    self->command_arena->deferred_destructions.emplace_back(image_view);
 }
 
-auto daxa_cmd_destroy_sampler_deferred(daxa_CommandRecorder self, daxa_SamplerId sampler) -> daxa_Result
+void CommandRecorder::destroy_sampler_deferred(SamplerId sampler)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, sampler)
-    self->command_arena->deferred_destructions.emplace_back(std::bit_cast<GPUResourceId>(sampler), DEFERRED_DESTRUCTION_SAMPLER_INDEX);
-    return DAXA_RESULT_SUCCESS;
+    auto * self = recording(internal);
+    track(self, sampler);
+    self->command_arena->deferred_destructions.emplace_back(sampler);
 }
 
-auto daxa_cmd_begin_renderpass(daxa_CommandRecorder self, daxa_RenderPassBeginInfo const * info) -> daxa_Result
+auto CommandRecorder::begin_renderpass(RenderPassBeginInfo const & info) && -> RenderCommandRecorder
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_Result result = DAXA_RESULT_SUCCESS;
-    result = validate_queue_type(self->info.queue_type, DAXA_QUEUE_TYPE_MAIN);
-    _DAXA_RETURN_IF_ERROR(result, result);
-    daxa_cmd_flush_barriers(self);
+    auto * self = recording(internal);
+    check_result(validate_queue_type(self->info.queue_type, QueueType::MAIN), "invalid queue for begin_renderpass");
+    flush_barriers(self);
 
-    auto fill_rendering_attachment_info = [&](daxa_RenderAttachmentInfo const & in, VkRenderingAttachmentInfo & out)
-    {
-        out = VkRenderingAttachmentInfo{
+    auto view = [&](ImageViewId id) {
+        track(self, id);
+        auto const & slot = self->device->slot(id);
+        track(self, slot.info.image);
+        return slot.vk_image_view;
+    };
+    auto attachment = [&](RenderAttachmentInfo const & in) {
+        VkRenderingAttachmentInfo out{
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-            .pNext = nullptr,
-            .imageView = self->device->slot(in.image_view).vk_image_view,
+            .imageView = view(in.image_view),
             .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .resolveMode = VkResolveModeFlagBits::VK_RESOLVE_MODE_NONE,
-            .resolveImageView = VK_NULL_HANDLE,
-            .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
             .loadOp = static_cast<VkAttachmentLoadOp>(in.load_op),
             .storeOp = static_cast<VkAttachmentStoreOp>(in.store_op),
-            .clearValue = in.clear_value.values,
+            .clearValue = vk_clear_value(in.clear_value),
         };
-        if (in.resolve.has_value)
+        if (in.resolve.has_value())
         {
-            out.resolveMode = static_cast<VkResolveModeFlagBits>(in.resolve.value.mode);
-            out.resolveImageView = self->device->slot(in.resolve.value.image).vk_image_view;
+            out.resolveMode = static_cast<VkResolveModeFlagBits>(in.resolve.value().mode);
+            out.resolveImageView = view(in.resolve.value().image);
             out.resolveImageLayout = VK_IMAGE_LAYOUT_GENERAL;
         }
+        return out;
     };
-
-    std::array<VkRenderingAttachmentInfo, COMMAND_LIST_COLOR_ATTACHMENT_MAX> vk_color_attachments = {};
-    for (usize i = 0; i < info->color_attachments.size; ++i)
-    {
-        if (daxa_dvc_is_image_view_valid(self->device, info->color_attachments.data[i].image_view) == 0)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_VIEW_ID, DAXA_RESULT_INVALID_IMAGE_VIEW_ID);
-        }
-        if (daxa_dvc_is_image_valid(self->device, self->device->slot(info->color_attachments.data[i].image_view).info.image) == 0)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_ID, DAXA_RESULT_INVALID_IMAGE_ID);
-        }
-        fill_rendering_attachment_info(info->color_attachments.data[i], vk_color_attachments.at(i));
-    }
-    VkRenderingAttachmentInfo depth_attachment_info = {};
-    if (info->depth_attachment.has_value != 0)
-    {
-        if (daxa_dvc_is_image_view_valid(self->device, info->depth_attachment.value.image_view) == 0)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_VIEW_ID, DAXA_RESULT_INVALID_IMAGE_VIEW_ID);
-        }
-        if (daxa_dvc_is_image_valid(self->device, self->device->slot(info->depth_attachment.value.image_view).info.image) == 0)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_ID, DAXA_RESULT_INVALID_IMAGE_ID);
-        }
-        fill_rendering_attachment_info(info->depth_attachment.value, depth_attachment_info);
-    };
-    VkRenderingAttachmentInfo stencil_attachment_info = {};
-    if (info->stencil_attachment.has_value != 0)
-    {
-        if (daxa_dvc_is_image_view_valid(self->device, info->stencil_attachment.value.image_view) == 0)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_VIEW_ID, DAXA_RESULT_INVALID_IMAGE_VIEW_ID);
-        }
-        if (daxa_dvc_is_image_valid(self->device, self->device->slot(info->stencil_attachment.value.image_view).info.image) == 0)
-        {
-            _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_IMAGE_ID, DAXA_RESULT_INVALID_IMAGE_ID);
-        }
-        fill_rendering_attachment_info(info->stencil_attachment.value, stencil_attachment_info);
-    };
-    for (usize i = 0; i < info->color_attachments.size; ++i)
-    {
-        self->command_arena->used_image_views.push_back(std::bit_cast<ImageViewId>(info->color_attachments.data[i].image_view));
-        self->command_arena->used_images.push_back(std::bit_cast<ImageId>(self->device->slot(info->color_attachments.data[i].image_view).info.image));
-    }
-    if (info->depth_attachment.has_value != 0)
-    {
-        self->command_arena->used_image_views.push_back(std::bit_cast<ImageViewId>(info->depth_attachment.value.image_view));
-        self->command_arena->used_images.push_back(std::bit_cast<ImageId>(self->device->slot(info->depth_attachment.value.image_view).info.image));
-    }
-    if (info->stencil_attachment.has_value != 0)
-    {
-        self->command_arena->used_image_views.push_back(std::bit_cast<ImageViewId>(info->stencil_attachment.value.image_view));
-        self->command_arena->used_images.push_back(std::bit_cast<ImageId>(self->device->slot(info->stencil_attachment.value.image_view).info.image));
-    }
+    std::array<VkRenderingAttachmentInfo, COMMAND_LIST_COLOR_ATTACHMENT_MAX> vk_color_attachments{};
+    for (u8 i = 0; i < info.color_attachments.size(); ++i)
+        vk_color_attachments[i] = attachment(info.color_attachments[i]);
+    VkRenderingAttachmentInfo depth_attachment_info{}, stencil_attachment_info{};
+    if (info.depth_attachment.has_value())
+        depth_attachment_info = attachment(info.depth_attachment.value());
+    if (info.stencil_attachment.has_value())
+        stencil_attachment_info = attachment(info.stencil_attachment.value());
 
     VkRenderingInfo const vk_rendering_info{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO_KHR,
         .pNext = nullptr,
         .flags = {},
-        .renderArea = info->render_area,
+        .renderArea = vk_rect(info.render_area),
         .layerCount = 1,
         .viewMask = {},
-        .colorAttachmentCount = info->color_attachments.size,
+        .colorAttachmentCount = info.color_attachments.size(),
         .pColorAttachments = vk_color_attachments.data(),
-        .pDepthAttachment = info->depth_attachment.has_value != 0 ? &depth_attachment_info : nullptr,
-        .pStencilAttachment = info->stencil_attachment.has_value != 0 ? &stencil_attachment_info : nullptr,
+        .pDepthAttachment = info.depth_attachment.has_value() ? &depth_attachment_info : nullptr,
+        .pStencilAttachment = info.stencil_attachment.has_value() ? &stencil_attachment_info : nullptr,
     };
-    vkCmdSetScissorWithCount(self->command_arena->vk_command_buffer, 1, reinterpret_cast<VkRect2D const *>(&info->render_area));
+    vkCmdSetScissorWithCount(self->command_arena->vk_command_buffer, 1, &vk_rendering_info.renderArea);
     VkViewport const vk_viewport = {
-        .x = static_cast<f32>(info->render_area.offset.x),
-        .y = static_cast<f32>(info->render_area.offset.y),
-        .width = static_cast<f32>(info->render_area.extent.width),
-        .height = static_cast<f32>(info->render_area.extent.height),
+        .x = static_cast<f32>(info.render_area.x),
+        .y = static_cast<f32>(info.render_area.y),
+        .width = static_cast<f32>(info.render_area.width),
+        .height = static_cast<f32>(info.render_area.height),
         .minDepth = 0.0f,
         .maxDepth = 1.0f,
     };
@@ -1012,182 +746,190 @@ auto daxa_cmd_begin_renderpass(daxa_CommandRecorder self, daxa_RenderPassBeginIn
     vkCmdBeginRendering(self->command_arena->vk_command_buffer, &vk_rendering_info);
     self->samples = VK_SAMPLE_COUNT_1_BIT;
     self->in_renderpass = true;
-    return DAXA_RESULT_SUCCESS;
+    RenderCommandRecorder render;
+    render.internal = std::exchange(internal, nullptr);
+    return render;
 }
 
-void daxa_cmd_end_renderpass(daxa_CommandRecorder self)
+auto RenderCommandRecorder::end_renderpass() && -> CommandRecorder
 {
-    daxa_cmd_flush_barriers(self);
+    auto * self = recording(internal);
+    flush_barriers(self);
     vkCmdEndRendering(self->command_arena->vk_command_buffer);
     self->in_renderpass = false;
+    CommandRecorder commands;
+    commands.internal = std::exchange(internal, nullptr);
+    return commands;
 }
 
-void daxa_cmd_set_viewport(daxa_CommandRecorder self, VkViewport const * info)
+void RenderCommandRecorder::set_viewport(ViewportInfo const & info)
 {
-    daxa_cmd_flush_barriers(self);
-    vkCmdSetViewportWithCount(self->command_arena->vk_command_buffer, 1, info);
+    VkViewport const viewport{info.x, info.y, info.width, info.height, info.min_depth, info.max_depth};
+    vkCmdSetViewportWithCount(recording(internal)->command_arena->vk_command_buffer, 1, &viewport);
 }
 
-void daxa_cmd_set_scissor(daxa_CommandRecorder self, VkRect2D const * info)
+void RenderCommandRecorder::set_scissor(Rect2D const & info)
 {
-    daxa_cmd_flush_barriers(self);
-    vkCmdSetScissorWithCount(self->command_arena->vk_command_buffer, 1, info);
+    auto const rect = vk_rect(info);
+    vkCmdSetScissorWithCount(recording(internal)->command_arena->vk_command_buffer, 1, &rect);
 }
 
-void daxa_cmd_set_depth_bias(daxa_CommandRecorder self, daxa_DepthBiasInfo const * info)
+void RenderCommandRecorder::set_depth_bias(DepthBiasInfo const & info)
 {
-    daxa_cmd_flush_barriers(self);
-    vkCmdSetDepthBias(self->command_arena->vk_command_buffer, info->constant_factor, info->clamp, info->slope_factor);
+    auto * self = recording(internal);
+    flush_barriers(self);
+    vkCmdSetDepthBias(self->command_arena->vk_command_buffer, info.constant_factor, info.clamp, info.slope_factor);
 }
 
-auto daxa_cmd_set_index_buffer(daxa_CommandRecorder self, daxa_SetIndexBufferInfo const * info) -> daxa_Result
+void RenderCommandRecorder::set_index_buffer(SetIndexBufferInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->buffer)
-    vkCmdBindIndexBuffer(self->command_arena->vk_command_buffer, self->device->hot_slot(info->buffer).vk_buffer, info->offset, info->index_type);
-    return DAXA_RESULT_SUCCESS;
+    auto * self = recording(internal);
+    track(self, info.buffer);
+    vkCmdBindIndexBuffer(self->command_arena->vk_command_buffer, self->device->hot_slot(info.buffer).vk_buffer, info.offset, static_cast<VkIndexType>(info.index_type));
 }
 
-void daxa_cmd_draw(daxa_CommandRecorder self, daxa_DrawInfo const * info)
+void RenderCommandRecorder::draw(DrawInfo const & info)
 {
-    vkCmdDraw(self->command_arena->vk_command_buffer, info->vertex_count, info->instance_count, info->first_vertex, info->first_instance);
+    auto * self = recording(internal);
+    vkCmdDraw(self->command_arena->vk_command_buffer, info.vertex_count, info.instance_count, info.first_vertex, info.first_instance);
 }
 
-void daxa_cmd_draw_indexed(daxa_CommandRecorder self, daxa_DrawIndexedInfo const * info)
+void RenderCommandRecorder::draw_indexed(DrawIndexedInfo const & info)
 {
-    vkCmdDrawIndexed(self->command_arena->vk_command_buffer, info->index_count, info->instance_count, info->first_index, info->vertex_offset, info->first_instance);
+    auto * self = recording(internal);
+    vkCmdDrawIndexed(self->command_arena->vk_command_buffer, info.index_count, info.instance_count, info.first_index, info.vertex_offset, info.first_instance);
 }
 
-auto daxa_cmd_draw_indirect(daxa_CommandRecorder self, daxa_DrawIndirectInfo const * info) -> daxa_Result
+void RenderCommandRecorder::draw_indirect(DrawIndirectInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer)
-    if (info->is_indexed != 0)
+    auto * self = recording(internal);
+    track(self, info.indirect_buffer);
+    if (info.is_indexed != 0)
     {
         vkCmdDrawIndexedIndirect(
             self->command_arena->vk_command_buffer,
-            self->device->hot_slot(info->indirect_buffer).vk_buffer,
-            info->indirect_buffer_offset,
-            info->draw_count,
-            info->draw_command_stride);
+            self->device->hot_slot(info.indirect_buffer).vk_buffer,
+            info.indirect_buffer_offset,
+            info.draw_count,
+            info.draw_command_stride);
     }
     else
     {
         vkCmdDrawIndirect(
             self->command_arena->vk_command_buffer,
-            self->device->hot_slot(info->indirect_buffer).vk_buffer,
-            info->indirect_buffer_offset,
-            info->draw_count,
-            info->draw_command_stride);
+            self->device->hot_slot(info.indirect_buffer).vk_buffer,
+            info.indirect_buffer_offset,
+            info.draw_count,
+            info.draw_command_stride);
     }
-    return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_draw_indirect_count(daxa_CommandRecorder self, daxa_DrawIndirectCountInfo const * info) -> daxa_Result
+void RenderCommandRecorder::draw_indirect_count(DrawIndirectCountInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer, info->count_buffer)
-    if (info->is_indexed != 0)
+    auto * self = recording(internal);
+    track(self, info.indirect_buffer);
+    track(self, info.count_buffer);
+    if (info.is_indexed != 0)
     {
         vkCmdDrawIndexedIndirectCount(
             self->command_arena->vk_command_buffer,
-            self->device->hot_slot(info->indirect_buffer).vk_buffer,
-            info->indirect_buffer_offset,
-            self->device->hot_slot(info->count_buffer).vk_buffer,
-            info->count_buffer_offset,
-            info->max_draw_count,
-            info->draw_command_stride);
+            self->device->hot_slot(info.indirect_buffer).vk_buffer,
+            info.indirect_buffer_offset,
+            self->device->hot_slot(info.count_buffer).vk_buffer,
+            info.count_buffer_offset,
+            info.max_draw_count,
+            info.draw_command_stride);
     }
     else
     {
         vkCmdDrawIndirectCount(
             self->command_arena->vk_command_buffer,
-            self->device->hot_slot(info->indirect_buffer).vk_buffer,
-            info->indirect_buffer_offset,
-            self->device->hot_slot(info->count_buffer).vk_buffer,
-            info->count_buffer_offset,
-            info->max_draw_count,
-            info->draw_command_stride);
+            self->device->hot_slot(info.indirect_buffer).vk_buffer,
+            info.indirect_buffer_offset,
+            self->device->hot_slot(info.count_buffer).vk_buffer,
+            info.count_buffer_offset,
+            info.max_draw_count,
+            info.draw_command_stride);
     }
-    return DAXA_RESULT_SUCCESS;
 }
 
-void daxa_cmd_draw_mesh_tasks(daxa_CommandRecorder self, daxa_DrawMeshTasksInfo const * info)
+void RenderCommandRecorder::draw_mesh_tasks(DrawMeshTasksInfo const & info)
 {
+    auto * self = recording(internal);
     if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
     {
-        self->device->vkCmdDrawMeshTasksEXT(self->command_arena->vk_command_buffer, info->x, info->y, info->z);
+        self->device->vkCmdDrawMeshTasksEXT(self->command_arena->vk_command_buffer, info.x, info.y, info.z);
     }
 }
 
-auto daxa_cmd_draw_mesh_tasks_indirect(daxa_CommandRecorder self, daxa_DrawMeshTasksIndirectInfo const * info) -> daxa_Result
+void RenderCommandRecorder::draw_mesh_tasks_indirect(DrawMeshTasksIndirectInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer)
+    auto * self = recording(internal);
+    track(self, info.indirect_buffer);
     if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
     {
         self->device->vkCmdDrawMeshTasksIndirectEXT(
             self->command_arena->vk_command_buffer,
-            self->device->hot_slot(info->indirect_buffer).vk_buffer,
-            info->offset,
-            info->draw_count,
-            info->stride);
+            self->device->hot_slot(info.indirect_buffer).vk_buffer,
+            info.offset,
+            info.draw_count,
+            info.stride);
     }
-    return DAXA_RESULT_SUCCESS;
 }
 
-auto daxa_cmd_draw_mesh_tasks_indirect_count(
-    daxa_CommandRecorder self,
-    daxa_DrawMeshTasksIndirectCountInfo const * info) -> daxa_Result
+void RenderCommandRecorder::draw_mesh_tasks_indirect_count(DrawMeshTasksIndirectCountInfo const & info)
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    DAXA_CHECK_AND_REMEMBER_IDS(self, info->indirect_buffer, info->count_buffer)
+    auto * self = recording(internal);
+    track(self, info.indirect_buffer);
+    track(self, info.count_buffer);
     if (self->device->properties.implicit_features & ImplicitFeatureFlagBits::MESH_SHADER)
     {
         self->device->vkCmdDrawMeshTasksIndirectCountEXT(
             self->command_arena->vk_command_buffer,
-            self->device->hot_slot(info->indirect_buffer).vk_buffer,
-            info->offset,
-            self->device->hot_slot(info->count_buffer).vk_buffer,
-            info->count_offset,
-            info->max_count,
-            info->stride);
+            self->device->hot_slot(info.indirect_buffer).vk_buffer,
+            info.offset,
+            self->device->hot_slot(info.count_buffer).vk_buffer,
+            info.count_offset,
+            info.max_count,
+            info.stride);
     }
-    return DAXA_RESULT_SUCCESS;
 }
 
-void daxa_cmd_write_timestamp(daxa_CommandRecorder self, daxa_WriteTimestampInfo const * info)
+void CommandRecorder::write_timestamp(WriteTimestampInfo const & info)
 {
-    daxa_cmd_flush_barriers(self);
-    vkCmdWriteTimestamp2(
-        self->command_arena->vk_command_buffer,
-        info->pipeline_stage,
-        (**info->query_pool).vk_timeline_query_pool,
-        info->query_index);
+    auto * self = recording(internal);
+    auto * pool = checked_handle(self->device, info.query_pool);
+    if (info.query_index >= pool->info.query_count)
+        check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "invalid timestamp index");
+    flush_barriers(self);
+    vkCmdWriteTimestamp2(self->command_arena->vk_command_buffer, info.pipeline_stage.data, pool->vk_timeline_query_pool, info.query_index);
 }
 
-void daxa_cmd_reset_timestamps(daxa_CommandRecorder self, daxa_ResetTimestampsInfo const * info)
+void CommandRecorder::reset_timestamps(ResetTimestampsInfo const & info)
 {
-    daxa_cmd_flush_barriers(self);
-    vkCmdResetQueryPool(
-        self->command_arena->vk_command_buffer,
-        (**info->query_pool).vk_timeline_query_pool,
-        info->start_index,
-        info->count);
+    auto * self = recording(internal);
+    auto * pool = checked_handle(self->device, info.query_pool);
+    if (info.count == 0)
+        return;
+    if (info.start_index >= pool->info.query_count || info.count > pool->info.query_count - info.start_index)
+        check_result(DAXA_RESULT_RANGE_OUT_OF_BOUNDS, "invalid timestamp range");
+    flush_barriers(self);
+    vkCmdResetQueryPool(self->command_arena->vk_command_buffer, pool->vk_timeline_query_pool, info.start_index, info.count);
 }
 
-void daxa_cmd_begin_label(daxa_CommandRecorder self, daxa_CommandLabelInfo const * info)
+void CommandRecorder::begin_label(CommandLabelInfo const & info)
 {
-    daxa_cmd_flush_barriers(self);
+    auto * self = recording(internal);
+    flush_barriers(self);
     VkDebugUtilsLabelEXT const vk_debug_label_info{
         .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT,
         .pNext = {},
-        .pLabelName = info->name.data,
+        .pLabelName = info.name.c_str(),
         .color = {
-            info->label_color.x,
-            info->label_color.y,
-            info->label_color.z,
-            info->label_color.w},
+            info.label_color[0],
+            info.label_color[1],
+            info.label_color[2],
+            info.label_color[3]},
     };
 
     if ((self->device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
@@ -1196,23 +938,17 @@ void daxa_cmd_begin_label(daxa_CommandRecorder self, daxa_CommandLabelInfo const
     }
 }
 
-void daxa_cmd_end_label(daxa_CommandRecorder self)
+void CommandRecorder::end_label()
 {
-    daxa_cmd_flush_barriers(self);
+    auto * self = recording(internal);
+    flush_barriers(self);
     if ((self->device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE)
     {
         self->device->vkCmdEndDebugUtilsLabelEXT(self->command_arena->vk_command_buffer);
     }
 }
 
-void daxa_cmd_reset_assumed_state(daxa_CommandRecorder self)
-{
-    if (self->info.queue_type != DAXA_QUEUE_TYPE_TRANSFER)
-        self->device->gpu_sro_table.bind(self->command_arena->vk_command_buffer);
-    self->current_pipeline = {};
-}
-
-void daxa_cmd_flush_barriers(daxa_CommandRecorder self)
+static void flush_barriers(ImplCommandRecorder * self)
 {
     if (self->memory_barrier_batch_count > 0 || self->image_barrier_batch_count > 0)
     {
@@ -1235,104 +971,86 @@ void daxa_cmd_flush_barriers(daxa_CommandRecorder self)
     }
 }
 
-auto daxa_cmd_complete_current_commands(
-    daxa_CommandRecorder self,
-    daxa_ExecutableCommandList * out_executable_cmds) -> daxa_Result
+auto CommandRecorder::complete_current_commands() -> ExecutableCommandList
 {
-    DAXA_CHECK_UNCOMPLETED(self)
-    daxa_cmd_flush_barriers(self);
-    auto result = static_cast<daxa_Result>(vkEndCommandBuffer(self->command_arena->vk_command_buffer));
-    _DAXA_RETURN_IF_ERROR(result, result);
-
+    auto * self = recording(internal);
+    flush_barriers(self);
+    auto list = std::make_unique<ImplExecutableCommandList>();
+    check_result(static_cast<daxa_Result>(vkEndCommandBuffer(self->command_arena->vk_command_buffer)), "failed to finish command buffer");
+    list->device = self->device;
+    list->info = self->info;
+    list->command_arena = std::exchange(self->command_arena, nullptr);
     self->device->inc_child_refcnt();
-    *out_executable_cmds = new ImplExecutableCommandList{
-        .device = self->device,
-        .info = self->info,
-        .command_arena = self->command_arena,
-    };
-    self->current_pipeline = {};
-    self->command_arena = {};
-
-    return DAXA_RESULT_SUCCESS;
+    ExecutableCommandList result;
+    result.object = list.release();
+    return result;
 }
 
-auto daxa_cmd_info(daxa_CommandRecorder self) -> daxa_CommandRecorderInfo const *
-{
-    return &self->info;
-}
+auto CommandRecorder::info() const -> CommandRecorderInfo const & { return internal->info; }
 
-auto daxa_cmd_get_vk_command_buffer(daxa_CommandRecorder self) -> VkCommandBuffer
+auto Device::create_command_recorder(CommandRecorderInfo const & info) -> CommandRecorder
 {
-    return self->command_arena->vk_command_buffer;
-}
-
-auto daxa_cmd_get_vk_command_pool(daxa_CommandRecorder self) -> VkCommandPool
-{
-    return self->command_arena->vk_command_pool;
-}
-
-void daxa_destroy_command_recorder(daxa_CommandRecorder self)
-{
-    // CAUSED UB: EASILY CAUSED RECURSIVE SHARED LOCKING WHEN CALLING COLLECT GARBAGE OR SUBMIT WHILE THE THREAD OWNS AN ALIVE CMD RECORDER. THIS IS ILLEGAL IN C++!
-    // self->device->gpu_sro_table.lifetime_lock.unlock_shared();
-    self->dec_refcnt(
-        ImplCommandRecorder::zero_ref_callback,
-        self->device->instance);
-}
-
-auto daxa_dvc_create_command_recorder(daxa_Device device, daxa_CommandRecorderInfo const * info, daxa_CommandRecorder * out_cmd_list) -> daxa_Result
-{
-    ImplTransientCommandArena *cmd_arena = {};
-    daxa_Result result = device->commands.get_arena(device->vk_device, info->queue_type, device->queue_families[info->queue_type].vk_queue_type_index, cmd_arena);
-    _DAXA_RETURN_IF_ERROR(result, result);
-    defer {
-        if (result != DAXA_RESULT_SUCCESS)
-        {
-            device->commands.retire_arena(device->vk_device, cmd_arena);
-        }
-    };
-
-    VkCommandBufferBeginInfo const vk_command_buffer_begin_info{
+    if (queue_count(info.queue_type) == 0)
+        check_result(DAXA_RESULT_ERROR_INVALID_QUEUE, "no queue of requested type");
+    auto impl = std::make_unique<ImplCommandRecorder>();
+    impl->device = object;
+    impl->info = info;
+    auto const family = object->queue_families[static_cast<u32>(info.queue_type)].vk_queue_type_index;
+    check_result(object->commands.get_arena(object->vk_device, info.queue_type, family, impl->command_arena), "failed to allocate command arena");
+    auto const cmd = impl->command_arena->vk_command_buffer;
+    VkCommandBufferBeginInfo const begin{
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-        .pNext = nullptr,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-        .pInheritanceInfo = {},
     };
-    result = static_cast<daxa_Result>(vkBeginCommandBuffer(cmd_arena->vk_command_buffer, &vk_command_buffer_begin_info));
-    _DAXA_RETURN_IF_ERROR(result, result);
-
-    if (info->queue_type != DAXA_QUEUE_TYPE_TRANSFER)
-        device->gpu_sro_table.bind(cmd_arena->vk_command_buffer);
-
-    auto ret = ImplCommandRecorder{};
-    ret.device = device;
-    ret.info = *info;
-    ret.command_arena = cmd_arena;
-
-    if ((ret.device->instance->info.flags & InstanceFlagBits::DEBUG_UTILS) != InstanceFlagBits::NONE && ret.info.name.size != 0)
-    {
-        auto cmd_pool_name = ret.info.name;
-        VkDebugUtilsObjectNameInfoEXT const cmd_buffer_name_info{
-            .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
-            .pNext = nullptr,
-            .objectType = VK_OBJECT_TYPE_COMMAND_BUFFER,
-            .objectHandle = std::bit_cast<uint64_t>(ret.command_arena->vk_command_buffer),
-            .pObjectName = cmd_pool_name.data,
-        };
-        ret.device->vkSetDebugUtilsObjectNameEXT(ret.device->vk_device, &cmd_buffer_name_info);
-    }
-    // CAUSED UB: EASILY CAUSED RECURSIVE SHARED LOCKING WHEN CALLING COLLECT GARBAGE OR SUBMIT WHILE THE THREAD OWNS AN ALIVE CMD RECORDER. THIS IS ILLEGAL IN C++!
-    // ret.device->gpu_sro_table.lifetime_lock.lock_shared();
-    ret.ref_count = 1;
-    device->inc_child_refcnt();
-    *out_cmd_list = new ImplCommandRecorder{};
-    **out_cmd_list = std::move(ret);
-    return DAXA_RESULT_SUCCESS;
+    check_result(static_cast<daxa_Result>(vkBeginCommandBuffer(cmd, &begin)), "failed to begin command buffer");
+    if (info.queue_type != QueueType::TRANSFER)
+        object->gpu_sro_table.bind(cmd);
+    object->name_object(VK_OBJECT_TYPE_COMMAND_BUFFER, std::bit_cast<u64>(cmd), info.name);
+    object->inc_child_refcnt();
+    CommandRecorder recorder;
+    recorder.internal = impl.release();
+    return recorder;
 }
 
-/// --- End API Functions ---
+void CommandRecorder::trace_rays(TraceRaysInfo const & info)
+{
+    check_result(detail::record_trace_rays(recording(internal), info), "failed to trace rays");
+}
 
-/// --- Begin Internals ---
+void CommandRecorder::trace_rays_indirect(TraceRaysIndirectInfo const & info)
+{
+    check_result(detail::record_trace_rays(recording(internal), info), "failed to trace rays indirectly");
+}
+
+CommandRecorder::CommandRecorder(CommandRecorder && other) : internal(std::exchange(other.internal, nullptr)) {}
+
+auto CommandRecorder::operator=(CommandRecorder && other) -> CommandRecorder &
+{
+    CommandRecorder temp(std::move(other));
+    std::swap(internal, temp.internal);
+    return *this;
+}
+
+CommandRecorder::~CommandRecorder()
+{
+    if (internal)
+        internal->dec_refcnt(ImplCommandRecorder::zero_ref_callback, internal->device->instance);
+}
+
+RenderCommandRecorder::RenderCommandRecorder(RenderCommandRecorder && other) : internal(std::exchange(other.internal, nullptr)) {}
+
+auto RenderCommandRecorder::operator=(RenderCommandRecorder && other) -> RenderCommandRecorder &
+{
+    RenderCommandRecorder temp(std::move(other));
+    std::swap(internal, temp.internal);
+    return *this;
+}
+
+RenderCommandRecorder::~RenderCommandRecorder()
+{
+    if (internal)
+        internal->dec_refcnt(ImplCommandRecorder::zero_ref_callback, internal->device->instance);
+}
 
 void ImplCommandRecorder::zero_ref_callback(ImplHandle const * handle)
 {

@@ -4,7 +4,6 @@
 #include "types.h"
 #include "sync.h"
 #include "gpu_resources.h"
-#include "command_recorder.h"
 
 typedef struct
 {
@@ -262,13 +261,6 @@ daxa_dvc_blas_device_address(daxa_Device device, daxa_BlasId blas, daxa_DeviceAd
 
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_buffer_device_address_to_buffer(daxa_Device device, daxa_DeviceAddress address, daxa_BufferOffsetPair * out_buffer_offset_pair);
-
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_command_recorder(daxa_Device device, daxa_CommandRecorderInfo const * info, daxa_CommandRecorder * out_command_list);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_event(daxa_Device device, daxa_EventInfo const * info, daxa_Event * out_event);
-DAXA_NO_DISCARD daxa_Result
-daxa_dvc_create_timeline_query_pool(daxa_Device device, daxa_TimelineQueryPoolInfo const * info, daxa_TimelineQueryPool * out_timeline_query_pool);
 
 DAXA_NO_DISCARD daxa_Result
 daxa_dvc_copy_memory_to_image(daxa_Device device, daxa_MemoryToImageCopyInfo const * info);

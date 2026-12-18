@@ -78,7 +78,7 @@ static auto run_explicit(hs::Device & device, Triangle const & scene) -> bool
     auto const descriptions = std::array{hs::TlasInstanceInfo{.data = device.device_address(instances).value(), .count = scene.instance_count}};
     auto const blas_build = hs::BlasBuildInfo{
         .dst_blas = blas,
-        .geometries = hs::Span<hs::BlasTriangleGeometryInfo const>{triangles},
+        .geometries = std::span<hs::BlasTriangleGeometryInfo const>{triangles},
         .scratch_data = address,
     };
     auto const tlas_build = hs::TlasBuildInfo{.dst_tlas = tlas, .instances = descriptions, .scratch_data = address};
@@ -235,7 +235,7 @@ auto main(int argc, char ** argv) -> int
 
     auto const vertices = upload_triangle(device, 0.f);
     auto const triangles = triangle_geometry(device.device_address(vertices).value());
-    auto const blas_sizes = device.blas_build_sizes({.geometries = hs::Span<hs::BlasTriangleGeometryInfo const>{triangles}});
+    auto const blas_sizes = device.blas_build_sizes({.geometries = std::span<hs::BlasTriangleGeometryInfo const>{triangles}});
     auto const instance_count = materials ? 2u : 1u;
     auto const width = instance_count + 1;
     auto const tlas_sizes = device.tlas_build_sizes({.instances = std::array{hs::TlasInstanceInfo{.count = instance_count}}});

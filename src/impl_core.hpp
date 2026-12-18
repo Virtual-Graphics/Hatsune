@@ -88,16 +88,17 @@ inline auto make_subresource_layers(daxa_ImageArraySlice const & slice, VkImageA
     return make_subresource_layers(*r_cast<ImageArraySlice const *>(&slice), aspect);
 }
 
-void daxa_as_build_info_to_vk(
-    daxa_Device device,
-    daxa_TlasBuildInfo const * tlas_infos,
-    usize tlas_count,
-    daxa_BlasBuildInfo const * blas_infos,
-    usize blas_count,
-    std::vector<VkAccelerationStructureBuildGeometryInfoKHR> & vk_build_geometry_infos,
-    std::vector<VkAccelerationStructureGeometryKHR> & vk_geometry_infos,
-    std::vector<u32> & primitive_counts,
-    std::vector<u32 const *> & primitive_counts_ptrs);
+// Owns all arrays referenced by the Vulkan build descriptions for the duration of a call.
+struct AccelerationStructureBuildBatch
+{
+    std::vector<VkAccelerationStructureBuildGeometryInfoKHR> builds;
+    std::vector<VkAccelerationStructureGeometryKHR> geometries;
+    std::vector<u32> primitive_counts;
+
+    AccelerationStructureBuildBatch(ImplDevice const & device, BuildAccelerationStructuresInfo const & info);
+    AccelerationStructureBuildBatch(AccelerationStructureBuildBatch const &) = delete;
+    auto operator=(AccelerationStructureBuildBatch const &) -> AccelerationStructureBuildBatch & = delete;
+};
 
 // --- End Helpers ---
 
@@ -107,6 +108,14 @@ namespace hatsune
     {
         constexpr u32 offsets[] = {0, 1, 1 + MAX_COMPUTE_QUEUE_COUNT};
         return offsets[static_cast<u32>(queue.type)] + queue.index;
+    }
+
+    auto checked_handle(ImplDevice const * device, auto const & handle)
+    {
+        auto * impl = handle.get();
+        if (!impl || impl->device != device)
+            check_result(DAXA_RESULT_ERROR_INVALID_POINTER_PARAMETER, "handle is empty or belongs to another device");
+        return impl;
     }
 
     struct ImplHandle

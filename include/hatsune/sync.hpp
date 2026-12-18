@@ -88,8 +88,8 @@ namespace hatsune
 
     struct EventSignalInfo
     {
-        hatsune::Span<BarrierInfo const> barriers = {};
-        hatsune::Span<ImageBarrierInfo const> image_barriers = {};
+        std::span<BarrierInfo const> barriers = {};
+        std::span<ImageBarrierInfo const> image_barriers = {};
         Event & event;
     };
 

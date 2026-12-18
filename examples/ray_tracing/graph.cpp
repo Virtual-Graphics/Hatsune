@@ -20,7 +20,7 @@ auto run_graph(hs::Device & device, Triangle const & scene, bool persistent) -> 
         auto const triangles = triangle_geometry(ti.device_address(vertices).value());
         auto const build = hs::BlasBuildInfo{
             .dst_blas = ti.id(blas),
-            .geometries = hs::Span<hs::BlasTriangleGeometryInfo const>{triangles},
+            .geometries = std::span<hs::BlasTriangleGeometryInfo const>{triangles},
             .scratch_data = scene.aligned_scratch(ti.device_address(scratch).value()),
         };
         ti.recorder.build_acceleration_structures({.blas_build_infos = std::array{build}});

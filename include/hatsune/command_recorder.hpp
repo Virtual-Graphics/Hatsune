@@ -198,7 +198,7 @@ namespace hatsune
 
     struct DrawIndirectInfo
     {
-        BufferId draw_command_buffer = {};
+        BufferId indirect_buffer = {};
         usize indirect_buffer_offset = {};
         u32 draw_count = 1;
         u32 draw_command_stride = {};
@@ -207,8 +207,8 @@ namespace hatsune
 
     struct DrawIndirectCountInfo
     {
-        BufferId draw_command_buffer = {};
-        usize indirect_buffer = {};
+        BufferId indirect_buffer = {};
+        usize indirect_buffer_offset = {};
         BufferId count_buffer = {};
         usize count_buffer_offset = {};
         u32 max_draw_count = static_cast<u32>(std::numeric_limits<u16>::max());
@@ -220,11 +220,6 @@ namespace hatsune
     {
         Event & event;
         PipelineStageFlags stage = {};
-    };
-
-    struct WaitEventInfo
-    {
-        hatsune::Span<Event const> events = {};
     };
 
     struct WriteTimestampInfo
@@ -263,8 +258,8 @@ namespace hatsune
 
     struct BuildAccelerationStructuresInfo
     {
-        hatsune::Span<TlasBuildInfo const> tlas_build_infos = {};
-        hatsune::Span<BlasBuildInfo const> blas_build_infos = {};
+        std::span<TlasBuildInfo const> tlas_build_infos = {};
+        std::span<BlasBuildInfo const> blas_build_infos = {};
     };
 
     struct ExecutableCommandList : ManagedPtr<ImplExecutableCommandList>
@@ -367,7 +362,7 @@ namespace hatsune
         /// @param info parameters.
         void pipeline_image_barrier(ImageBarrierInfo const & info);
         void signal_event(EventSignalInfo const & info);
-        void wait_events(hatsune::Span<EventWaitInfo const> const & infos);
+        void wait_events(std::span<EventWaitInfo const> infos);
         void wait_event(EventWaitInfo const & info);
         void reset_event(ResetEventInfo const & info);
 

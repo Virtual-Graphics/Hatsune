@@ -297,7 +297,7 @@ namespace hatsune
         bool update = false;
         TlasId src_tlas = {};
         TlasId dst_tlas = {};
-        Span<TlasInstanceInfo const> instances = {};
+        std::span<TlasInstanceInfo const> instances = {};
         DeviceAddress scratch_data = {};
     };
 
@@ -307,9 +307,9 @@ namespace hatsune
         bool update = false;
         BlasId src_blas = {};
         BlasId dst_blas = {};
-        Variant<
-            Span<BlasTriangleGeometryInfo const>,
-            Span<BlasAabbGeometryInfo const>>
+        std::variant<
+            std::span<BlasTriangleGeometryInfo const>,
+            std::span<BlasAabbGeometryInfo const>>
             geometries;
         DeviceAddress scratch_data = {};
     };

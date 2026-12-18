@@ -26,7 +26,7 @@ static void write_shader(char const * path, char const * fields, char const * ma
 
 static auto incompatible(hs::PipelineReloadResult const & result, std::string_view stage) -> bool
 {
-    if (auto const * error = hs::get_if<hs::PipelineReloadError>(&result))
+    if (auto const * error = std::get_if<hs::PipelineReloadError>(&result))
     {
         std::cout << error->message << '\n';
         return error->message.contains("incompatible Slang push-data layout") && error->message.contains(stage);
@@ -57,7 +57,7 @@ auto main() -> int
         return 1;
     std::this_thread::sleep_for(260ms);
     write_shader(compute_file, baseline, "39");
-    if (!hs::holds_alternative<hs::PipelineReloadSuccess>(manager.reload_all()) || !result.value()->is_valid())
+    if (!std::holds_alternative<hs::PipelineReloadSuccess>(manager.reload_all()) || !result.value()->is_valid())
         return 1;
 
     auto const & pipeline = *result.value();

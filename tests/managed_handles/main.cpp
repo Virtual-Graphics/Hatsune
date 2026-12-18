@@ -55,8 +55,16 @@ auto main() -> int
     timeline.signal_value(23);
     auto recorder = device.create_command_recorder({.name = "recorder"});
     auto const buffer = device.create_buffer_from_memory_block({.buffer_info = {.size = 64}, .memory_block = memory});
+    recorder.reset_timestamps({.query_pool = queries, .start_index = 1, .count = 1});
     recorder.write_timestamp({.query_pool = queries, .pipeline_stage = hs::PipelineStageFlagBits::TOP_OF_PIPE, .query_index = 1});
     recorder.clear_buffer({.buffer = buffer, .size = 64, .clear_value = 39});
+    std::array const barriers{hs::BarrierInfo{.src_access = hs::AccessConsts::TRANSFER_WRITE, .dst_access = hs::AccessConsts::TRANSFER_READ}};
+    hs::EventSignalInfo const dependency{.barriers = barriers, .event = event};
+    recorder.signal_event(dependency);
+    recorder.wait_event(dependency);
+    auto const readback = device.create_buffer({.size = 64, .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_RANDOM});
+    recorder.copy_buffer_to_buffer({.src_buffer = buffer, .dst_buffer = readback, .size = 64});
+    recorder.reset_event({.event = event, .stage = hs::PipelineStageFlagBits::TRANSFER});
     recorder.destroy_buffer_deferred(buffer);
     auto commands = recorder.complete_current_commands();
     if (!check_ownership(commands) || recorder.info().name.view() != "recorder")
@@ -75,6 +83,9 @@ auto main() -> int
     binary = {};
     if (!device.wait_on_submit({.queue_submit_index = last}) || !device.wait_on_submit({.queue_submit_index = last, .timeout = 0}))
         return 1;
+    if (*device.buffer_host_address_as<hs::u32>(readback).value() != 39)
+        return 1;
+    device.destroy_buffer(readback);
     auto const completed = queries.get_query_results(1, 1);
     if (completed.size() != 2 || !completed[1])
         return 1;

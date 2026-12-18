@@ -164,9 +164,9 @@ namespace hatsune
     void auto_complete_pipeline_name(T & info)
     {
         // For compute pipelines, insert a default name based on filename and entry.
-        if (hatsune::holds_alternative<hatsune::ShaderFile>(info.source) && info.name.empty())
+        if (std::holds_alternative<hatsune::ShaderFile>(info.source) && info.name.empty())
         {
-            auto const & shader_file = hatsune::get<hatsune::ShaderFile>(info.source);
+            auto const & shader_file = std::get<hatsune::ShaderFile>(info.source);
             info.name = (shader_file.path.string() + "::") + info.entry_point.value();
         }
     }
@@ -1636,7 +1636,7 @@ namespace hatsune
         std::vector<u32> spirv = {};
         {
             ShaderCode code;
-            if (auto const * shader_source = hatsune::get_if<ShaderFile>(&shader_info.source))
+            if (auto const * shader_source = std::get_if<ShaderFile>(&shader_info.source))
             {
                 if (shader_source->path.extension() != ".slang")
                 {
@@ -1662,7 +1662,7 @@ namespace hatsune
                 // Let Slang resolve nested includes and report the files for hot reload.
                 code.string = "#include \"" + ret.value().generic_string() + "\"\n";
             }
-            else if (auto const * source = hatsune::get_if<ShaderCode>(&shader_info.source))
+            else if (auto const * source = std::get_if<ShaderCode>(&shader_info.source))
             {
                 code = *source;
             }
@@ -1755,7 +1755,7 @@ namespace hatsune
         {
             name = debug_name_opt;
         }
-        else if (auto const * shader_file = hatsune::get_if<ShaderFile>(&shader_info.source))
+        else if (auto const * shader_file = std::get_if<ShaderFile>(&shader_info.source))
         {
             name = shader_file->path.string();
         }

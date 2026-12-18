@@ -839,90 +839,27 @@ auto daxa_dvc_image_memory_requirements(daxa_Device self, daxa_ImageInfo const *
     return mem_requirements.memoryRequirements;
 }
 
-auto daxa_dvc_get_tlas_build_sizes(
-    daxa_Device self,
-    daxa_TlasBuildInfo const * build_info,
-    daxa_AccelerationStructureBuildSizesInfo * out)
-    -> daxa_Result
+static auto build_sizes(ImplDevice const & device, BuildAccelerationStructuresInfo const & info) -> AccelerationStructureBuildSizesInfo
 {
-    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING);
-    }
-    std::vector<VkAccelerationStructureBuildGeometryInfoKHR> vk_build_geometry_infos = {};
-    std::vector<VkAccelerationStructureGeometryKHR> vk_geometry_infos = {};
-    std::vector<u32> primitive_counts = {};
-    std::vector<u32 const *> primitive_counts_ptrs = {};
-    daxa_as_build_info_to_vk(
-        self,
-        build_info, // tlas array
-        1,          // tlas array size
-        nullptr,    // blas array
-        0,          // blas array size
-        vk_build_geometry_infos,
-        vk_geometry_infos,
-        primitive_counts,
-        primitive_counts_ptrs);
-    VkAccelerationStructureBuildSizesInfoKHR vk_acceleration_structure_build_sizes_info_khr = {
-        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR,
-        .pNext = nullptr,
-        .accelerationStructureSize = {},
-        .updateScratchSize = {},
-        .buildScratchSize = {},
-    };
-    self->vkGetAccelerationStructureBuildSizesKHR(
-        self->vk_device,
-        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-        vk_build_geometry_infos.data(),
-        primitive_counts.data(),
-        &vk_acceleration_structure_build_sizes_info_khr);
-    out->acceleration_structure_size = vk_acceleration_structure_build_sizes_info_khr.accelerationStructureSize;
-    out->build_scratch_size = vk_acceleration_structure_build_sizes_info_khr.buildScratchSize;
-    out->update_scratch_size = vk_acceleration_structure_build_sizes_info_khr.updateScratchSize;
-    return DAXA_RESULT_SUCCESS;
+    if ((device.properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
+        check_result(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, "acceleration structures not enabled");
+    AccelerationStructureBuildBatch const batch{device, info};
+    VkAccelerationStructureBuildSizesInfoKHR sizes{.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+    device.vkGetAccelerationStructureBuildSizesKHR(device.vk_device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                                                   batch.builds.data(), batch.primitive_counts.data(), &sizes);
+    return {.acceleration_structure_size = sizes.accelerationStructureSize,
+            .update_scratch_size = sizes.updateScratchSize,
+            .build_scratch_size = sizes.buildScratchSize};
 }
 
-auto daxa_dvc_get_blas_build_sizes(
-    daxa_Device self,
-    daxa_BlasBuildInfo const * build_info,
-    daxa_AccelerationStructureBuildSizesInfo * out)
-    -> daxa_Result
+auto Device::tlas_build_sizes(TlasBuildInfo const & info) -> AccelerationStructureBuildSizesInfo
 {
-    if ((self->properties.implicit_features & ImplicitFeatureFlagBits::ACCELERATION_STRUCTURE) == ImplicitFeatureFlagBits::NONE)
-    {
-        _DAXA_RETURN_IF_ERROR(DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING, DAXA_RESULT_INVALID_WITHOUT_ENABLING_RAY_TRACING);
-    }
-    std::vector<VkAccelerationStructureBuildGeometryInfoKHR> vk_build_geometry_infos = {};
-    std::vector<VkAccelerationStructureGeometryKHR> vk_geometry_infos = {};
-    std::vector<u32> primitive_counts = {};
-    std::vector<u32 const *> primitive_counts_ptrs = {};
-    daxa_as_build_info_to_vk(
-        self,
-        nullptr,    // tlas array
-        0,          // tlas array size
-        build_info, // blas array
-        1,          // blas array size
-        vk_build_geometry_infos,
-        vk_geometry_infos,
-        primitive_counts,
-        primitive_counts_ptrs);
-    VkAccelerationStructureBuildSizesInfoKHR vk_acceleration_structure_build_sizes_info_khr = {
-        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR,
-        .pNext = nullptr,
-        .accelerationStructureSize = {},
-        .updateScratchSize = {},
-        .buildScratchSize = {},
-    };
-    self->vkGetAccelerationStructureBuildSizesKHR(
-        self->vk_device,
-        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-        vk_build_geometry_infos.data(),
-        primitive_counts.data(),
-        &vk_acceleration_structure_build_sizes_info_khr);
-    out->acceleration_structure_size = vk_acceleration_structure_build_sizes_info_khr.accelerationStructureSize;
-    out->build_scratch_size = vk_acceleration_structure_build_sizes_info_khr.buildScratchSize;
-    out->update_scratch_size = vk_acceleration_structure_build_sizes_info_khr.updateScratchSize;
-    return DAXA_RESULT_SUCCESS;
+    return build_sizes(*object, {.tlas_build_infos = {&info, 1}});
+}
+
+auto Device::blas_build_sizes(BlasBuildInfo const & info) -> AccelerationStructureBuildSizesInfo
+{
+    return build_sizes(*object, {.blas_build_infos = {&info, 1}});
 }
 
 auto daxa_dvc_create_buffer(daxa_Device self, daxa_BufferInfo const * info, daxa_BufferId * out_id) -> daxa_Result

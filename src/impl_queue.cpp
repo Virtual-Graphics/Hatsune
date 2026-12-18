@@ -81,14 +81,6 @@ namespace hatsune
 
     namespace
     {
-        auto checked_handle(ImplDevice const * device, auto const & handle)
-        {
-            auto * impl = handle.get();
-            if (!impl || impl->device != device)
-                check_result(DAXA_RESULT_ERROR_INVALID_POINTER_PARAMETER, "queue handle is empty or belongs to another device");
-            return impl;
-        }
-
         auto semaphore_info(VkSemaphore semaphore, u64 value = 0) -> VkSemaphoreSubmitInfo
         {
             return {
@@ -117,16 +109,8 @@ namespace hatsune
 
         void retire_resources(Device & device, ImplTransientCommandArena & arena)
         {
-            for (auto [id, kind] : arena.deferred_destructions)
-            {
-                switch (kind)
-                {
-                case DEFERRED_DESTRUCTION_BUFFER_INDEX: device.destroy(std::bit_cast<BufferId>(id)); break;
-                case DEFERRED_DESTRUCTION_IMAGE_INDEX: device.destroy(std::bit_cast<ImageId>(id)); break;
-                case DEFERRED_DESTRUCTION_IMAGE_VIEW_INDEX: device.destroy(std::bit_cast<ImageViewId>(id)); break;
-                case DEFERRED_DESTRUCTION_SAMPLER_INDEX: device.destroy(std::bit_cast<SamplerId>(id)); break;
-                }
-            }
+            for (auto const & id : arena.deferred_destructions)
+                std::visit([&](auto resource) { device.destroy(resource); }, id);
             arena.deferred_destructions.clear();
         }
     } // namespace
@@ -148,7 +132,7 @@ namespace hatsune
         for (auto const & list : info.command_lists)
         {
             auto const * impl = checked_handle(object, list);
-            if (static_cast<QueueType>(impl->info.queue_type) != info.queue.type)
+            if (impl->info.queue_type != info.queue.type)
                 check_result(DAXA_RESULT_ERROR_CMD_LIST_SUBMIT_QUEUE_TYPE_MISMATCH, "command list recorded for a different queue type");
             validate_resources(*this, *impl->command_arena);
             commands.push_back({
