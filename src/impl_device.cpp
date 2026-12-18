@@ -2038,34 +2038,9 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
     self->instance = instance;
     self->info = std::bit_cast<DeviceInfo>(info);
 
-    // Verify DeviceOptions:
-    if (self->info.max_allowed_buffers > GpuResourcePool<>::MAX_RESOURCE_COUNT || self->info.max_allowed_buffers == 0)
-    {
-        result = DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_BUFFER_COUNT;
-    }
+    DescriptorHeapLayout heap_layout = {};
+    result = heap_layout.plan(instance, self->info);
     _DAXA_RETURN_IF_ERROR(result, result)
-
-    if (self->info.max_allowed_images > GpuResourcePool<>::MAX_RESOURCE_COUNT || self->info.max_allowed_images == 0)
-    {
-        result = DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_IMAGE_COUNT;
-    }
-    _DAXA_RETURN_IF_ERROR(result, result)
-
-    if (self->info.max_allowed_samplers > GpuResourcePool<>::MAX_RESOURCE_COUNT || self->info.max_allowed_samplers == 0)
-    {
-        result = DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_SAMPLER_COUNT;
-    }
-    _DAXA_RETURN_IF_ERROR(result, result)
-
-    if ((properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) != 0)
-    {
-        if (self->info.max_allowed_acceleration_structures > GpuResourcePool<>::MAX_RESOURCE_COUNT ||
-            self->info.max_allowed_acceleration_structures == 0)
-        {
-            result = DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_ACCELERATION_STRUCTURE_COUNT;
-        }
-        _DAXA_RETURN_IF_ERROR(result, result)
-    }
 
     // Queue Selection and Verification
     u32 vk_queue_request_count = {};
@@ -2725,7 +2700,7 @@ auto daxa_ImplDevice::create_2(daxa_Instance instance, daxa_DeviceInfo2 const & 
         }
     }
 
-    result = self->gpu_sro_table.initialize(self);
+    result = self->gpu_sro_table.initialize(self, heap_layout);
     _DAXA_RETURN_IF_ERROR(result, result)
 
     result = static_cast<daxa_Result>(vkEndCommandBuffer(init_cmd_buffer));

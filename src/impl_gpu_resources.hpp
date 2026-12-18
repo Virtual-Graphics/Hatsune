@@ -414,6 +414,19 @@ namespace hatsune
         }
     };
 
+    // Preflight the same layout for physical-device selection and actual allocation.
+    struct DescriptorHeapLayout
+    {
+        using Mappings = std::array<VkDescriptorSetAndBindingMappingEXT, 6>;
+        Mappings mappings = {};
+        VkPhysicalDeviceDescriptorHeapPropertiesEXT props{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT};
+        u64 resource_end = 0;
+        u64 sampler_end = 0;
+        bool has_as = false;
+
+        auto plan(daxa_Instance instance, DeviceInfo const & info) -> daxa_Result;
+    };
+
     struct GPUShaderResourceTable
     {
         std::shared_mutex lifetime_lock = {};
@@ -438,10 +451,10 @@ namespace hatsune
         PFN_vkCmdBindResourceHeapEXT bind_resources = {};
         PFN_vkCmdBindSamplerHeapEXT bind_samplers = {};
         PFN_vkCmdPushDataEXT push_data = {};
-        std::array<VkDescriptorSetAndBindingMappingEXT, 6> mappings = {};
+        DescriptorHeapLayout::Mappings mappings = {};
         VkShaderDescriptorSetAndBindingMappingInfoEXT shader_mapping = {};
 
-        auto initialize(daxa_Device owner) -> daxa_Result;
+        auto initialize(daxa_Device owner, DescriptorHeapLayout const & layout) -> daxa_Result;
         void cleanup();
         void bind(VkCommandBuffer commands) const;
         auto write_buffer(u32 index, VkDeviceAddress address, VkDeviceSize size) const -> daxa_Result;

@@ -8,7 +8,7 @@ Hatsune 是面向 Vulkan 1.4 的 C++23 框架。公共接口只有 C++，源码�
 
 Graphics 和 Compute 使用 **Shader Object**，Ray Tracing 使用专用 `VkPipeline` 和 SBT。三者共享 Bindless 描述符堆、Buffer Device Address 和 Push Data。TaskGraph 可以调度计算、复制、加速结构构建与光追。详见[迁移进度](HATSUNE.md)。
 
-运行设备必须支持 Vulkan 1.4、`VK_EXT_descriptor_heap`（至少 256 字节 Push Data）、`VK_EXT_shader_object` 和 Shader Draw Parameters；不提供旧描述符集或传统图形、计算管线回退。光追按设备能力单独检测。
+运行设备必须支持 Vulkan 1.4、`VK_EXT_descriptor_heap`（至少 256 字节 Push Data）、`VK_EXT_shader_object` 和 Shader Draw Parameters；不提供旧描述符集或传统图形、计算管线回退。光追按设备能力单独检测。`try_choose_device()` 与创建设备共用同一套堆布局检查：`DeviceInfo::max_allowed_*` 受资源 ID 位宽和实际堆容量约束，不再受传统描述符集上限约束。
 
 ## 构建与运行
 

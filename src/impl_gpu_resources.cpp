@@ -55,26 +55,26 @@ namespace hatsune
         }
     }
 
-    auto GPUShaderResourceTable::initialize(daxa_Device owner) -> daxa_Result
+    auto DescriptorHeapLayout::plan(daxa_Instance instance, DeviceInfo const & info) -> daxa_Result
     {
-        device = owner->vk_device;
-        allocator = owner->vma_allocator;
-        write_resources = r_cast<PFN_vkWriteResourceDescriptorsEXT>(vkGetDeviceProcAddr(device, "vkWriteResourceDescriptorsEXT"));
-        write_samplers = r_cast<PFN_vkWriteSamplerDescriptorsEXT>(vkGetDeviceProcAddr(device, "vkWriteSamplerDescriptorsEXT"));
-        bind_resources = r_cast<PFN_vkCmdBindResourceHeapEXT>(vkGetDeviceProcAddr(device, "vkCmdBindResourceHeapEXT"));
-        bind_samplers = r_cast<PFN_vkCmdBindSamplerHeapEXT>(vkGetDeviceProcAddr(device, "vkCmdBindSamplerHeapEXT"));
-        push_data = r_cast<PFN_vkCmdPushDataEXT>(vkGetDeviceProcAddr(device, "vkCmdPushDataEXT"));
-        if (!write_resources || !write_samplers || !bind_resources || !bind_samplers || !push_data)
-            return DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
+        auto const index = info.physical_device_index;
+        auto const physical_device = instance->device_internals[index].vk_handle;
+        has_as = (instance->device_properties[index].implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) != 0;
+        auto const valid_count = [](u32 count) { return count > 0 && count <= GpuResourcePool<>::MAX_RESOURCE_COUNT; };
+        if (!valid_count(info.max_allowed_buffers))
+            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_BUFFER_COUNT;
+        if (!valid_count(info.max_allowed_images))
+            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_IMAGE_COUNT;
+        if (!valid_count(info.max_allowed_samplers))
+            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_SAMPLER_COUNT;
+        if (has_as && !valid_count(info.max_allowed_acceleration_structures))
+            return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_ACCELERATION_STRUCTURE_COUNT;
 
-        VkPhysicalDeviceDescriptorHeapPropertiesEXT props{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT};
         VkPhysicalDeviceProperties2 properties{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &props};
-        vkGetPhysicalDeviceProperties2(owner->vk_physical_device, &properties);
+        vkGetPhysicalDeviceProperties2(physical_device, &properties);
         if (props.maxPushDataSize < hatsune::MAX_PUSH_DATA_SIZE)
             return DAXA_RESULT_ERROR_FEATURE_NOT_PRESENT;
 
-        auto const & info = owner->info;
-        bool const has_as = (owner->properties.implicit_features & DAXA_IMPLICIT_FEATURE_FLAG_ACCELERATION_STRUCTURE) != 0;
         // Keep the Slang set/binding decorations as a portable SPIR-V ABI. They are
         // mapped at shader creation, never backed by a VkDescriptorSet or a layout.
         auto map = [&](u32 binding, u64 & end, u32 count, u64 size, u64 alignment, VkSpirvResourceTypeFlagsEXT mask)
@@ -92,7 +92,7 @@ namespace hatsune
                 .sourceData = {.constantOffset = {.heapOffset = static_cast<u32>(offset), .heapArrayStride = static_cast<u32>(stride)}},
             };
         };
-        u64 resource_end = 0, sampler_end = 0;
+        resource_end = sampler_end = 0;
         auto const buffer_mask = VK_SPIRV_RESOURCE_TYPE_READ_ONLY_STORAGE_BUFFER_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT;
         map(DAXA_STORAGE_BUFFER_BINDING, resource_end, info.max_allowed_buffers, props.bufferDescriptorSize, props.bufferDescriptorAlignment, buffer_mask);
         map(DAXA_STORAGE_IMAGE_BINDING, resource_end, info.max_allowed_images, props.imageDescriptorSize, props.imageDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_READ_WRITE_IMAGE_BIT_EXT | VK_SPIRV_RESOURCE_TYPE_READ_ONLY_IMAGE_BIT_EXT);
@@ -102,23 +102,42 @@ namespace hatsune
         if (has_as)
         {
             auto const descriptor_size = r_cast<PFN_vkGetPhysicalDeviceDescriptorSizeEXT>(
-                vkGetInstanceProcAddr(owner->instance->vk_instance, "vkGetPhysicalDeviceDescriptorSizeEXT"));
+                vkGetInstanceProcAddr(instance->vk_instance, "vkGetPhysicalDeviceDescriptorSizeEXT"));
             if (!descriptor_size)
                 return DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
-            auto const size = descriptor_size(owner->vk_physical_device, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
+            auto const size = descriptor_size(physical_device, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
             map(DAXA_ACCELERATION_STRUCTURE_BINDING, resource_end, info.max_allowed_acceleration_structures, size,
                 props.bufferDescriptorAlignment, VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT);
         }
-        shader_mapping = {
-            .sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
-            .mappingCount = has_as ? 6u : 5u,
-            .pMappings = mappings.data(),
-        };
         resource_end = align_up(resource_end, std::max(props.bufferDescriptorAlignment, props.imageDescriptorAlignment));
         if (resource_end > UINT32_MAX || resource_end + props.minResourceHeapReservedRange > props.maxResourceHeapSize)
             return DAXA_RESULT_ERROR_OUT_OF_DEVICE_MEMORY;
         if (sampler_end > UINT32_MAX || sampler_end + props.minSamplerHeapReservedRange > props.maxSamplerHeapSize)
             return DAXA_RESULT_DEVICE_DOES_NOT_SUPPORT_SAMPLER_COUNT;
+
+        return DAXA_RESULT_SUCCESS;
+    }
+
+    auto GPUShaderResourceTable::initialize(daxa_Device owner, DescriptorHeapLayout const & layout) -> daxa_Result
+    {
+        device = owner->vk_device;
+        allocator = owner->vma_allocator;
+        write_resources = r_cast<PFN_vkWriteResourceDescriptorsEXT>(vkGetDeviceProcAddr(device, "vkWriteResourceDescriptorsEXT"));
+        write_samplers = r_cast<PFN_vkWriteSamplerDescriptorsEXT>(vkGetDeviceProcAddr(device, "vkWriteSamplerDescriptorsEXT"));
+        bind_resources = r_cast<PFN_vkCmdBindResourceHeapEXT>(vkGetDeviceProcAddr(device, "vkCmdBindResourceHeapEXT"));
+        bind_samplers = r_cast<PFN_vkCmdBindSamplerHeapEXT>(vkGetDeviceProcAddr(device, "vkCmdBindSamplerHeapEXT"));
+        push_data = r_cast<PFN_vkCmdPushDataEXT>(vkGetDeviceProcAddr(device, "vkCmdPushDataEXT"));
+        if (!write_resources || !write_samplers || !bind_resources || !bind_samplers || !push_data)
+            return DAXA_RESULT_ERROR_EXTENSION_NOT_PRESENT;
+
+        auto const & info = owner->info;
+        auto const & props = layout.props;
+        mappings = layout.mappings;
+        shader_mapping = {
+            .sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
+            .mappingCount = layout.has_as ? 6u : 5u,
+            .pMappings = mappings.data(),
+        };
 
         // The driver owns the tail of each heap; no resource ID can address it.
         auto allocate = [&](Heap & heap, u64 end, u64 reserved, u64 alignment) -> daxa_Result
@@ -149,9 +168,9 @@ namespace hatsune
             heap.binding.reservedRangeSize = reserved;
             return DAXA_RESULT_SUCCESS;
         };
-        auto result = allocate(resources, resource_end, props.minResourceHeapReservedRange, props.resourceHeapAlignment);
+        auto result = allocate(resources, layout.resource_end, props.minResourceHeapReservedRange, props.resourceHeapAlignment);
         _DAXA_RETURN_IF_ERROR(result, result);
-        result = allocate(samplers, sampler_end, props.minSamplerHeapReservedRange, props.samplerHeapAlignment);
+        result = allocate(samplers, layout.sampler_end, props.minSamplerHeapReservedRange, props.samplerHeapAlignment);
         _DAXA_RETURN_IF_ERROR(result, result);
 
         auto init_slots = [](auto & pool, u32 count)
@@ -162,7 +181,7 @@ namespace hatsune
         init_slots(buffer_slots, info.max_allowed_buffers);
         init_slots(image_slots, info.max_allowed_images);
         init_slots(sampler_slots, info.max_allowed_samplers);
-        if (has_as)
+        if (layout.has_as)
         {
             init_slots(tlas_slots, info.max_allowed_acceleration_structures);
             init_slots(blas_slots, info.max_allowed_acceleration_structures);

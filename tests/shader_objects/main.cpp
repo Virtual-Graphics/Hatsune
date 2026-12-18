@@ -28,6 +28,13 @@ auto main() -> int
     });
     if (!selected)
         return 77;
+    if (instance.try_choose_device({}, {.max_allowed_buffers = 0}) ||
+        instance.try_choose_device({}, {.max_allowed_images = 0}) ||
+        instance.try_choose_device({}, {.max_allowed_samplers = (1u << 20) + 1}))
+    {
+        std::cerr << "Device selection accepted an invalid descriptor heap capacity\n";
+        return 1;
+    }
     auto device = instance.create_device(*selected);
     std::cout << "Device: " << device.properties().device_name << std::endl;
 #ifdef HATSUNE_OFFLINE

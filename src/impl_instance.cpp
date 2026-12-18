@@ -172,20 +172,10 @@ auto hatsune::Instance::try_choose_device(ImplicitFeatureFlags required, DeviceI
         {
             continue;
         }
-        auto const & limits = props.limits;
-        if (base.max_allowed_buffers > limits.max_descriptor_set_storage_buffers ||
-            base.max_allowed_images > limits.max_descriptor_set_storage_images ||
-            base.max_allowed_images > limits.max_descriptor_set_sampled_images ||
-            base.max_allowed_samplers > limits.max_descriptor_set_samplers)
-        {
-            continue;
-        }
-        auto const & as = props.acceleration_structure_properties;
-        if (as.has_value() && base.max_allowed_acceleration_structures > as.value().max_descriptor_set_update_after_bind_acceleration_structures)
-        {
-            continue;
-        }
         base.physical_device_index = i;
+        DescriptorHeapLayout layout = {};
+        if (layout.plan(object, base) != DAXA_RESULT_SUCCESS)
+            continue;
         return base;
     }
     return std::nullopt;
