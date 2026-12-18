@@ -21,7 +21,7 @@ Hatsune 基于 [Daxa](UPSTREAM.md) 演进。构建方法和示例见 [README](RE
 
 ## 4. 已跑通：分离着色器执行方式
 
-Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline`、着色器组与 SBT。两条路径共享资源堆和 Push Data。[离屏回归](tests/shader_objects/main.cpp) 覆盖 Vertex、Fragment、Compute 三个阶段和小容量堆；独立光追与图回放测试覆盖 TraceRays 和 Compute Ray Query。多实例光追覆盖两个材质命中组、间接发射及图回放。默认 SBT 记录来源管线，热重载测试覆盖编译失败保留旧表和成功后重建新表。Mesh、曲面细分尚未做 GPU 回归。
+Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline`、着色器组与 SBT。两条路径共享资源堆和 Push Data。[离屏回归](tests/shader_objects/main.cpp) 覆盖 Vertex、Fragment、Compute 三个阶段和小容量堆；独立光追与图回放测试覆盖 TraceRays 和 Compute Ray Query。多实例光追覆盖两个材质命中组、间接发射及图回放。默认 SBT 记录来源管线，热重载测试覆盖编译失败保留旧表和成功后重建新表。Mesh/Task 的 GPU 回归见第 8 节，曲面细分仍待测。
 
 ## 5. 已跑通：Slang 反射与离线着色器
 
@@ -44,8 +44,15 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 - 设备初始化和日常提交统一走 `vkQueueSubmit2`。命令列表、信号量和跨队列等待直接读取 `std::span`，不再依赖句柄或 `std::pair` 的内存布局。提交前检查设备归属与资源 ID，包括 BLAS 和 TLAS。[句柄测试](tests/managed_handles)还覆盖零超时轮询、延迟销毁和一次提交 256 个时间线信号量。
 - 交换链、表面查询与二进制、时间线信号量使用原生 C++，已移除 `src/backend/swapchain.h`。`Device::query_surface()` 返回 `std::optional<SurfaceInfo>`，保留格式与色彩空间的配对；时间线信号统一使用 `signal_value()`。[X11 回归](tests/swapchain_x11)检查 FIFO、窗口尺寸变化、帧时间线和呈现 ID。
 
+## 8. 原生 C++ 后端、Slang 布局校验与平台回归
+
+- 已删除 `src/backend/` 私有 C 镜像和 `src/cpp_wrapper.cpp` 转发层。资源池、命令录制、事件、时间戳查询池和内存块直接使用 C++ 描述。BLAS/TLAS 的尺寸查询与构建命令共用同一套 Vulkan 参数转换，三角形与 AABB 通过 `std::variant` 区分。
+- `Device::device_memory_report()` 一次返回资源列表和内存块句柄。[句柄测试](tests/managed_handles)从内存块创建缓冲区，检查地址反查、引用计数和显存报告，并验证事件同步、时间戳可用性和 GPU 读回。
+- 生成的 `push_layout` 可通过 `expected_push_layout` 交给运行时编译器。首次编译、缓存命中和热重载均可对照宿主布局。[布局测试](tests/slang_layout)覆盖大小不变的矩阵主序变化，以及缓存命中时 `BufferId` 与 `SamplerId` 的类型冲突。旧缓存直接失效；运行中的管线与 SBT 仍受保护。
+- [呈现回归](tests/swapchain_present.hpp)在第 4 帧调整窗口尺寸，检查 6 帧 FIFO 呈现的图像尺寸、时间线和呈现 ID。[X11](tests/swapchain_x11) 和[原生 Wayland](tests/swapchain_wayland) 已在 AMD RENOIR 与 RTX 3060 Laptop 上实测。Wayland 的 `resize()` 接受帧缓冲像素尺寸；[Win32](tests/swapchain_win32) 已接入同一测试，尚未在 Windows 上验证。
+- [Mesh/Task 回归](tests/mesh_shader)在 RTX 3060 Laptop 上分别使用运行时 Slang 和离线 SPIR-V 执行直接、间接和带计数的间接绘制，均读回 `[39, 46, 39]`。设备筛选与创建现在都要求 `drawIndirectCount`，Mesh/Task 仍按硬件能力选择。
+
 ### 后续工作
 
-- 将构建期布局与运行时首次编译对照。目前首次编译只检查大小范围，布局比较从首次成功编译后开始。
-- 移除 `src/backend/` 中命令录制、资源、事件与查询池等剩余私有镜像结构，直接使用 C++ 描述。
-- 补齐原生 Wayland 与 Win32 的窗口呈现回归。
+- 在 Windows 上编译并运行 Win32 交换链回归，检查窗口缩放与呈现同步。
+- 补齐曲面细分控制和求值阶段的 Shader Object 离屏绘制与 GPU 读回。
