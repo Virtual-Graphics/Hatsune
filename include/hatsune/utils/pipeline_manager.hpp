@@ -88,6 +88,8 @@ namespace hatsune
     struct PipelineManagerInfo
     {
         Device device;
+        // Search in order. Include HATSUNE_SHADER_INCLUDE_DIR (from hatsune::shader_manager)
+        // or your deployed shader headers when using <hatsune/hatsune.slang>.
         std::vector<std::filesystem::path> root_paths = {};
         std::optional<std::filesystem::path> write_out_spirv = {};
         std::optional<std::filesystem::path> spirv_cache_folder = {};

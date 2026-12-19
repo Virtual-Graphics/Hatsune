@@ -49,7 +49,7 @@ auto main() -> int
         .push_data_size = sizeof(Params),
     });
 #else
-    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
+    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH, HATSUNE_SHADER_INCLUDE_DIR}});
     auto const source = hs::ShaderFile{"triangle.slang"};
     namespace sample = hs::shaders::sample_color;
     auto raster_result = manager.add_raster_pipeline({

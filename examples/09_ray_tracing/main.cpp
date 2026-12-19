@@ -196,7 +196,7 @@ auto main(int argc, char ** argv) -> int
         }));
     }
 #else
-    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
+    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH, HATSUNE_SHADER_INCLUDE_DIR}});
     auto const source = hs::ShaderFile{"triangle.slang"};
     auto const stage = [&](char const * entry) {
         return hs::ShaderCompileInfo{.source = source, .entry_point = entry, .expected_push_layout = hs::shaders::triangle_raygen::push_layout};

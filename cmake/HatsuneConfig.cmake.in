@@ -1,0 +1,28 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Vulkan 1.4)
+include("${CMAKE_CURRENT_LIST_DIR}/Hatsune_core.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/HatsuneShaders.cmake")
+set(Hatsune_core_FOUND TRUE)
+
+# No component list means all modules built in this package. Explicitly asking
+# for core or task_graph never searches for a Slang runtime.
+if(@HATSUNE_BUILD_TASK_GRAPH@ AND (NOT Hatsune_FIND_COMPONENTS OR "task_graph" IN_LIST Hatsune_FIND_COMPONENTS))
+    include("${CMAKE_CURRENT_LIST_DIR}/Hatsune_task_graph.cmake")
+    set(Hatsune_task_graph_FOUND TRUE)
+endif()
+if(@HATSUNE_BUILD_SHADER_MANAGER@ AND (NOT Hatsune_FIND_COMPONENTS OR "shader_manager" IN_LIST Hatsune_FIND_COMPONENTS))
+    if(NOT TARGET slang::slang)
+        if(NOT Hatsune_FIND_COMPONENTS OR Hatsune_FIND_REQUIRED_shader_manager)
+            find_dependency(slang CONFIG HINTS "$ENV{VULKAN_SDK}")
+        else()
+            find_package(slang CONFIG QUIET HINTS "$ENV{VULKAN_SDK}")
+        endif()
+    endif()
+    if(TARGET slang::slang)
+        include("${CMAKE_CURRENT_LIST_DIR}/Hatsune_shader_manager.cmake")
+        set(Hatsune_shader_manager_FOUND TRUE)
+    endif()
+endif()
+check_required_components(Hatsune)

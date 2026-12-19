@@ -26,7 +26,7 @@ auto main() -> int
 #ifdef HATSUNE_OFFLINE
     auto pipeline = device.create_compute_pipeline({.shader_info = shader::shader_info(), .push_data_size = shader::push_data_size});
 #else
-    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}, .spirv_cache_folder = "layout-cache"});
+    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH, HATSUNE_SHADER_INCLUDE_DIR}, .spirv_cache_folder = "layout-cache"});
     auto info = hs::ComputePipelineCompileInfo{
         .source = hs::ShaderFile{"layout.slang"},
         .entry_point = shader::source_entry,

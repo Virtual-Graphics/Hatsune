@@ -25,7 +25,7 @@ namespace
 } // namespace
 
 Pipelines::Pipelines(hs::Device const & device, hs::Format surface)
-    : manager{{.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}}}
+    : manager{{.device = device, .root_paths = {HATSUNE_SAMPLE_PATH, HATSUNE_SHADER_INCLUDE_DIR}}}
 {
     auto stage = [](char const * entry)
     {

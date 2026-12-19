@@ -46,6 +46,7 @@ auto main() -> int
     constexpr auto fragment_file = HATSUNE_TEST_DIR "/fragment.slang";
     auto config = hs::PipelineManagerInfo{
         .device = device,
+        .root_paths = {HATSUNE_SHADER_INCLUDE_DIR},
         .spirv_cache_folder = HATSUNE_TEST_DIR "/cache",
         .register_null_pipelines_when_first_compile_fails = true,
     };

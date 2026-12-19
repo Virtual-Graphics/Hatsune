@@ -35,7 +35,7 @@ auto run(hs::Device & device, [[maybe_unused]] bool inline_source = false) -> in
         .push_data_size = sizeof(Params),
     });
 #else
-    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH}});
+    auto manager = hs::PipelineManager({.device = device, .root_paths = {HATSUNE_SAMPLE_PATH, HATSUNE_SHADER_INCLUDE_DIR}});
     auto result = manager.add_compute_pipeline({
         .source = inline_source ? hs::ShaderSource{hs::ShaderCode{"#include \"fill.slang\"\n"}} : hs::ShaderSource{hs::ShaderFile{"fill.slang"}},
         .entry_point = address::source_entry,

@@ -21,7 +21,7 @@ recorder.dispatch({1, 1, 1});
 
 ## 从 Slang 生成 C++ 类型和离线 SPIR-V
 
-在 `add_subdirectory(Hatsune)` 之后，可以对同一个目标多次调用 `hatsune_compile_shader`，每个入口给一个唯一的 `NAME`：
+[引入 Hatsune](build.md#在独立工程中使用) 后，可以对同一个目标多次调用 `hatsune_compile_shader`，每个入口给一个唯一的 `NAME`：
 
 ```cmake
 target_link_libraries(my_app PRIVATE hatsune::core)
@@ -50,14 +50,16 @@ recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
 
 ## 运行时编译与布局校验
 
-运行时编译需要链接 `hatsune::shader_manager`，生成的头文件只需选用布局版本。将同一计算入口的 `push_layout`、`thread_group_size` 和 `push_data_size` 一起传给 `PipelineManager`，并保持编译宏与构建期一致。以下片段假设程序在 `fill.slang` 所在目录启动；从别处启动时将 `root_paths` 指向着色器源码目录：
+运行时编译需要链接 `hatsune::shader_manager`，生成的头文件只需选用布局版本。将同一计算入口的 `push_layout`、`thread_group_size` 和 `push_data_size` 一起传给 `PipelineManager`，并保持编译宏与构建期一致。
+
+构建期的 `hatsune_compile_shader` 自动添加 Hatsune 的 include 目录。运行时则由应用指定 `root_paths`：如果着色器引用 `<hatsune/hatsune.slang>`，开发时可使用 `hatsune::shader_manager` 提供的 `HATSUNE_SHADER_INCLUDE_DIR`，部署时可改为应用自带的 include 目录。这样静态库不需要记住构建机器的源码路径。以下假设程序从 `fill.slang` 所在目录启动：
 
 ```cpp
 #include <hatsune/utils/pipeline_manager.hpp>
 #include <hatsune_shaders/fill.hpp>
 namespace fill = hatsune::shaders::fill;
 
-auto manager = hatsune::PipelineManager({.device = device, .root_paths = {"."}});
+auto manager = hatsune::PipelineManager({.device = device, .root_paths = {".", HATSUNE_SHADER_INCLUDE_DIR}});
 auto result = manager.add_compute_pipeline({
     .source = hatsune::ShaderFile{"fill.slang"},
     .entry_point = fill::source_entry,

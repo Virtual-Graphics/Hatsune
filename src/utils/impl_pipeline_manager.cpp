@@ -9,7 +9,6 @@
 #include <thread>
 #include <utility>
 #include <sstream>
-#include <iostream>
 #include <string>
 #include <algorithm>
 #include <unordered_map>
@@ -17,7 +16,6 @@
 #include <mutex>
 #include <cstdio>
 
-// static auto const PRAGMA_ONCE_REGEX = RE2(R"regex(\s*#\s*pragma\s+once\s*)regex");
 static void shader_preprocess(std::string & file_str, std::filesystem::path const & path)
 {
     std::string line = {};
@@ -45,7 +43,6 @@ static void shader_preprocess(std::string & file_str, std::filesystem::path cons
         auto pragma_pos = line.find("#pragma");
         auto once_pos = line.find("once");
         return pragma_pos != std::string::npos && once_pos != std::string::npos && once_pos > pragma_pos;
-        // return RE2::FullMatch(line, PRAGMA_ONCE_REGEX);
     };
 
     while (std::getline(file_ss, line))
@@ -626,7 +623,7 @@ namespace hatsune
                     reload = true;
                 }
             }
-            else // if (std::filesystem::exists(path))
+            else
             {
                 auto latest_write_time = get_last_file_write_time(path);
                 if (latest_write_time > recorded_write_time)
@@ -634,10 +631,6 @@ namespace hatsune
                     reload = true;
                 }
             }
-            // else
-            // {
-            //     std::cout << "How?" << std::endl;
-            // }
         }
         if (reload)
         {
@@ -914,7 +907,6 @@ namespace hatsune
     ImplPipelineManager::ImplPipelineManager(PipelineManagerInfo && a_info)
         : info{std::move(a_info)}
     {
-        this->info.root_paths.emplace_back(HATSUNE_SHADER_INCLUDE_DIR);
         if (!this->info.default_entry_point.has_value())
         {
             this->info.default_entry_point = std::optional<std::string>{"main"};
@@ -1760,20 +1752,6 @@ namespace hatsune
             std::ofstream ofs(out_folder / name, std::ios_base::trunc | std::ios_base::binary);
             ofs.write(r_cast<char const *>(spirv.data()), static_cast<std::streamsize>(spirv.size() * 4));
             ofs.close();
-
-            // std::cout << std::hex;
-            // u32 codepoint = 0;
-            // for (auto const & i : spirv)
-            // {
-            //     std::cout << "0x" << std::setw(8) << std::setfill('0') << i << ", ";
-            //     ++codepoint;
-            //     if ((codepoint & 0x7) == 0)
-            //     {
-            //         std::cout << "\n";
-            //     }
-            // }
-            // std::cout << std::endl
-            //           << std::endl;
         }
 
         return Result<std::vector<u32>>(spirv);

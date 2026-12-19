@@ -30,3 +30,20 @@ VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 ctest --
 - [上传内存](ring_buffer/main.cpp)：通过时间线信号量分批放行 GPU 提交，验证回绕和回收行为。
 - [队列提交](task_graph_submission/main.cpp)：手动提交、图执行和后续 GPU 提交之间的依赖。
 - [Slang 热重载](slang_reload/main.cpp)：不兼容的参数布局或工作组变更不能替换有效管线。
+
+## 独立工程回归
+
+[consumer](consumer/) 是单独配置的 CMake 工程，不在默认测试中嵌套构建第二份 Hatsune。它从应用子目录调用 `hatsune_compile_shader`，使用自定义宏和 include 路径，通过离线 SPIR-V 和运行时 Slang 分别向 Bindless 缓冲区写入 `39` 并读回。仅 Core 模式只跑离线路径。
+
+从仓库根目录执行，安装包测试以已构建的 `release` 预设为例：
+
+```sh
+cmake -S tests/consumer -B build/use-subdir -G Ninja -DHATSUNE_SOURCE_DIR="$PWD"
+cmake -S tests/consumer -B build/use-fetch -G Ninja -DHATSUNE_SOURCE_DIR="$PWD" -DUSE_FETCHCONTENT=ON
+cmake --install build/release --prefix "$PWD/build/sdk"
+cmake -S tests/consumer -B build/use-package -G Ninja -DCMAKE_PREFIX_PATH="$PWD/build/sdk" -DCMAKE_BUILD_TYPE=Release
+cmake -S tests/consumer -B build/use-core -G Ninja -DCMAKE_PREFIX_PATH="$PWD/build/sdk" -DCMAKE_BUILD_TYPE=Release -DCORE_ONLY=ON
+for mode in subdir fetch package core; do
+    cmake --build "build/use-$mode" -j3 && ctest --test-dir "build/use-$mode" --output-on-failure || exit 1
+done
+```
