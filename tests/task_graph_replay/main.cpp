@@ -60,12 +60,22 @@ auto main() -> int
                 previous[mip] = view;
             }
         }));
-        graph.submit({});
-        graph.complete({});
-        graph.execute({}).wait(device);
-        graph.execute({}).wait(device);
+        graph.submit();
+        graph.complete();
+        // Reject future dependencies before recording any callbacks or mutating replay state.
+        try
+        {
+            graph.execute(std::array{std::pair{queue, device.latest_queue_submit_index(queue) + 1}});
+            valid = false;
+        }
+        catch (std::invalid_argument const &)
+        {
+            valid &= calls == 0;
+        }
+        auto first = graph.execute();
+        graph.execute(first.submissions.span()).wait(device);
         external.set_image(images[1]);
-        graph.execute({}).wait(device);
+        graph.execute().wait(device);
         valid &= calls == 3 && destructions == 0;
     }
     valid &= destructions == 1;

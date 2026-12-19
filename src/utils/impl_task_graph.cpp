@@ -1408,7 +1408,7 @@ namespace hatsune
         impl.task_name_counts.emplace(impl.tasks.back().name, 1u);
     }
 
-    void TaskGraph::submit([[maybe_unused]] TaskSubmitInfo const & info)
+    void TaskGraph::submit()
     {
         auto & impl = *this->object;
         validate_not_compiled(impl);
@@ -1418,17 +1418,18 @@ namespace hatsune
         });
     }
 
-    void TaskGraph::present(TaskPresentInfo const & info)
+    void TaskGraph::present(Queue queue)
     {
         ImplTaskGraph & impl = *this->object;
 
+        validate_not_compiled(impl);
         HATSUNE_ASSERT(!impl.present.has_value(), "ERROR: A task graph can only record up to a single present!");
         HATSUNE_ASSERT(impl.info.swapchain.has_value(), "ERROR: Can only record a present to a task graph that has a swapchain given on creation!");
         HATSUNE_ASSERT(impl.submits.size() > 0, "ERROR: A task graph present can only be recorded AFTER one or more submits!");
 
         impl.present = TaskGraphPresent{
             .submit_index = static_cast<u32>(impl.submits.size()) - 1u,
-            .queue = info.queue,
+            .queue = queue,
         };
     }
 
@@ -1444,7 +1445,7 @@ namespace hatsune
         }
     }
 
-    void TaskGraph::complete(TaskCompleteInfo const & /*unused*/)
+    void TaskGraph::complete()
     {
         ImplTaskGraph & impl = *this->object;
         u32 required_tmp_size = 1u << 23u; /* 8MB */
@@ -2857,10 +2858,21 @@ namespace hatsune
         return impl.resource_memory_block.info().requirements.size;
     }
 
-    auto TaskGraph::execute([[maybe_unused]] ExecutionInfo const & info) -> TaskGraphExecution
+    auto TaskGraph::execute(std::span<std::pair<Queue, u64> const> waits) -> TaskGraphExecution
     {
         auto & impl = *this->object;
         HATSUNE_ASSERT(impl.compiled, "ERROR: TaskGraph must be completed before execution!");
+
+        // A queue timeline can appear in both explicit and inferred dependencies.
+        // Validate the queue before computing its flat index and reject future waits.
+        std::array<u64, MAX_TOTAL_QUEUE_COUNT> initial_waits = {};
+        for (auto const & [queue, index] : waits)
+        {
+            if (index > impl.info.device.latest_queue_submit_index(queue))
+                throw std::invalid_argument("TaskGraph::execute requires already submitted queue indices");
+            auto & wait = initial_waits[queue_to_queue_index(queue)];
+            wait = std::max(wait, index);
+        }
 
         std::array<u8, 1u << 16u> tmp_stack_mem;
         MemoryArena tmp_memory = MemoryArena{"TaskGraph::execute tmp memory", tmp_stack_mem};
@@ -3108,39 +3120,24 @@ namespace hatsune
         {
             TasksSubmit & submit = impl.submits[submit_index];
 
-            // Inter Queue Sync
-            // Build list of queue submit indices to wait on for the current submit.
-            std::span<std::pair<Queue, u64>> wait_queue_submit_indices = {};
+            FixedList<std::pair<Queue, u64>, MAX_TOTAL_QUEUE_COUNT> wait_queue_submit_indices;
             if (submit_index == 0)
             {
-                // In the first submission, we wait on all queues that touched external resource prior to this graph.
-                // Persistent resources were last used by the previous execution on their queues, wait on those as well.
-                u32 initial_wait_queue_bits = external_resource_queue_bits | impl.persistent_resource_queue_bits;
-                wait_queue_submit_indices = tmp_memory.allocate_trivial_span<std::pair<Queue, u64>>(static_cast<u64>(std::popcount(initial_wait_queue_bits)));
-                u32 queue_iter = initial_wait_queue_bits;
-                u32 i = 0;
-                while (queue_iter)
+                // External and persistent resources also carry dependencies across executions.
+                auto const inferred = external_resource_queue_bits | impl.persistent_resource_queue_bits;
+                for (u32 i = 0; i < MAX_TOTAL_QUEUE_COUNT; ++i)
                 {
-                    u32 queue_index = queue_bits_to_first_queue_index(queue_iter);
-                    Queue queue = queue_index_to_queue(queue_index);
-                    queue_iter &= ~queue_index_to_queue_bit(queue_index);
-                    wait_queue_submit_indices[i] = std::pair{queue, device.latest_queue_submit_index(queue)};
-                    ++i;
+                    auto const queue = queue_index_to_queue(i);
+                    if (inferred & queue_index_to_queue_bit(i))
+                        initial_waits[i] = std::max(initial_waits[i], device.latest_queue_submit_index(queue));
+                    if (initial_waits[i] != 0)
+                        wait_queue_submit_indices.push_back({queue, initial_waits[i]});
                 }
             }
             else
             {
-                // For every following submission we wait on all queues used in the prior submission.
-                TasksSubmit & previous_submit = impl.submits[submit_index - 1];
-
-                // Add a wait on every queue used in the previous submit:
-                wait_queue_submit_indices = tmp_memory.allocate_trivial_span<std::pair<Queue, u64>>(previous_submit.queue_indices.size());
-                for (u32 qi = 0; qi < previous_submit.queue_indices.size(); ++qi)
-                {
-                    u32 queue_index = previous_submit.queue_indices[qi];
-                    Queue queue = queue_index_to_queue(queue_index);
-                    wait_queue_submit_indices[qi] = std::pair{queue, queue_submissions[queue_index]};
-                }
+                for (auto i : impl.submits[submit_index - 1].queue_indices)
+                    wait_queue_submit_indices.push_back({queue_index_to_queue(i), queue_submissions[i]});
             }
 
             /// =========================
@@ -3379,7 +3376,7 @@ namespace hatsune
                 submit_infos[qi].signal_binary_semaphores = {signal_semaphores.data() + queue_signal_semaphores_first, signal_semaphore_count - queue_signal_semaphores_first};
                 submit_infos[qi].signal_timeline_semaphores = {signal_timeline_semaphores.data() + queue_signal_timeline_semaphores_first, signal_timeline_semaphore_count - queue_signal_timeline_semaphores_first};
                 submit_infos[qi].wait_binary_semaphores = {wait_semaphores.data() + queue_wait_semaphores_first, wait_semaphore_count - queue_wait_semaphores_first};
-                submit_infos[qi].wait_queue_submit_indices = wait_queue_submit_indices;
+                submit_infos[qi].wait_queue_submit_indices = wait_queue_submit_indices.span();
             }
 
             /// =====================================

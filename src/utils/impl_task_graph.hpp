@@ -169,13 +169,6 @@ namespace hatsune
         u32 final_schedule_batch = {};
     };
 
-    struct ImplPresentInfo
-    {
-        std::vector<BinarySemaphore> binary_semaphores = {};
-        std::span<BinarySemaphore> * additional_binary_semaphores = {};
-    };
-
-
     auto task_image_access_to_layout_access(TaskAccess const & access) -> std::tuple<ImageLayout, Access, TaskAccessConcurrency>;
     auto task_access_to_access(TaskAccess const & access) -> std::pair<Access, TaskAccessConcurrency>;
 

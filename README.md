@@ -210,16 +210,33 @@ if (auto surface = device.query_surface(window))
 
 [X11](tests/swapchain_x11)、[原生 Wayland](tests/swapchain_wayland) 和 [Win32](tests/swapchain_win32) 共用[六帧呈现测试](tests/swapchain_present.hpp)，第 4 帧调整窗口大小。Wayland 测试需要 `wayland-client` 和带 Wayland 支持的 GLFW 3.4+，不会回退到 XWayland。只有实时示例的窗口模式和 Wayland 测试使用 GLFW，核心库不依赖它。Linux 两条路径已实测，Win32 尚待 Windows 环境编译和实测。
 
+### TaskGraph 提交与外部同步
+
+`graph.submit()` 结束当前分段，下一段的所有队列都会等待上一段。需要呈现时，在最后一次使用交换链图像的分段后调用 `graph.present()`（默认主队列），然后用 `graph.complete()` 编译。图接管交换链的获取等待与呈现信号，不接收额外命令列表或外部信号量指针。
+
+手动命令和外部信号量用 `device.submit_commands()` 提交。通过**同一设备上已经提交**的队列序号连接图，两端都不需要 CPU 等待：
+
+```cpp
+auto const index = device.submit_commands({.queue = queue, .command_lists = commands});
+auto const execution = graph.execute(std::array{std::pair{queue, index}});
+device.submit_commands({
+    .signal_timeline_semaphores = std::array{std::pair{done, hatsune::u64{1}}},
+    .wait_queue_submit_indices = execution.submissions.span(),
+});
+```
+
+传给 `execute()` 的依赖仅用于本次回放的第一段，按队列取最大值并与图推导出的等待合并，也可以传入另一张图的 `execution.submissions.span()`。调用者仍需声明正确的资源访问和图外图像布局。见[跨队列回归](tests/task_graph_submission/main.cpp)。
+
 ### 等待一张图完成
 
 `TaskGraph::execute()` 异步提交，返回 `TaskGraphExecution`，记录本次执行在每条使用过的队列上的最后一个提交序号。CPU 读回前既要在图中声明 `.reads(hatsune::TaskStages::HOST, ...)`，也要等待提交完成。无需等待整个设备空闲。
 
 ```cpp
-auto const execution = graph.execute({});
+auto const execution = graph.execute();
 execution.wait(device);
 ```
 
-如果消费者是后续 GPU 提交，可以不阻塞 CPU，直接把 `execution.submissions.span()` 传给 `CommandSubmitInfo::wait_queue_submit_indices`。见[跨队列回归](tests/task_graph_submission/main.cpp)。
+图执行后会自动标记 `ti.allocator` 的上传批次。自行使用 `RingBuffer` 时，应在最后一个消费者提交后调用 `reuse_memory_after_pending_submits()`；只有标记时所有队列的提交都完成后才能复用该批空间。`allocate()` 不阻塞，空间不足时返回 `std::nullopt`，不会覆盖未标记或仍在使用的数据。
 
 手动提交使用 `vkQueueSubmit2`，`CommandSubmitInfo` 的数组字段都是 `std::span`，只需在 `submit_commands()` 调用期间有效。`device.wait_on_submit({.queue = queue, .queue_submit_index = index, .timeout = 0})` 可以非阻塞地查询进度：已完成返回 `true`，超时返回 `false`。省略 `timeout` 时等待完成。
 

@@ -14,8 +14,6 @@ namespace hatsune
 {
     struct TaskGraph;
     struct Device;
-    struct CommandSubmitInfo;
-    struct PresentInfo;
 
     enum struct TaskResourceLifetimeType
     {
@@ -71,9 +69,7 @@ namespace hatsune
         /// @brief  AMD gpus of the generations RDNA3 and RDNA4 have hardware bugs that make image barriers still useful for cache flushes.
         ///         This boolean makes task graph insert image barriers for image sync instead of global barriers to help the drivers out.
         bool amd_rdna3_4_image_barrier_fix = true;
-        /// @brief  Sets the size of the linear allocator of device local, host visible memory used by the linear staging allocator.
-        ///         This memory is used internally as well as by tasks via the TaskInterface::get_allocator().
-        ///         Setting the size to 0, disables a few task list features but also eliminates the memory allocation.
+        /// Capacity of the staging ring shared by task callbacks. Zero disables TaskInterface::allocator.
         u32 staging_memory_pool_size = 1u << 17u; // 128kib
         /// @brief  CPU Memory allocated for task data
         u32 task_memory_pool_size = 1u << 19u; // 512kib
@@ -84,26 +80,6 @@ namespace hatsune
         std::function<void(TaskInterface)> post_task_callback = {};
         Queue default_queue = QUEUE_MAIN;
         std::string_view name = {};
-    };
-
-    struct TaskSubmitInfo
-    {
-        PipelineStageFlags * additional_src_stages = {};
-        std::span<ExecutableCommandList> * additional_command_lists = {};
-        std::span<BinarySemaphore> * additional_wait_binary_semaphores = {};
-        std::span<BinarySemaphore> * additional_signal_binary_semaphores = {};
-        std::span<std::pair<TimelineSemaphore, u64>> * additional_wait_timeline_semaphores = {};
-        std::span<std::pair<TimelineSemaphore, u64>> * additional_signal_timeline_semaphores = {};
-    };
-
-    struct TaskPresentInfo
-    {
-        Queue queue = QUEUE_MAIN;
-        std::span<BinarySemaphore> * additional_binary_semaphores = {};
-    };
-
-    struct TaskCompleteInfo
-    {
     };
 
     /// Last submission made by this execution on each queue it used. The indices
@@ -119,12 +95,6 @@ namespace hatsune
                 device.wait_on_submit({.queue = queue, .queue_submit_index = index});
             }
         }
-    };
-
-    struct ExecutionInfo
-    {
-        std::span<bool> permutation_condition_values = {};
-        bool record_debug_string = {};
     };
 
     namespace detail
@@ -308,14 +278,16 @@ namespace hatsune
 
         void add_task(Task task);
 
-        void submit(TaskSubmitInfo const & info);
-        void present(TaskPresentInfo const & info);
+        /// End a scheduling segment. Every queue in the next segment waits for this one.
+        void submit();
+        /// Present the swapchain image after the preceding segment.
+        void present(Queue queue = QUEUE_MAIN);
+        /// Compile the recorded graph for repeated execution.
+        void complete();
 
-        // TODO: make move only. Return ExecutableTaskGraph.
-        void complete(TaskCompleteInfo const & info);
-
-        /// Submits asynchronously. Wait on the returned execution before reading results on the CPU.
-        auto execute(ExecutionInfo const & info) -> TaskGraphExecution;
+        /// The first segment waits on these already submitted indices from the same device.
+        /// Waits are consumed during this call, not stored for replay. Execution is asynchronous.
+        auto execute(std::span<std::pair<Queue, u64> const> waits = {}) -> TaskGraphExecution;
 
         // Alternative to clear_buffer and clear_image, these functions are only for persistent resources and they can only be called AFTER recording.
         // Persistent buffers and images are zeroed before first use. BLAS/TLAS must be built explicitly.

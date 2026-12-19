@@ -83,17 +83,17 @@ auto run_graph(hs::Device & device, Triangle const & scene, bool persistent) -> 
     }
     graph.copy_buffer_to_buffer({.src_buffer = output, .dst_buffer = readback});
     graph.add_task(hs::TransferTask("host read").reads(hs::TaskStages::HOST, readback).executes([](hs::TaskInterface) {}));
-    graph.submit({});
-    graph.complete({});
+    graph.submit();
+    graph.complete();
 
-    graph.execute({}).wait(device);
+    graph.execute().wait(device);
     if (!scene.check(device))
         return false;
 
     // Replay the compiled graph with another vertex buffer: stale input or readback must fail.
     auto const shifted = upload_triangle(device, 2.f);
     vertex_input.set_buffer(shifted);
-    graph.execute({}).wait(device);
+    graph.execute().wait(device);
     bool const passed = scene.check(device, true);
     device.destroy_buffer(shifted);
     return passed;

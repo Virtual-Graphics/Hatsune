@@ -197,10 +197,10 @@ Frame::Frame(Scene const & scene, Pipelines const & pipelines, hs::Extent2D size
         graph.add_task(hs::TransferTask("Readback").reads(ldr).writes(output).executes(read_pixels));
         graph.add_task(hs::TransferTask("Host").reads(hs::TaskStages::HOST, output).executes([](hs::TaskInterface) {}));
     }
-    graph.submit({});
+    graph.submit();
     if (swapchain)
-        graph.present({});
-    graph.complete({});
+        graph.present();
+    graph.complete();
 }
 
 Frame::~Frame()
@@ -216,7 +216,7 @@ void Frame::render(View next, hs::ImageId image)
     view = next;
     if (!image.is_empty())
         backbuffer.set_image(image);
-    completion = graph.execute({});
+    completion = graph.execute();
 }
 
 auto Frame::pixels() const -> std::span<hs::u8 const>
