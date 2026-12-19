@@ -41,6 +41,7 @@ auto run(hs::Device & device, [[maybe_unused]] bool inline_source = false) -> in
         .entry_point = address::source_entry,
         .defines = {{"USE_BINDLESS", use_id ? "1" : "0"}, {"USE_IMAGE", use_image ? "1" : "0"}},
         .expected_push_layout = use_image ? image::push_layout : use_id ? bindless::push_layout : address::push_layout,
+        .expected_thread_group_size = address::thread_group_size,
         .push_data_size = sizeof(Params),
     });
     if (result.is_err())

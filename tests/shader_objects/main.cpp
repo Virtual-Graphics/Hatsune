@@ -60,7 +60,9 @@ auto main() -> int
     });
     auto compute_result = manager.add_compute_pipeline({
         .source = source, .entry_point = sample::source_entry,
-        .expected_push_layout = sample::push_layout, .push_data_size = sizeof(Params),
+        .expected_push_layout = sample::push_layout,
+        .expected_thread_group_size = sample::thread_group_size,
+        .push_data_size = sizeof(Params),
     });
     if (raster_result.is_err() || compute_result.is_err())
     {

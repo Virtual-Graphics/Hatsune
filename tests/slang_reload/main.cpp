@@ -11,7 +11,7 @@ using namespace std::chrono_literals;
 
 // All variants have identical size, even though the host contract changes.
 constexpr auto baseline = "uint a; uint b; column_major float2x3 m; uint weights[2];";
-static void write_shader(char const * path, char const * fields, char const * marker, char const * resource = "BufferId")
+static void write_shader(char const * path, char const * fields, char const * marker, char const * resource = "BufferId", char const * group = "1,1,1")
 {
     auto file = std::ofstream{path};
     file.exceptions(std::ios::failbit | std::ios::badbit);
@@ -19,7 +19,7 @@ static void write_shader(char const * path, char const * fields, char const * ma
          << "struct Inner { " << fields << " hatsune::" << resource << " resource; };\n"
          << "struct Data { uint* output; Inner payload; };\n"
          << "[[vk::push_constant]] ConstantBuffer<Data> params;\n"
-         << "[shader(\"compute\")] [numthreads(1,1,1)] void probe() { params.output[0] = " << marker << "; }\n"
+         << "[shader(\"compute\")] [numthreads(" << group << ")] void probe(uint3 id : SV_DispatchThreadID) { if (all(id == 0)) params.output[0] = " << marker << "; }\n"
          << "[shader(\"fragment\")] float4 color() : SV_Target { return float4(0, 0, 0, 1); }\n";
     file.close();
 }
@@ -110,6 +110,26 @@ auto main() -> int
     write_shader(compute_file, "uint a; uint b; column_major float3x2 m; uint weights[2];", "7");
     auto warm = hs::PipelineManager(config).add_compute_pipeline(info);
     passed &= warm && warm.value()->is_valid() && incompatible(manager.reload_all_parallel(parallel), "COMP probe") && cached && dispatch() == 39;
+
+    // No explicit host dimensions: the first successful compile (after a null pipeline)
+    // supplies the baseline. Both a fresh and a cached replacement must preserve it.
+    auto reject_group = [&](hs::PipelineReloadResult const & reload, std::string_view dimensions)
+    {
+        auto const * error = std::get_if<hs::PipelineReloadError>(&reload);
+        if (error)
+            std::cout << error->message << '\n';
+        return error && error->message.contains("COMP probe") && error->message.contains("thread group size") &&
+               error->message.contains("1x1x1") && error->message.contains(dimensions) &&
+               pipeline.get() == original.get() && dispatch() == 39;
+    };
+    std::this_thread::sleep_for(260ms);
+    write_shader(compute_file, baseline, "7", "BufferId", "4,2,1");
+    passed &= reject_group(manager.reload_all(), "4x2x1");
+    std::this_thread::sleep_for(260ms);
+    write_shader(compute_file, baseline, "7", "BufferId", "1,1,2");
+    auto warm_group = hs::PipelineManager(config).add_compute_pipeline(info);
+    cached = false;
+    passed &= warm_group && warm_group.value()->is_valid() && reject_group(manager.reload_all_parallel(parallel), "1x1x2") && cached;
 
     // A failed fragment stage must not block a compatible compute replacement.
     write_shader(fragment_file, baseline, "39");

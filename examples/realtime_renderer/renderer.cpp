@@ -51,6 +51,7 @@ Pipelines::Pipelines(hs::Device const & device, hs::Format surface)
         .source = hs::ShaderFile{"tonemap.slang"},
         .entry_point = post::source_entry,
         .expected_push_layout = post::push_layout,
+        .expected_thread_group_size = post::thread_group_size,
         .push_data_size = post::push_data_size,
         .name = "Tone mapping",
     }));

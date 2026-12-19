@@ -18,10 +18,17 @@ namespace hatsune
 
     using ShaderFileTimeSet = std::map<std::filesystem::path, std::chrono::file_clock::time_point>;
 
+    struct StageLayout
+    {
+        std::string push_layout;
+        std::array<u32, 3> thread_group_size = {}; // Zero for non-compute stages.
+        auto operator==(StageLayout const &) const -> bool = default;
+    };
+
     struct StageMetadata
     {
         ShaderFileTimeSet dependencies;
-        std::string push_layout;
+        StageLayout layout;
     };
 
     struct VirtualFileState
@@ -73,12 +80,12 @@ namespace hatsune
             InfoT info = {};
             std::chrono::file_clock::time_point last_hotload_time = {};
             ShaderFileTimeSet observed_hotload_files = {};
-            std::vector<std::string> push_layouts = {};
+            std::vector<StageLayout> stage_layouts = {};
 
             void add_stage(StageMetadata & stage)
             {
                 observed_hotload_files.merge(stage.dependencies);
-                push_layouts.push_back(std::move(stage.push_layout));
+                stage_layouts.push_back(std::move(stage.layout));
             }
         };
 
@@ -107,7 +114,8 @@ namespace hatsune
         auto full_path_to_file(std::filesystem::path const & path) -> Result<std::filesystem::path>;
 
         auto hash_shader_info(std::string const & source_string, ShaderCompileInfo const & compile_options, ImplPipelineManager::ShaderStage shader_stage, u32 push_data_size) -> uint64_t;
-        auto get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size, StageMetadata & metadata) -> Result<std::vector<u32>>;
+        auto get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size,
+                       StageMetadata & metadata, std::optional<std::array<u32, 3>> expected_group = {}) -> Result<std::vector<u32>>;
         auto get_spirv_slang(ShaderCompileInfo const & shader_info, ShaderStage shader_stage, u32 push_data_size, ShaderCode const & code, StageMetadata & metadata) -> Result<std::vector<u32>>;
 
         static auto zero_ref_callback(ImplHandle const * handle);

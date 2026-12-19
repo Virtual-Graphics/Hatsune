@@ -87,7 +87,7 @@ recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
 
 ### 运行时编译与布局校验
 
-运行时编译需要链接 `hatsune::shader_manager`，生成的头文件只需选用布局版本。将同一入口的 `push_layout` 和 `push_data_size` 一起传给 `PipelineManager`，并保持编译宏与构建期一致：
+运行时编译需要链接 `hatsune::shader_manager`，生成的头文件只需选用布局版本。将同一计算入口的 `push_layout`、`thread_group_size` 和 `push_data_size` 一起传给 `PipelineManager`，并保持编译宏与构建期一致：
 
 ```cpp
 #include <hatsune/utils/pipeline_manager.hpp>
@@ -100,13 +100,16 @@ auto result = manager.add_compute_pipeline({
     .entry_point = fill::source_entry,
     .defines = {{"USE_BINDLESS", "1"}, {"USE_IMAGE", "0"}},
     .expected_push_layout = fill::push_layout,
+    .expected_thread_group_size = fill::thread_group_size,
     .push_data_size = fill::push_data_size,
 });
 ```
 
 编译器会检查 Push Data 范围，声明的大小也参与缓存键计算。传入 `expected_push_layout` 后，首次编译和命中磁盘缓存时都会按入口核对字段名、顺序、偏移、类型、数组长度和步长、矩阵维度和主序。布局不匹配时，即使总大小不变也会报错，诊断指出阶段和首个不同的字段。**传入空字符串要求没有参数块；省略该字段则不指定构建期布局**。图形和光追通过各阶段的 `ShaderCompileInfo` 指定同一选项。校验不跟踪指针所指缓冲区的内部布局。
 
-无论是否指定构建期布局，`reload_all()` 和 `reload_all_parallel()` 都会对照正在使用的管线检查各阶段布局。遇到不兼容的变更时返回 `PipelineReloadError` 并保留原管线；并行重载中，其他兼容的管线仍可更新。要采用新的参数布局，请重新生成头文件并构建宿主程序。见[布局测试](tests/slang_layout/main.cpp)和[热重载测试](tests/slang_reload/main.cpp)。
+`expected_thread_group_size` 校验计算入口的 `[numthreads(x, y, z)]`，不是硬件子组大小。首次编译和缓存命中都会逐轴比较；即使线程总数相同，`8×4×1` 和 `4×8×1` 也不兼容。省略它时，首次成功编译确定热重载的工作组大小，不会验证构建期的派发假设。
+
+无论是否指定构建期布局，`reload_all()` 和 `reload_all_parallel()` 都会对照正在使用的管线检查各阶段布局及计算工作组大小。遇到不兼容的变更时返回 `PipelineReloadError` 并保留原管线；并行重载中，其他兼容的管线仍可更新。要采用新的参数布局或工作组大小，请重新生成头文件并构建宿主程序。见[布局测试](tests/slang_layout/main.cpp)和[热重载测试](tests/slang_reload/main.cpp)。
 
 ### 在 TaskGraph 里绑定生成的参数
 

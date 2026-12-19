@@ -675,6 +675,13 @@ namespace hatsune
                            name, stage, old_field, new_field);
     }
 
+    static auto group_mismatch(std::string const & name, std::string const & entry,
+                               std::array<u32, 3> expected, std::array<u32, 3> actual) -> std::string
+    {
+        return std::format("{}[COMP {}] incompatible Slang thread group size: expected {}x{}x{}, got {}x{}x{}; rebuild host dispatch.",
+                           name, entry, expected[0], expected[1], expected[2], actual[0], actual[1], actual[2]);
+    }
+
     // Both reload paths commit only after all of this pipeline's stages passed.
     // A registered null pipeline has no baseline until its first successful compile.
     template <typename State>
@@ -687,15 +694,19 @@ namespace hatsune
         // Watch the edited source tree even if its ABI was rejected. An edit to
         // a newly introduced include can restore compatibility on the next try.
         state.observed_hotload_files = std::move(next.observed_hotload_files);
-        if (state.pipeline_ptr->is_valid() && state.push_layouts != next.push_layouts)
+        if (state.pipeline_ptr->is_valid() && state.stage_layouts != next.stage_layouts)
         {
-            auto const [old_stage, new_stage] = std::ranges::mismatch(state.push_layouts, next.push_layouts);
-            if (old_stage == state.push_layouts.end() || new_stage == next.push_layouts.end())
+            auto const [old_stage, new_stage] = std::ranges::mismatch(state.stage_layouts, next.stage_layouts);
+            if (old_stage == state.stage_layouts.end() || new_stage == next.stage_layouts.end())
                 return PipelineReloadError{"Incompatible shader stage count"};
-            return PipelineReloadError{layout_mismatch(state.info.name, *old_stage, *new_stage)};
+            if constexpr (std::is_same_v<State, ImplPipelineManager::ComputePipelineState>)
+                if (old_stage->thread_group_size != new_stage->thread_group_size)
+                    return PipelineReloadError{group_mismatch(state.info.name, state.info.entry_point.value(),
+                                                              old_stage->thread_group_size, new_stage->thread_group_size)};
+            return PipelineReloadError{layout_mismatch(state.info.name, old_stage->push_layout, new_stage->push_layout)};
         }
         *state.pipeline_ptr = std::move(*next.pipeline_ptr);
-        state.push_layouts = std::move(next.push_layouts);
+        state.stage_layouts = std::move(next.stage_layouts);
         return std::nullopt;
     }
 
@@ -1108,7 +1119,8 @@ namespace hatsune
             .observed_hotload_files = {},
         };
         StageMetadata metadata;
-        auto spirv_result = get_spirv(to_shader_compile_info(pipe_result.info), pipe_result.info.name, ShaderStage::COMP, a_info.push_data_size, metadata);
+        auto spirv_result = get_spirv(to_shader_compile_info(pipe_result.info), pipe_result.info.name, ShaderStage::COMP,
+                                      a_info.push_data_size, metadata, a_info.expected_thread_group_size);
         pipe_result.add_stage(metadata);
         if (spirv_result.is_err())
         {
@@ -1458,7 +1470,7 @@ namespace hatsune
 
     static constexpr auto CACHE_FILE_MAGIC_NUMBER = std::bit_cast<uint64_t>(std::to_array("hsnpipe"));
     // Hatsune Slang-only cache.
-    static constexpr auto CACHE_FILE_VERSION = uint64_t{4};
+    static constexpr auto CACHE_FILE_VERSION = uint64_t{5};
     // Sanity limits for reading cache files, anything above is treated as a corrupt file.
     static constexpr auto CACHE_FILE_MAX_STRING_SIZE = uint64_t{1} << 26;
     static constexpr auto CACHE_FILE_MAX_SPIRV_SIZE = uint64_t{1} << 30;
@@ -1470,6 +1482,7 @@ namespace hatsune
         uint64_t dependency_n;
         uint64_t spirv_size;
         uint64_t layout_size;
+        std::array<u32, 3> thread_group_size;
     };
 
     void ImplPipelineManager::save_shader_cache(std::filesystem::path const & cache_folder, uint64_t shader_info_hash, std::vector<u32> const & spirv, StageMetadata const & metadata)
@@ -1485,11 +1498,12 @@ namespace hatsune
         header.magic_number = CACHE_FILE_MAGIC_NUMBER;
         header.version = CACHE_FILE_VERSION;
         header.dependency_n = metadata.dependencies.size();
-        header.layout_size = metadata.push_layout.size();
+        header.layout_size = metadata.layout.push_layout.size();
+        header.thread_group_size = metadata.layout.thread_group_size;
         header.spirv_size = spirv.size() * sizeof(u32);
 
         out_file.write(reinterpret_cast<char const *>(&header), sizeof(header));
-        out_file.write(metadata.push_layout.data(), static_cast<std::streamsize>(header.layout_size));
+        out_file.write(metadata.layout.push_layout.data(), static_cast<std::streamsize>(header.layout_size));
         for (auto const & [path, time_point] : metadata.dependencies)
         {
             auto flags = uint64_t{};
@@ -1546,8 +1560,9 @@ namespace hatsune
 
             if (header.layout_size == 0 || header.layout_size > CACHE_FILE_MAX_STRING_SIZE)
                 return bad_cache_file;
-            metadata.push_layout.resize(header.layout_size);
-            if (!in_file.read(metadata.push_layout.data(), static_cast<std::streamsize>(header.layout_size)))
+            metadata.layout.thread_group_size = header.thread_group_size;
+            metadata.layout.push_layout.resize(header.layout_size);
+            if (!in_file.read(metadata.layout.push_layout.data(), static_cast<std::streamsize>(header.layout_size)))
                 return bad_cache_file;
 
             for (uint64_t dep_i = 0; dep_i < header.dependency_n; ++dep_i)
@@ -1636,17 +1651,21 @@ namespace hatsune
         return Result<std::vector<u32>>(std::string_view{"no cache found"});
     }
 
-    auto ImplPipelineManager::get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size, StageMetadata & metadata) -> Result<std::vector<u32>>
+    auto ImplPipelineManager::get_spirv(ShaderCompileInfo const & shader_info, std::string const & debug_name_opt, ShaderStage shader_stage, u32 push_data_size,
+                                        StageMetadata & metadata, std::optional<std::array<u32, 3>> expected_group) -> Result<std::vector<u32>>
     {
         // Do not include the host contract in the shader cache key. A cache hit
         // must satisfy the calling stage's current expectations, just like fresh SPIR-V.
-        auto validate_layout = [&]() -> std::optional<std::string> {
+        auto validate_layout = [&]() -> std::optional<std::string>
+        {
+            if (expected_group && *expected_group != metadata.layout.thread_group_size)
+                return group_mismatch(debug_name_opt, shader_info.entry_point.value(), *expected_group, metadata.layout.thread_group_size);
             if (!shader_info.expected_push_layout)
                 return {};
             auto const expected = std::format("{} {}{}", shader_stage_abbrev(shader_stage),
                                               shader_info.entry_point.value(), *shader_info.expected_push_layout);
-            if (metadata.push_layout != expected)
-                return layout_mismatch(debug_name_opt, expected, metadata.push_layout);
+            if (metadata.layout.push_layout != expected)
+                return layout_mismatch(debug_name_opt, expected, metadata.layout.push_layout);
             return {};
         };
         tl_last_spirv_from_cache = false;
@@ -1950,6 +1969,17 @@ namespace hatsune
                 {
                     return Result<std::vector<u32>>(error_message_prefix + "Expected stage " + std::string(stage_string(shader_stage)));
                 }
+                if (shader_stage == ShaderStage::COMP)
+                {
+                    std::array<SlangUInt, 3> group{};
+                    spReflectionEntryPoint_getComputeThreadGroupSize(entry_refl, group.size(), group.data());
+                    for (usize axis = 0; axis < group.size(); ++axis)
+                    {
+                        if (group[axis] == 0 || group[axis] > UINT32_MAX)
+                            return Result<std::vector<u32>>(error_message_prefix + "Invalid Slang thread group size");
+                        metadata.layout.thread_group_size[axis] = static_cast<u32>(group[axis]);
+                    }
+                }
                 entry_point_index = i;
                 break;
             }
@@ -1959,7 +1989,7 @@ namespace hatsune
             return Result<std::vector<u32>>(error_message_prefix + "Failed to find entry point '" + shader_info.entry_point.value() + "' in module");
         }
 
-        metadata.push_layout = std::format("{} {}", shader_stage_abbrev(shader_stage), name);
+        metadata.layout.push_layout = std::format("{} {}", shader_stage_abbrev(shader_stage), name);
         bool found_push_data = false;
         for (unsigned i = 0; i < spReflection_GetParameterCount(refl); ++i)
         {
@@ -1976,7 +2006,7 @@ namespace hatsune
             auto const size = spReflectionTypeLayout_GetSize(element, SLANG_PARAMETER_CATEGORY_UNIFORM);
             if (size > push_data_size)
                 return Result<std::vector<u32>>(error_message_prefix + std::format("Slang push data requires {} bytes, declared {}", size, push_data_size));
-            if (!describe_push_type(reinterpret_cast<slang::TypeLayoutReflection *>(element), "Params", 0, metadata.push_layout))
+            if (!describe_push_type(reinterpret_cast<slang::TypeLayoutReflection *>(element), "Params", 0, metadata.layout.push_layout))
                 return Result<std::vector<u32>>(error_message_prefix + "Incomplete Slang push-data reflection");
         }
 

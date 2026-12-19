@@ -62,6 +62,9 @@ namespace hatsune
         std::optional<u32> required_subgroup_size = {};
         // Generated shader::push_layout. An empty string explicitly requires no push block.
         std::optional<std::string> expected_push_layout = {};
+        // Generated shader::thread_group_size (numthreads), independent of the subgroup size.
+        // If omitted, the first valid pipeline still fixes the dimensions for hot reload.
+        std::optional<std::array<u32, 3>> expected_thread_group_size = {};
         u32 push_data_size = hatsune::MAX_PUSH_DATA_SIZE;
         std::string name = {};
     };
@@ -174,7 +177,7 @@ namespace hatsune
         void remove_compute_pipeline(std::shared_ptr<ComputePipeline> const & pipeline);
         void remove_raster_pipeline(std::shared_ptr<RasterPipeline> const & pipeline);
         void add_virtual_file(VirtualFileInfo const & info);
-        // Only replace a live pipeline if each stage retains its Slang push-data layout.
+        // Preserve the live stages' push-data layouts and compute thread group dimensions.
         // A failed compile or incompatible edit leaves that pipeline (and its SBT) usable.
         auto reload_all() -> PipelineReloadResult;
         auto all_pipelines_valid() const -> bool;

@@ -31,6 +31,7 @@ auto main() -> int
         .source = hs::ShaderFile{"layout.slang"},
         .entry_point = shader::source_entry,
         .expected_push_layout = shader::push_layout,
+        .expected_thread_group_size = shader::thread_group_size,
         .push_data_size = shader::push_data_size,
     };
     auto expect_mismatch = [&](std::string_view field) {
@@ -52,6 +53,11 @@ auto main() -> int
         return 1;
     }
     // The same compiled stage is now cached. Simulate a stale host header.
+    info.expected_thread_group_size = std::array{1u, 1u, 2u};
+    auto bad_group = manager.add_compute_pipeline(info);
+    if (!bad_group.is_err() || !bad_group.message().contains("expected 1x1x2, got 1x1x1"))
+        return 1;
+    info.expected_thread_group_size = shader::thread_group_size;
     auto & expected_layout = *info.expected_push_layout;
     expected_layout.replace(expected_layout.find("hatsune.BufferId"), sizeof("hatsune.BufferId") - 1, "hatsune.SamplerId");
     if (!expect_mismatch("Params.items[].buffer@128"))

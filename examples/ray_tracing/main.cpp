@@ -8,6 +8,7 @@
 #include <hatsune_shaders/triangle_query.spv.hpp>
 #else
 #include <hatsune/utils/pipeline_manager.hpp>
+#include <hatsune_shaders/triangle_query.hpp>
 #endif
 
 #include <algorithm>
@@ -204,8 +205,9 @@ auto main(int argc, char ** argv) -> int
     {
         auto result = manager.add_compute_pipeline({
             .source = source,
-            .entry_point = "query",
-            .expected_push_layout = hs::shaders::triangle_raygen::push_layout,
+            .entry_point = hs::shaders::triangle_query::source_entry,
+            .expected_push_layout = hs::shaders::triangle_query::push_layout,
+            .expected_thread_group_size = hs::shaders::triangle_query::thread_group_size,
             .push_data_size = sizeof(Params),
         });
         if (result.is_err())

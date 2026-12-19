@@ -30,6 +30,7 @@ auto main() -> int
     auto const code = hs::ShaderCode{R"(
         [shader("vertex")] float4 vertex() : SV_Position { return float4(0, 0, 0, 1); }
         [shader("compute")] [numthreads(1, 1, 1)] void compute() {}
+        [shader("compute")] [numthreads(8, 4, 2)] void tile() {}
     )"};
     if (!expect_error(manager.add_compute_pipeline({.source = code, .entry_point = "compute", .push_data_size = 3}), "not a multiple of 4") ||
         !expect_error(manager.add_compute_pipeline({.source = code, .entry_point = "compute", .push_data_size = hs::MAX_PUSH_DATA_SIZE + 4}), "exceeds the maximum size") ||
@@ -39,6 +40,17 @@ auto main() -> int
 
     if ((device.properties().implicit_features & hs::ImplicitFeatureFlagBits::RAY_TRACING_PIPELINE) == hs::ImplicitFeatureFlagBits::NONE &&
         !expect_error(manager.add_ray_tracing_pipeline({}), "does not support ray tracing pipelines"))
+        return 1;
+
+    // Select the requested entry, not the first compute entry. The total number of
+    // threads is identical, but the per-axis dispatch contract is incompatible.
+    auto tile = hs::ComputePipelineCompileInfo{
+        .source = code, .entry_point = "tile", .expected_thread_group_size = std::array{4u, 8u, 2u},
+    };
+    if (!expect_error(manager.add_compute_pipeline(tile), "expected 4x8x2, got 8x4x2"))
+        return 1;
+    tile.expected_thread_group_size = std::array{8u, 4u, 2u};
+    if (manager.add_compute_pipeline(tile).is_err())
         return 1;
 
     // A cache hit for the same shader with a larger host range must not bypass reflection.

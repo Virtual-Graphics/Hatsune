@@ -59,6 +59,12 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 - [窗口循环](examples/realtime_renderer/window.cpp)在重用帧槽前等待该槽上次提交，获取图像后用 `set_image()` 替换外部目标，调整尺寸时释放旧图并重建交换链。两个帧槽独立于交换链图像索引。已在 AMD RENOIR 和 RTX 3060 Laptop 上验证原生 Wayland 与 X11 的连续呈现和尺寸变化。
 - [示例回归](examples/realtime_renderer/tests/)使用 383×217 的离屏目标验证边缘工作组、非零 `first_vertex` 的晶体、背景、动画和曝光回放。窗口测试在第 5 帧后改变尺寸，第 12 帧后检查时间线。它们与[光追示例回归](examples/ray_tracing/tests/)都由对应示例注册，根目录 [tests/](tests/) 只保留框架测试。
 
+## 10. 上传内存、提交与计算入口契约
+
+- [RingBuffer](tests/ring_buffer) 按批次记录每条队列的提交序号。空间不足时非阻塞查询，只回收已标记且已完成的批次。测试覆盖刚好占满、回绕、对齐填充、移动所有权和被时间线信号量阻塞的两批提交。
+- `submit()` 只划分提交段，`present(queue)` 选择呈现队列，`complete()` 编译图；已移除未生效的附加命令、信号量和执行选项。`execute(waits)` 接收本次回放的外部队列依赖，返回的序号可以继续传给图或手动提交。见[提交回归](tests/task_graph_submission)和[回放回归](tests/task_graph_replay)。
+- [Slang 运行时](src/utils/impl_pipeline_manager.cpp)按入口反射计算工作组大小，缓存格式 v5 同时保存三个维度与 Push Data 布局。`expected_thread_group_size` 可对照生成的 C++ 元数据验证首次编译和缓存命中。未设置预期值时，[串行与并行热重载](tests/slang_reload)仍拒绝改变正在使用的管线的工作组大小。
+
 ### 后续工作
 
 - 在 Windows 上编译并运行 Win32 交换链回归，检查窗口缩放与呈现同步。
