@@ -7,7 +7,7 @@ option(HATSUNE_BUILD_SHADER_MANAGER "Build the runtime Slang compiler and hot re
 option(HATSUNE_BUILD_OFFLINE "Build offline SPIR-V variants of examples and tests" ${HATSUNE_BUILD_SHADER_MANAGER})
 option(HATSUNE_BUILD_TASK_GRAPH "Build the TaskGraph scheduler" ON)
 
-include(cmake/deps.cmake)
+include(cmake/HatsuneDependencies.cmake)
 include(cmake/HatsuneShaders.cmake)
 add_subdirectory(src)
 if(HATSUNE_BUILD_TESTS)

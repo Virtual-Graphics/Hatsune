@@ -22,3 +22,20 @@ endif()
 if(HATSUNE_BUILD_SHADER_MANAGER AND NOT TARGET slang::slang)
     find_package(slang CONFIG REQUIRED HINTS "$ENV{VULKAN_SDK}")
 endif()
+
+# GLFW packages can expose just one native backend. Probe its symbol before
+# compiling window code; neither GLFW nor its headers are required by the core.
+function(hatsune_check_glfw_backend platform library probe)
+    if(NOT TARGET glfw OR NOT TARGET ${library})
+        set(HATSUNE_GLFW_${platform} OFF PARENT_SCOPE)
+        return()
+    endif()
+    set(CMAKE_REQUIRED_LIBRARIES glfw ${library})
+    check_cxx_source_compiles("
+        #define GLFW_INCLUDE_NONE
+        #define GLFW_EXPOSE_NATIVE_${platform}
+        #include <GLFW/glfw3.h>
+        #include <GLFW/glfw3native.h>
+        int main() { return ${probe}() == nullptr; }
+    " HATSUNE_GLFW_${platform})
+endfunction()
