@@ -1,5 +1,7 @@
 # Slang 与宿主程序
 
+先运行 [01 · Hello Slang](../examples/01_hello_slang/README.md) 查看生成参数和工作组尺寸，再看 [03 · Bindless Scene](../examples/03_bindless_scene/scene.slang) 如何在一次绘制中按实例选择纹理。
+
 ## 着色器与参数
 
 公共类型 `RasterPipeline` 和 `ComputePipeline` 持有 Shader Object，光栅状态在绑定时动态设置。Slang 中的 `[[vk::binding]]` 由 Vulkan 在创建着色器时映射到设备的资源堆或采样器堆，不需要用户分配描述符集。Slang 仍用 `[[vk::push_constant]]` 声明参数块，命令端使用 `vkCmdPushDataEXT`：
@@ -70,4 +72,4 @@ auto result = manager.add_compute_pipeline({
 
 无论是否指定构建期布局，`reload_all()` 和 `reload_all_parallel()` 都会对照正在使用的管线检查各阶段布局及计算工作组大小。遇到不兼容的变更时返回 `PipelineReloadError` 并保留原管线；并行重载中，其他兼容的管线仍可更新。要采用新的参数布局或工作组大小，请重新生成头文件并构建宿主程序。见[布局测试](../tests/slang_layout/main.cpp)和[热重载测试](../tests/slang_reload/main.cpp)。
 
-使用图资源填充生成的字段，见 [TaskGraph 参数绑定](task-graph.md)。光追管线重载后还要重建 [Shader Binding Table](../examples/ray_tracing/README.md)。
+使用图资源填充生成的字段，见 [TaskGraph 参数绑定](task-graph.md)。光追管线重载后还要重建 [Shader Binding Table](../examples/09_ray_tracing/README.md)。

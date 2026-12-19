@@ -1,0 +1,13 @@
+add_executable(hatsune_task_graph_bloom main.cpp manual.cpp)
+target_link_libraries(hatsune_task_graph_bloom PRIVATE hatsune::core)
+hatsune_compile_shader(hatsune_task_graph_bloom NAME horizontal SOURCE bloom.slang ENTRY horizontal)
+hatsune_compile_shader(hatsune_task_graph_bloom NAME combine SOURCE bloom.slang ENTRY combine)
+if(TARGET hatsune::task_graph)
+    target_sources(hatsune_task_graph_bloom PRIVATE task_graph.cpp)
+    target_link_libraries(hatsune_task_graph_bloom PRIVATE hatsune::task_graph)
+    target_compile_definitions(hatsune_task_graph_bloom PRIVATE HATSUNE_SAMPLE_TASK_GRAPH)
+endif()
+
+if(HATSUNE_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

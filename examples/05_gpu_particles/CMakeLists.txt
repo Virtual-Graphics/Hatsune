@@ -1,0 +1,13 @@
+add_executable(hatsune_gpu_particles main.cpp manual.cpp)
+target_link_libraries(hatsune_gpu_particles PRIVATE hatsune::core hatsune_examples::ppm)
+hatsune_compile_shader(hatsune_gpu_particles NAME advance SOURCE particles.slang ENTRY advance)
+hatsune_compile_shader(hatsune_gpu_particles NAME resolve SOURCE particles.slang ENTRY resolve)
+if(TARGET hatsune::task_graph)
+    target_sources(hatsune_gpu_particles PRIVATE task_graph.cpp)
+    target_link_libraries(hatsune_gpu_particles PRIVATE hatsune::task_graph)
+    target_compile_definitions(hatsune_gpu_particles PRIVATE HATSUNE_SAMPLE_TASK_GRAPH)
+endif()
+
+if(HATSUNE_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

@@ -1,4 +1,4 @@
-# Orrery · 实时机械星盘
+# 07 · Orrery · 实时机械星盘
 
 ![Hatsune 离屏渲染的机械星盘、悬浮晶体和落日湖面](preview.webp)
 
@@ -11,7 +11,7 @@
 ```sh
 cmake --preset hatsune
 cmake --build --preset hatsune --target hatsune_realtime_renderer
-renderer=./build/hatsune/examples/realtime_renderer/hatsune_realtime_renderer
+renderer=./build/hatsune/examples/07_realtime_renderer/hatsune_realtime_renderer
 "$renderer"                        # 交互窗口
 "$renderer" --capture build/orrery.ppm   # 无窗口，输出 1280×720 的初始画面
 ```
@@ -35,3 +35,5 @@ ctest --preset hatsune -L realtime -V
 ```
 
 [像素回归](tests/main.cpp)用 383×217 的离屏图像检查边缘工作组、动画、曝光和图回放。可用窗口后端还会注册 `--smoke` 测试：第 5 帧后改变窗口大小，第 12 帧后检查呈现时间线。
+
+[学习路线](../README.md) · 下一步：[09 · Ray Tracing](../09_ray_tracing/README.md)

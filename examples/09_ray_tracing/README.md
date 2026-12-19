@@ -1,4 +1,4 @@
-# 三角形光追 · TraceRays 与 Ray Query
+# 09 · 三角形光追 · TraceRays 与 Ray Query
 
 无需窗口。同一份场景可以用两种方式发射射线，也可以对照[显式命令](main.cpp)和 [TaskGraph](graph.cpp) 是怎样组织相同工作的。
 
@@ -11,7 +11,7 @@
 ```sh
 cmake --preset hatsune
 cmake --build --preset hatsune --target hatsune_ray_tracing
-rt=./build/hatsune/examples/ray_tracing/hatsune_ray_tracing
+rt=./build/hatsune/examples/09_ray_tracing/hatsune_ray_tracing
 "$rt"                   # 显式命令 + TraceRays
 "$rt" --query           # 显式命令 + Compute Ray Query
 "$rt" --graph           # TaskGraph + TraceRays
@@ -57,3 +57,5 @@ ctest --preset hatsune -L '^example$' -L '^rt$' -V
 ```
 
 [示例用例](tests/CMakeLists.txt)按已构建的目标注册，覆盖运行时与离线版本、显式与图执行、材质和间接发射。
+
+[学习路线](../README.md)

@@ -29,6 +29,11 @@ build.ninja
 *.spv
 /diagnostic-cache/
 /layout-cache/
+/mandelbrot.ppm
+/materials.ppm
+/bloom.ppm
+/galaxy.ppm
+/city.ppm
 /orrery.ppm
 
 # Local development tools

@@ -4,7 +4,7 @@
 
 ## 按测试对象运行回归
 
-根目录的 [tests/](./) 只验证 Hatsune 本身。直接运行示例或依赖示例实现的测试放在 `examples/<示例名>/tests/`，由示例自己的 CMake 注册并标记为 `example`。例如，[光追命令行用例](../examples/ray_tracing/tests/)跟随示例，[管线热重载与 SBT 校验](ray_tracing_reload/)使用独立着色器，属于框架测试。
+根目录的 [tests/](./) 只验证 Hatsune 本身。直接运行示例或依赖示例实现的测试放在 `examples/xx_example_name/tests/`，由示例自己的 CMake 注册并标记为 `example`。例如，[光追命令行用例](../examples/09_ray_tracing/tests/)跟随示例，[管线热重载与 SBT 校验](ray_tracing_reload/)使用独立着色器，属于框架测试。
 
 ```sh
 ctest --preset hatsune -LE example  # 只运行 Hatsune 框架测试

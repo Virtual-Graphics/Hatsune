@@ -1,6 +1,6 @@
 #include "renderer.hpp"
 
-#include <fstream>
+#include <ppm.hpp>
 #include <iostream>
 #include <string_view>
 
@@ -12,14 +12,7 @@ static void capture(hs::Device & device, char const * path)
     Scene scene(device);
     Frame frame(scene, pipelines, size);
     frame.render({});
-    auto const pixels = frame.pixels();
-    std::ofstream out(path, std::ios::binary);
-    out.exceptions(std::ios::badbit | std::ios::failbit);
-    out << "P6\n"
-        << size.x << ' ' << size.y << "\n255\n";
-    for (std::size_t i = 0; i < pixels.size(); i += 4)
-        out.write(reinterpret_cast<char const *>(pixels.data() + i), 3);
-    out.close();
+    sample::write_ppm(path, size.x, size.y, frame.pixels());
     std::cout << "Wrote " << path << '\n';
 }
 

@@ -2,7 +2,7 @@
 
 [TaskGraph](../include/hatsune/utils/task_graph.hpp) 根据任务声明的访问安排执行顺序、跨任务同步和临时资源的生命周期。回调使用普通 `CommandRecorder`。可以只把一部分工作放进图，其余工作继续手动提交。
 
-以 [Orrery 的 Forward 和 Sky](../examples/realtime_renderer/renderer.cpp) 为例：两个任务使用同一对颜色与深度附件。Forward 声明写入，Sky 声明读写。图负责建立前后依赖；回调分别指定 `CLEAR` 和 `LOAD`，决定深度测试、管线与绘制命令。任务内部的命令依赖仍由录制者处理。
+以 [Orrery 的 Forward 和 Sky](../examples/07_realtime_renderer/renderer.cpp) 为例：两个任务使用同一对颜色与深度附件。Forward 声明写入，Sky 声明读写。图负责建立前后依赖；回调分别指定 `CLEAR` 和 `LOAD`，决定深度测试、管线与绘制命令。任务内部的命令依赖仍由录制者处理。
 
 ## 声明访问与绑定参数
 
@@ -26,9 +26,11 @@ graph.add_task(hatsune::ComputeTask("fill").writes(output).executes(
 
 `.executes()` 消耗任务并将回调交给图，可以捕获 `std::unique_ptr` 等只移动对象。回放复用同一份回调，图释放时销毁捕获；引用捕获的生命周期仍由调用者负责。见[图回放测试](../tests/task_graph_replay/main.cpp)。
 
-图不会沿任意 GPU 指针推导隐藏依赖。例如，遍历 TLAS 时还要声明读取它引用的 BLAS，见[光追图](../examples/ray_tracing/graph.cpp)。
+图不会沿任意 GPU 指针推导隐藏依赖。例如，遍历 TLAS 时还要声明读取它引用的 BLAS，见[光追图](../examples/09_ray_tracing/graph.cpp)。
 
 ## 提交与外部同步
+
+[04 · Bloom](../examples/04_task_graph/README.md) 用相同的着色器和输入对照手动、图与混合提交。[05 · 粒子回放](../examples/05_gpu_particles/task_graph.cpp) 把上一步的提交序号传给下一步；[06 · GPU 驱动绘制](../examples/06_gpu_driven/task_graph.cpp) 分别声明可见列表与间接命令的消费者。
 
 `graph.submit()` 结束当前分段，下一段的所有队列都会等待上一段。需要呈现时，在最后一次使用交换链图像的分段后调用 `graph.present()`（默认主队列），然后用 `graph.complete()` 编译。图接管交换链的获取等待与呈现信号，不接收额外命令列表或外部信号量指针。
 

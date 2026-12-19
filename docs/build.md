@@ -41,7 +41,7 @@ target_link_libraries(my_app PRIVATE hatsune::task_graph hatsune::shader_manager
 
 ## 仅离线编译着色器
 
-构建时仍需 `slangc` 与 Python，但程序运行时无需再加载 Slang。`HATSUNE_BUILD_OFFLINE` 控制示例和测试的离线版本，默认跟随首次配置的 `HATSUNE_BUILD_SHADER_MANAGER`。关闭运行时编译并单独开启离线版本时，可运行光追示例和提供离线变体的框架测试，不构建实时渲染示例。离线光追程序名为 `hatsune_ray_tracing_offline`，命令行参数与运行时版本相同。
+构建时仍需 `slangc` 与 Python，但程序运行时无需再加载 Slang。`HATSUNE_BUILD_OFFLINE` 控制示例和测试的离线版本，默认跟随首次配置的 `HATSUNE_BUILD_SHADER_MANAGER`。关闭运行时编译并单独开启离线版本时，可构建 [01–06 和离线光追示例](../examples/README.md)以及提供离线变体的框架测试，不构建 07 实时渲染示例。02 仍需 GLFW；04–06 和 09 的手动路径不依赖 TaskGraph。离线光追程序名为 `hatsune_ray_tracing_offline`，命令行参数与运行时版本相同。
 
 ```sh
 cmake -S . -B build/offline -G Ninja -DCMAKE_BUILD_TYPE=Release \

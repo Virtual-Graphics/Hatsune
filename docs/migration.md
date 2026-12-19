@@ -12,7 +12,7 @@ Hatsune 基于 [Daxa](../UPSTREAM.md) 演进。构建方法和示例见 [README]
 ## 2. 已跑通：TaskGraph 光追依赖
 
 - 图内创建 BLAS 和 TLAS，使用图的内存块分配存储。临时资源参与显存复用，持久化加速结构由构建任务初始化，不执行缓冲区清零。
-- [光追图](../examples/ray_tracing/graph.cpp) 声明两次构建、共享 scratch、BLAS/TLAS 遍历、SBT 读取、复制与主机读取的依赖。显式命令版仍作为对照。TraceRays 与 Compute Ray Query 都验证了替换顶点缓冲区后的图回放。
+- [光追图](../examples/09_ray_tracing/graph.cpp) 声明两次构建、共享 scratch、BLAS/TLAS 遍历、SBT 读取、复制与主机读取的依赖。显式命令版仍作为对照。TraceRays 与 Compute Ray Query 都验证了替换顶点缓冲区后的图回放。
 - `execute()` 返回各队列实际提交的序号，可供 CPU 等待或传给后续 GPU 提交。[跨队列测试](../tests/task_graph_submission/main.cpp) 在销毁图之后等待并读回数据，不依赖 Slang 编译器和光追硬件。
 
 ## 3. 已跑通：统一资源与参数模型
@@ -54,10 +54,10 @@ Graphics 与 Compute 使用 Shader Object；Ray Tracing 保留专用 `VkPipeline
 
 ## 9. 用实时渲染器验证框架边界
 
-- [Orrery](../examples/realtime_renderer/)把场景、相机、帧槽和窗口循环留在示例。一次性模型和纹理上传直接录制命令，每帧的姿态上传、前向绘制、天空、色调映射和呈现或读回使用 [TaskGraph](../examples/realtime_renderer/renderer.cpp)。两条路径可以共存，不要求应用采用统一帧管理器。
+- [Orrery](../examples/07_realtime_renderer/)把场景、相机、帧槽和窗口循环留在示例。一次性模型和纹理上传直接录制命令，每帧的姿态上传、前向绘制、天空、色调映射和呈现或读回使用 [TaskGraph](../examples/07_realtime_renderer/renderer.cpp)。两条路径可以共存，不要求应用采用统一帧管理器。
 - 图声明颜色与深度附件的读写，回调决定何时开始和结束动态渲染。前向绘制清除两个附件，天空加载它们，只覆盖深度仍为远平面的像素。`ti.bind()` 把图资源写入 Slang 生成的参数，采样器、相机和曝光由示例填写。没有新增渲染 DSL 或扩展框架 API。
-- [窗口循环](../examples/realtime_renderer/window.cpp)在重用帧槽前等待该槽上次提交，获取图像后用 `set_image()` 替换外部目标，调整尺寸时释放旧图并重建交换链。两个帧槽独立于交换链图像索引。已在 AMD RENOIR 和 RTX 3060 Laptop 上验证原生 Wayland 与 X11 的连续呈现和尺寸变化。
-- [示例回归](../examples/realtime_renderer/tests/)使用 383×217 的离屏目标验证边缘工作组、非零 `first_vertex` 的晶体、背景、动画和曝光回放。窗口测试在第 5 帧后改变尺寸，第 12 帧后检查时间线。它们与[光追示例回归](../examples/ray_tracing/tests/)都由对应示例注册，根目录 [tests/](../tests/) 只保留框架测试。
+- [窗口循环](../examples/07_realtime_renderer/window.cpp)在重用帧槽前等待该槽上次提交，获取图像后用 `set_image()` 替换外部目标，调整尺寸时释放旧图并重建交换链。两个帧槽独立于交换链图像索引。已在 AMD RENOIR 和 RTX 3060 Laptop 上验证原生 Wayland 与 X11 的连续呈现和尺寸变化。
+- [示例回归](../examples/07_realtime_renderer/tests/)使用 383×217 的离屏目标验证边缘工作组、非零 `first_vertex` 的晶体、背景、动画和曝光回放。窗口测试在第 5 帧后改变尺寸，第 12 帧后检查时间线。它们与[光追示例回归](../examples/09_ray_tracing/tests/)都由对应示例注册，根目录 [tests/](../tests/) 只保留框架测试。
 
 ## 10. 上传内存、提交与计算入口契约
 
