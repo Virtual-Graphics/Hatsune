@@ -15,6 +15,8 @@ recorder.dispatch({1, 1, 1});
 
 [离屏回归](../tests/shader_objects/main.cpp) 用三角形填满颜色附件，通过独立图像视图和采样器读出 `39`，再通过存储图像写入 `46`，同时验证 `BufferId` 到设备地址的映射。
 
+[08 · Mesh Shading](../examples/08_mesh_shading/README.md) 展示了如何让同一个 Mesh 入口接收两种输入：直接使用工作组编号，或从 Task Shader 的 payload 中取出压缩后的网格簇编号。两条路径都可独立于 TaskGraph 使用。
+
 [Mesh/Task 回归](../tests/mesh_shader/main.cpp) 在一次动态渲染中依次执行直接 Mesh 绘制、间接 Task + Mesh 绘制和带计数的间接 Mesh 绘制。三个像素应分别读回 `39, 46, 39`，用于检查 Task 的 payload 传递，以及切回纯 Mesh 时是否已解绑 Task。运行时 Slang 和离线 SPIR-V 使用同一套检查。
 
 ## 从 Slang 生成 C++ 类型和离线 SPIR-V

@@ -21,15 +21,16 @@ cmake --build --preset hatsune --target hatsune_hello_slang
 | [05 · GPU Particles](05_gpu_particles/README.md) | 持久粒子位置、逐步清空的密度图和图回放 | 手动 / 图 | `hatsune_gpu_particles` |
 | [06 · GPU Driven](06_gpu_driven/README.md) | GPU 剔除、压缩可见列表、生成间接绘制命令 | 手动 / 图 | `hatsune_gpu_driven` |
 | [07 · Orrery](07_realtime_renderer/README.md) | 把场景、帧槽、热重载与 HDR 渲染结合起来 | 手动上传 + 图 | `hatsune_realtime_renderer` |
+| [08 · Mesh Shading](08_mesh_shading/README.md) | 用 Task Shader 剔除地形网格簇，比较直接 Mesh 发射与 payload 路径 | 手动 / 图 | `hatsune_mesh_shading` |
 | [09 · Ray Tracing](09_ray_tracing/README.md) | 同一个三角形的 TraceRays、Ray Query、SBT 与材质 | 手动 / 图 | `hatsune_ray_tracing`、`hatsune_ray_tracing_offline` |
 
-08 预留给 Mesh Shading。光追不依赖 Mesh Shader，可以直接从 07 进入 09。
+08 和 09 是独立的硬件能力专题。没有 Mesh/Task Shader 支持时可以跳过 08，光追并不依赖它。
 
 ## 如何选构建方式
 
-- **默认预设**开启 `HATSUNE_BUILD_EXAMPLES`。01–06 使用构建时生成的 Slang 参数和内嵌 SPIR-V，要求 `HATSUNE_BUILD_OFFLINE=ON`，不链接运行时 Slang。修改着色器后重新构建对应目标。
+- **默认预设**开启 `HATSUNE_BUILD_EXAMPLES`。01–06 和 08 使用构建时生成的 Slang 参数和内嵌 SPIR-V，要求 `HATSUNE_BUILD_OFFLINE=ON`，不链接运行时 Slang。修改着色器后重新构建对应目标。
 - **没有窗口环境**：02 需要 GLFW 3.4+ 和受支持的原生后端，找不到时跳过该目标。07 可用 `--capture`，其余示例不需要窗口。
-- **不用 TaskGraph**：关闭 `HATSUNE_BUILD_TASK_GRAPH` 后，04–06 和 09 的手动路径仍可用。07 需要 TaskGraph 和运行时 `hatsune::shader_manager`。09 另需支持相应光追能力的设备。
+- **不用 TaskGraph**：关闭 `HATSUNE_BUILD_TASK_GRAPH` 后，04–06、08 和 09 的手动路径仍可用。08 的 Task Shader 是 GPU 着色器阶段，不要求使用 TaskGraph。07 需要 TaskGraph 和运行时 `hatsune::shader_manager`。09 另需支持相应光追能力的设备。
 - **从现有渲染器接入**：先看 [04 的 `mixed()`](04_task_graph/task_graph.cpp)如何连接图内外的提交，再看 [07 的帧槽](07_realtime_renderer/window.cpp)如何决定何时等待和重建图。
 
 ## 示例的组织约定

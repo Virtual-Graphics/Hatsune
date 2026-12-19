@@ -12,7 +12,7 @@ ctest --preset hatsune -L example   # 只运行示例测试
 ctest --preset hatsune -LE gpu  # SBT 和代码生成的 CPU 测试
 ctest --preset hatsune -L offline -V  # 不加载运行时 Slang 编译器
 ctest --preset hatsune -L rt -V # 显式命令与 TaskGraph 光追回归
-ctest --preset hatsune -L mesh -V # Mesh/Task 直接、间接和带计数的间接绘制
+ctest --preset hatsune -L mesh -V # Mesh/Task 绘制与地形网格簇剔除对照
 ctest --preset hatsune -L task_graph -V # 图调度、回放和相关示例
 ctest --preset hatsune -L wsi -V # 当前平台的呈现与窗口尺寸变化
 VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 ctest --preset hatsune -V

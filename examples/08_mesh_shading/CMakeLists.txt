@@ -1,0 +1,22 @@
+set(target hatsune_mesh_shading)
+add_executable(${target} main.cpp manual.cpp)
+target_link_libraries(${target} PRIVATE hatsune::core hatsune_examples::ppm)
+
+# CPU dispatch count and Slang payload capacity must agree.
+set(batch_size 32)
+target_compile_definitions(${target} PRIVATE TASK_BATCH_SIZE=${batch_size})
+hatsune_compile_shader(${target} NAME cull_tiles SOURCE terrain.slang ENTRY cull DEFINES WITH_TASK=1 TASK_BATCH_SIZE=${batch_size})
+hatsune_compile_shader(${target} NAME terrain_task SOURCE terrain.slang ENTRY emitTile DEFINES WITH_TASK=1 TASK_BATCH_SIZE=${batch_size})
+hatsune_compile_shader(${target} NAME terrain_direct SOURCE terrain.slang ENTRY emitTile DEFINES WITH_TASK=0)
+hatsune_compile_shader(${target} NAME terrain_color SOURCE terrain.slang ENTRY shade DEFINES WITH_TASK=0)
+hatsune_compile_shader(${target} NAME sky_vertex SOURCE sky.slang ENTRY fullscreen)
+hatsune_compile_shader(${target} NAME sky_color SOURCE sky.slang ENTRY sky)
+
+if(TARGET hatsune::task_graph)
+    target_sources(${target} PRIVATE task_graph.cpp)
+    target_link_libraries(${target} PRIVATE hatsune::task_graph)
+    target_compile_definitions(${target} PRIVATE HATSUNE_SAMPLE_TASK_GRAPH)
+endif()
+if(HATSUNE_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

@@ -36,4 +36,4 @@ ctest --preset hatsune -L realtime -V
 
 [像素回归](tests/main.cpp)用 383×217 的离屏图像检查边缘工作组、动画、曝光和图回放。可用窗口后端还会注册 `--smoke` 测试：第 5 帧后改变窗口大小，第 12 帧后检查呈现时间线。
 
-[学习路线](../README.md) · 下一步：[09 · Ray Tracing](../09_ray_tracing/README.md)
+[学习路线](../README.md) · 下一步：[08 · Mesh Shading](../08_mesh_shading/README.md)

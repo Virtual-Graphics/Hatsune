@@ -35,6 +35,7 @@ build.ninja
 /galaxy.ppm
 /city.ppm
 /orrery.ppm
+/valley.ppm
 
 # Local development tools
 __pycache__/
