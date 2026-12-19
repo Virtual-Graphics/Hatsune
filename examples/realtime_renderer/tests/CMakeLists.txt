@@ -6,6 +6,5 @@ set_property(TEST realtime_renderer APPEND PROPERTY LABELS example realtime task
 
 if(has_window)
     add_test(NAME realtime_present COMMAND hatsune_realtime_renderer --smoke)
-    hatsune_gpu_tests(realtime_present)
-    set_property(TEST realtime_present APPEND PROPERTY LABELS example realtime task_graph wsi)
+    hatsune_wsi_test(realtime_present example realtime task_graph)
 endif()

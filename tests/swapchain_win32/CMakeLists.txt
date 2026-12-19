@@ -1,5 +1,4 @@
 add_executable(hatsune_test_swapchain_win32 main.cpp)
 target_link_libraries(hatsune_test_swapchain_win32 PRIVATE hatsune::core user32)
 add_test(NAME swapchain_win32 COMMAND hatsune_test_swapchain_win32)
-hatsune_gpu_tests(swapchain_win32)
-set_property(TEST swapchain_win32 APPEND PROPERTY LABELS wsi)
+hatsune_wsi_test(swapchain_win32)
