@@ -3,7 +3,10 @@
 #include <hatsune/core.hpp>
 #include <hatsune/device.hpp>
 
+#include <cstring>
 #include <deque>
+#include <memory>
+#include <type_traits>
 
 namespace hatsune
 {
@@ -31,22 +34,19 @@ namespace hatsune
             void * host_address = {};
             u32 buffer_offset = {};
             usize size = {};
-            u64 submit_index = {};
         };
-        /// @return returns an Allocation if successful, otherwise returns std::nullopt.
-        auto allocate(u32 size, u32 alignment_requirement = 16 /* 16 is a save default for most gpu data*/) -> std::optional<Allocation>;
-        /// @brief  Allocates a section of a buffer with the size of T, writes the given T to the allocation.
-        /// @return returns an Allocation if successful, otherwise returns std::nullopt.
-        template<typename T>
+        /// Nonblocking. Returns nullopt for zero size/alignment or insufficient contiguous space.
+        auto allocate(u32 size, u32 alignment_requirement = 16) -> std::optional<Allocation>;
+
+        template <typename T>
+            requires std::is_trivially_copyable_v<T>
         auto allocate_fill(T const & value, u32 alignment_requirement = alignof(T)) -> std::optional<Allocation>
         {
-            auto allocation_o = allocate(sizeof(T), alignment_requirement);
-            if (allocation_o.has_value())
-            {
-                *reinterpret_cast<T*>(allocation_o->host_address) = value;
-                return allocation_o.value();
-            }
-            return std::nullopt;
+            static_assert(sizeof(T) <= UINT32_MAX);
+            auto allocation = allocate(sizeof(T), alignment_requirement);
+            if (allocation)
+                std::memcpy(allocation->host_address, std::addressof(value), sizeof(T));
+            return allocation;
         }
 
         auto buffer() const -> hatsune::BufferId;
@@ -55,28 +55,23 @@ namespace hatsune
         /// @return reference to info of object.
         auto info() const -> RingBufferInfo const &;
 
-        /// @brief Marks ALL allocations made prior to calling this function as reclaimable.
-        ///        Memory will be reclaimed ONLY AFTER all currently pending submits have completed execution on the GPU.
-        ///        Easiest way to use this is to call it at the end of a frame, so that all allocations made during the frame can be reclaimed.
+        /// Call after submitting the last consumer of the current batch. Its bytes (including
+        /// padding) remain reserved until all queues reach their submit indices at this call.
+        /// Allocations made after this call belong to a new, independent batch.
         void reuse_memory_after_pending_submits();
 
       private:
-        auto allocate_internal(u32 size, u32 alignment_requirement, bool try_again_on_fail) -> std::optional<Allocation>;
-        // Reclaim expired memory allocations.
+        void swap(RingBuffer & other);
         void reclaim_memory();
-        struct TrackedAllocation
+        struct Batch
         {
-            usize submit_index = {};
-            u32 offset = {};
+            FixedList<std::pair<Queue, u64>, MAX_TOTAL_QUEUE_COUNT> submissions = {};
             u32 size = {};
         };
 
-        // used to mark allocations and when we can free them.
-        // We can free all allocations before this index.
-        u64 reclaim_submit_index = {};
-
         RingBufferInfo m_info = {};
-        std::deque<TrackedAllocation> live_allocations = {};
+        std::deque<Batch> pending = {};
+        u32 unsubmitted_size = {};
         BufferId m_buffer = {};
         hatsune::DeviceAddress buffer_device_address = {};
         void * buffer_host_address = {};

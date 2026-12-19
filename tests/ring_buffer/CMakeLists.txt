@@ -1,0 +1,5 @@
+add_executable(hatsune_test_ring_buffer main.cpp)
+target_link_libraries(hatsune_test_ring_buffer PRIVATE hatsune::task_graph)
+add_test(NAME ring_buffer COMMAND hatsune_test_ring_buffer)
+hatsune_gpu_tests(ring_buffer)
+set_property(TEST ring_buffer APPEND PROPERTY LABELS task_graph)
