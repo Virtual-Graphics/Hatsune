@@ -2,6 +2,9 @@
 #include <hatsune_shaders/triangle_vs.spv.hpp>
 #include <hatsune_shaders/triangle_fs.spv.hpp>
 
+#include <array>
+#include <cstddef>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -20,6 +23,20 @@ namespace vs = hs::shaders::triangle_vs;
 
 namespace
 {
+    // Match the scalar layout of Vertex in triangle.slang.
+    struct Vertex
+    {
+        float position[2];
+        float color[3];
+    };
+    static_assert(offsetof(Vertex, color) == 8 && sizeof(Vertex) == 20);
+
+    constexpr Vertex vertices[] = {
+        {{0.0f, -1.0f}, {0.12f, 1.0f, 0.85f}},
+        {{0.8660254f, 0.5f}, {1.0f, 0.3f, 0.57f}},
+        {{-0.8660254f, 0.5f}, {0.32f, 0.4f, 1.0f}},
+    };
+
     auto pixels(GLFWwindow * window) -> hs::Extent2D
     {
         int w = 0, h = 0;
@@ -96,6 +113,11 @@ auto main(int argc, char ** argv) -> int
         .push_data_size = vs::push_data_size,
     });
 
+    // Upload once. Each draw passes the address, not a vertex input layout.
+    auto vertex_buffer = device.create_buffer({.size = sizeof(vertices), .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE});
+    std::memcpy(device.buffer_host_address(vertex_buffer).value(), vertices, sizeof(vertices));
+    auto vertex_address = device.device_address(vertex_buffer).value();
+
     hs::u64 frames = 0;
     while (!glfwWindowShouldClose(window) && glfwGetKey(window, GLFW_KEY_ESCAPE) != GLFW_PRESS)
     {
@@ -127,8 +149,8 @@ auto main(int argc, char ** argv) -> int
             .render_area = {.width = extent.x, .height = extent.y},
         });
         pass.set_pipeline(pipeline);
-        pass.push_data(vs::Params{.aspect = float(extent.x) / extent.y, .seconds = float(glfwGetTime())});
-        pass.draw({.vertex_count = 3});
+        pass.push_data(vs::Params{.vertices = vertex_address, .aspect = float(extent.x) / extent.y, .seconds = float(glfwGetTime())});
+        pass.draw({.vertex_count = std::size(vertices)});
         commands = std::move(pass).end_renderpass();
         commands.pipeline_image_barrier({.src_access = hs::AccessConsts::COLOR_ATTACHMENT_OUTPUT_WRITE,
                                          .image = image,
@@ -146,5 +168,7 @@ auto main(int argc, char ** argv) -> int
             break;
     }
     device.wait_idle();
+    device.destroy_buffer(vertex_buffer);
+    device.collect_garbage();
     return smoke && (frames != 6 || swapchain.gpu_timeline_semaphore().value() != frames) ? 1 : 0;
 }

@@ -1,5 +1,12 @@
+struct Vertex
+{
+    float2 position;
+    float3 color;
+};
+
 struct Params
 {
+    Vertex* vertices;
     float aspect;
     float seconds;
 };
@@ -14,11 +21,14 @@ struct Varyings
 [shader("vertex")]
 Varyings vertex(uint id : SV_VertexID)
 {
-    float3 colors[3] = {float3(0.12, 1, 0.85), float3(1, 0.3, 0.57), float3(0.32, 0.4, 1)};
-    float angle = id * 2.0943951 + 0.3 * sin(params.seconds);
+    Vertex input = params.vertices[id];
+    float angle = 0.3 * sin(params.seconds);
+    float s = sin(angle), c = cos(angle);
+    float2 rotated = mul(float2x2(c, -s, s, c), input.position);
+    float2 aspect = max(float2(params.aspect, 1 / params.aspect), 1);
     Varyings v;
-    v.position = float4(0.83 * float2(sin(angle), -cos(angle)) / max(float2(params.aspect, 1 / params.aspect), 1), 0, 1);
-    v.color = colors[id];
+    v.position = float4(0.83 * rotated / aspect, 0, 1);
+    v.color = input.color;
     return v;
 }
 

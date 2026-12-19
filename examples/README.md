@@ -15,7 +15,7 @@ cmake --build --preset hatsune --target hatsune_hello_slang
 | 示例 | 观察什么 | 执行方式 | 构建目标 |
 | --- | --- | --- | --- |
 | [01 · Hello Slang](01_hello_slang/README.md) | 用一个计算入口生成分形图像 | 手动 | `hatsune_hello_slang` |
-| [02 · Hello Triangle](02_hello_triangle/README.md) | 从 GLFW 窗口到第一帧三角形 | 手动 | `hatsune_hello_triangle` |
+| [02 · Hello Triangle](02_hello_triangle/README.md) | 在 C++ 中定义顶点，使用 Vertex Pulling 绘制到 GLFW 窗口 | 手动 | `hatsune_hello_triangle` |
 | [03 · Bindless Scene](03_bindless_scene/README.md) | 一次 Draw 中的设备地址与纹理选择 | 手动 | `hatsune_bindless_scene` |
 | [04 · TaskGraph](04_task_graph/README.md) | 给同一幅霓虹图案加 Bloom，对比同步和临时资源 | 手动 / 图 / 混合 | `hatsune_task_graph_bloom` |
 | [05 · GPU Particles](05_gpu_particles/README.md) | 持久粒子位置、逐步清空的密度图和图回放 | 手动 / 图 | `hatsune_gpu_particles` |
