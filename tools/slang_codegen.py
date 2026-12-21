@@ -1,4 +1,4 @@
-"""Generate a checked C++ push-data layout and an optional embedded Slang shader."""
+"""Generate checked C++ buffer or push-data layouts and an optional embedded Slang shader."""
 
 import argparse
 from dataclasses import dataclass
@@ -31,52 +31,75 @@ def identifier(name):
     return name
 
 
-def matrix_layouts(binary):
-    """Slang JSON omits matrix order. Read decorations on the actual PushConstant type.
+class SpirvLayouts:
+    """Find layout roots from storage classes and bindings, never from debug names."""
+    def __init__(self, binary):
+        if len(binary) < 20 or len(binary) % 4 or binary[:4] != b'\x03\x02\x23\x07':
+            raise ValueError('invalid SPIR-V module')
+        words = struct.unpack(f'<{len(binary) // 4}I', binary)
+        self.structs, self.arrays, self.runtime_arrays = {}, {}, {}
+        self.decorations, self.members = {}, {}
+        self.push = None
+        self.buffers = {}
+        pointers = {}
+        pos = 5
+        while pos < len(words):
+            length, op = divmod(words[pos], 65536)
+            if not length or pos + length > len(words):
+                raise ValueError('invalid SPIR-V instruction length')
+            args = words[pos + 1:pos + length]
+            pos += length
+            if op == 28:  # OpTypeArray
+                self.arrays[args[0]] = args[1]
+            elif op == 29:  # OpTypeRuntimeArray
+                self.runtime_arrays[args[0]] = args[1]
+            elif op == 30:  # OpTypeStruct
+                self.structs[args[0]] = args[1:]
+            elif op == 32:  # OpTypePointer
+                pointers[args[0]] = args[2]
+            elif op == 59:  # OpVariable
+                if args[2] == 9:  # PushConstant
+                    self.push = pointers[args[0]]
+                elif args[2] == 12:  # StorageBuffer
+                    self.buffers[args[1]] = pointers[args[0]]
+            elif op == 71:  # OpDecorate
+                self.decorations.setdefault(args[0], {})[args[1]] = args[2:]
+            elif op == 72:  # OpMemberDecorate
+                self.members.setdefault(args[:2], {})[args[2]] = args[3:]
 
-    Index by byte offset (of element zero for arrays), not optional debug names.
-    Slang lowers arrays through single-member structs and transposes SPIR-V matrix
-    types, so SPIR-V RowMajor denotes column-major *Slang* storage and vice versa.
-    """
-    words = struct.unpack(f'<{len(binary) // 4}I', binary)
-    structs, arrays, pointers, decorations = {}, {}, {}, {}
-    root = None
-    pos = 5
-    while pos < len(words):
-        length, op = divmod(words[pos], 65536)
-        if not length or pos + length > len(words):
-            raise ValueError('invalid SPIR-V instruction length')
-        args = words[pos + 1:pos + length]
-        pos += length
-        if op == 28:  # OpTypeArray
-            arrays[args[0]] = args[1]
-        elif op == 30:  # OpTypeStruct
-            structs[args[0]] = args[1:]
-        elif op == 32 and args[1] == 9:  # OpTypePointer PushConstant
-            pointers[args[0]] = args[2]
-        elif op == 59 and args[2] == 9:  # OpVariable PushConstant
-            root = pointers[args[0]]
-        elif op == 72:  # OpMemberDecorate
-            decorations.setdefault(args[:2], {})[args[2]] = args[3:]
+    def record(self, binding, name):
+        blocks = [block for var, block in self.buffers.items()
+                  if self.decorations.get(var, {}).get(34) == (15,)  # DescriptorSet
+                  and self.decorations[var].get(33) == (binding,)]  # Binding
+        if len(blocks) != 1 or len(self.structs.get(blocks[0], ())) != 1:
+            raise ValueError(f'{name}: missing or ambiguous SPIR-V storage buffer at binding {binding}')
+        array = self.structs[blocks[0]][0]
+        stride = self.decorations.get(array, {}).get(6)  # ArrayStride
+        if array not in self.runtime_arrays or not stride or self.members.get((blocks[0], 0), {}).get(35) != (0,):
+            raise ValueError(f'{name}: expected a runtime array at offset zero with an explicit stride')
+        return self.runtime_arrays[array], stride[0]
 
-    layouts = {}
+    def matrices(self, root):
+        # Index by byte offset of element zero. Slang wraps arrays in structs and
+        # transposes SPIR-V matrices: RowMajor denotes column-major Slang storage.
+        layouts = {}
 
-    def visit(type_id, base):
-        if type_id in arrays:
-            visit(arrays[type_id], base)
-        for index, member in enumerate(structs.get(type_id, ())):
-            info = decorations.get((type_id, index), {})
-            if 35 not in info:  # Offset
-                continue
-            offset = base + info[35][0]
-            if 7 in info:  # MatrixStride
-                if (4 in info) == (5 in info) or offset in layouts:
-                    raise ValueError(f'ambiguous matrix decoration at byte {offset}')
-                layouts[offset] = ('COLUMN_MAJOR' if 4 in info else 'ROW_MAJOR', info[7][0])
-            visit(member, offset)
+        def visit(type_id, base):
+            if type_id in self.arrays:
+                visit(self.arrays[type_id], base)
+            for index, member in enumerate(self.structs.get(type_id, ())):
+                info = self.members.get((type_id, index), {})
+                if 35 not in info:  # Offset
+                    continue
+                offset = base + info[35][0]
+                if 7 in info:  # MatrixStride
+                    if (4 in info) == (5 in info) or offset in layouts:
+                        raise ValueError(f'ambiguous matrix decoration at byte {offset}')
+                    layouts[offset] = ('COLUMN_MAJOR' if 4 in info else 'ROW_MAJOR', info[7][0])
+                visit(member, offset)
 
-    visit(root, 0)
-    return layouts
+        visit(root, 0)
+        return layouts
 
 
 def align_up(size, alignment):
@@ -243,6 +266,34 @@ def push_layout(parameters, matrices=None):
     return '\n'.join(lines)
 
 
+def types_header(name, names, reflection, module):
+    """Emit storage records only. Pointer targets are exported separately, by name."""
+    if not names or len(names) != len(set(names)):
+        raise ValueError('expected a nonempty list of unique types')
+    generator = Generator({})
+    for index, record in enumerate(names):
+        identifier(record)
+        matches = [p for p in reflection['parameters'] if p['name'] == f'hatsuneExport{index}']
+        if len(matches) != 1:
+            raise ValueError(f'{record}: missing or ambiguous Slang buffer reflection')
+        binding, buffer = matches[0]['binding'], matches[0]['type']
+        element = buffer.get('resultType', {})
+        if (binding.get('kind') != 'descriptorTableSlot' or binding.get('space') != 15 or binding.get('index') != index
+                or buffer.get('baseShape') != 'structuredBuffer' or element.get('kind') != 'struct'
+                or element.get('name') != record or record in RESOURCE_IDS):
+            raise ValueError(f'{record}: expected a named Slang struct at export binding {index}')
+        root, stride = module.record(index, record)
+        offsets = [module.members.get((root, i), {}).get(35) for i in range(len(module.structs[root]))]
+        if offsets != [(f['binding']['offset'],) for f in element['fields']]:
+            raise ValueError(f'{record}: inconsistent SPIR-V buffer member offsets')
+        generator.matrices = module.matrices(root)
+        layout = generator.structure(element, record, record, 0)
+        if stride != layout.stride:
+            raise ValueError(f'{record}: SPIR-V buffer stride {stride} differs from C++ stride {layout.stride}')
+    declarations = '\n'.join(line for decl in generator.declarations.values() for line in decl)
+    return header(name, declarations)
+
+
 def layout_header(name, entry, reflection, matrices=None):
     entries = reflection['entryPoints']
     if len(entries) != 1 or entries[0]['name'] != entry:
@@ -260,6 +311,12 @@ def layout_header(name, entry, reflection, matrices=None):
     if 'threadGroupSize' in info:
         xyz = ', '.join(map(str, info['threadGroupSize']))
         groups = f'    inline constexpr std::array<std::uint32_t, 3> thread_group_size{{{xyz}}};\n'
+    return header(name, f'''    inline constexpr char source_entry[] = "{identifier(entry)}";
+    inline constexpr std::array<std::uint32_t, {len(slots)}> heap_bindings{{{bindings}}};
+{groups}{push_layout(reflection.get('parameters', []), matrices)}''')
+
+
+def header(name, body):
     return f'''// Generated from Slang reflection. Do not edit.
 #pragma once
 #include <hatsune/hatsune.hpp>
@@ -271,9 +328,7 @@ def layout_header(name, entry, reflection, matrices=None):
 
 namespace hatsune::shaders::{identifier(name)}
 {{
-    inline constexpr char source_entry[] = "{identifier(entry)}";
-    inline constexpr std::array<std::uint32_t, {len(slots)}> heap_bindings{{{bindings}}};
-{groups}{push_layout(reflection.get('parameters', []), matrices)}
+{body}
 }}
 '''
 
@@ -304,18 +359,23 @@ namespace hatsune::shaders::{name}
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('base', type=Path)
-    parser.add_argument('entry')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('entry', nargs='?')
+    mode.add_argument('--types', nargs='+')
     args = parser.parse_args()
     base = args.base
     try:
         reflection = json.loads(base.with_suffix('.json').read_text(encoding='utf-8'))
         binary = base.with_suffix('.spv').read_bytes()
-        spirv = spirv_header(base.name, binary)
-        layout = layout_header(base.name, args.entry, reflection, matrix_layouts(binary))
+        module = SpirvLayouts(binary)
+        if args.types:
+            layout = types_header(base.name, args.types, reflection, module)
+        else:
+            layout = layout_header(base.name, args.entry, reflection, module.matrices(module.push))
+            base.with_suffix('.spv.hpp').write_text(spirv_header(base.name, binary), encoding='utf-8')
         base.with_suffix('.hpp').write_text(layout, encoding='utf-8')
-        base.with_suffix('.spv.hpp').write_text(spirv, encoding='utf-8')
     except (OSError, ValueError, TypeError, KeyError, IndexError) as error:
-        parser.error(f'{base.name} ({args.entry}): {error}')
+        parser.error(f'{base.name} ({args.entry or args.types}): {error}')
 
 
 if __name__ == '__main__':

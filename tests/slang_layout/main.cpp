@@ -5,16 +5,25 @@
 #include <hatsune_shaders/inspect_layout.hpp>
 #endif
 
+#include <hatsune_shaders/records.hpp>
 #include <algorithm>
+#include <cstring>
 #include <iostream>
 
 namespace hs = hatsune;
+namespace records = hs::shaders::records;
 namespace shader = hs::shaders::inspect_layout;
 static_assert(std::is_same_v<decltype(shader::Item::buffer), hs::BufferId>);
 static_assert(std::is_same_v<decltype(shader::Transform::rows), hs::ShaderMatrix<float, 3, 2, hs::MatrixLayout::ROW_MAJOR>>);
 static_assert(std::is_same_v<decltype(shader::Transform::implicitOrder), hs::ShaderMatrix<float, 2, 3, hs::MatrixLayout::COLUMN_MAJOR>>);
 static_assert(sizeof(shader::Item) == 16 && offsetof(shader::Params, items) == 128);
-static_assert(shader::reflected_size == 156 && shader::push_data_size == 160);
+static_assert(shader::reflected_size == 168 && shader::push_data_size == 168);
+static_assert(sizeof(records::Record) == 336 && sizeof(records::Table) == 32);
+static_assert(std::is_same_v<decltype(records::Table::records), hs::DeviceAddress>);
+static_assert(std::is_same_v<decltype(records::Table::image), hs::ImageViewId>);
+static_assert(std::is_same_v<decltype(records::Table::sampler), hs::SamplerId>);
+static_assert(std::is_same_v<decltype(records::Table::tlas), hs::TlasId>);
+static_assert(std::is_same_v<decltype(records::Transform::rows), decltype(shader::Transform::rows)>);
 
 auto main() -> int
 {
@@ -64,7 +73,7 @@ auto main() -> int
         return 1;
     auto const & pipeline = *result.value();
 #endif
-    constexpr std::array expected{11u, 17u, 23u, 39u, 46u};
+    constexpr std::array expected{11u, 17u, 23u, 39u, 46u, 51u, 62u, 73u, 84u};
     auto const output = device.create_buffer({.size = sizeof(expected), .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_RANDOM});
     auto params = shader::Params{.output = device.device_address(output).value()};
     params.transform.implicitOrder(0, 2) = 11;
@@ -73,6 +82,25 @@ auto main() -> int
     params.offsets[1][1] = 32;
     params.items[0].bias = 7;
     params.items[1] = {.buffer = output, .bias = 46};
+
+    struct Input
+    {
+        records::Table table;
+        std::array<records::Record, 2> records;
+        std::array<hs::u32, 2> values;
+    } input{};
+    auto const source = device.create_buffer({.size = sizeof(input), .memory_flags = hs::MemoryFlagBits::HOST_ACCESS_SEQUENTIAL_WRITE});
+    auto const address = device.device_address(source).value();
+    params.table = address + offsetof(Input, table);
+    input.table.records = address + offsetof(Input, records);
+    auto & record = input.records[1];
+    record.transforms[2].rows(1, 0) = 51;
+    record.transforms[1].columns[1](0, 2) = 62;
+    record.items[1].bias = 70;
+    record.tag = 3;
+    record.values = address + offsetof(Input, values);
+    input.values[1] = 84;
+    std::memcpy(device.buffer_host_address(source).value(), &input, sizeof(input));
 
     auto recorder = device.create_command_recorder({});
     recorder.set_pipeline(pipeline);
@@ -86,6 +114,7 @@ auto main() -> int
         std::cout << value << ' ';
     std::cout << '\n';
     bool const passed = std::equal(expected.begin(), expected.end(), values);
+    device.destroy_buffer(source);
     device.destroy_buffer(output);
     device.collect_garbage();
     return passed ? 0 : 1;

@@ -1,7 +1,12 @@
 #include <hatsune_shaders/layout_test.spv.hpp>
+#include <hatsune_shaders/buffers.hpp>
 
 #include <string_view>
 
+namespace buffers = hatsune::shaders::buffers;
+static_assert(sizeof(buffers::BufferList) == 16);
+static_assert(std::is_same_v<decltype(buffers::BufferList::pointer), hatsune::DeviceAddress>);
+static_assert(std::is_same_v<decltype(buffers::Basis::rows), hatsune::ShaderMatrix<float, 2, 3, hatsune::MatrixLayout::ROW_MAJOR>>);
 namespace shader = hatsune::shaders::layout_test;
 using Params = shader::Params;
 static_assert(offsetof(Params, output) == 8);

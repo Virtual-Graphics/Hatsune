@@ -78,7 +78,7 @@ target_link_libraries(my_app PRIVATE hatsune::core)
 
 ## 开发指南
 
-- [Slang 与宿主程序](docs/slang.md)：生成 C++ 参数、离线 SPIR-V、运行时编译、缓存与热重载。
+- [Slang 与宿主程序](docs/slang.md)：生成 C++ 参数与缓冲区结构体、离线 SPIR-V、运行时编译、缓存与热重载。
 - [TaskGraph](docs/task-graph.md)：声明访问、绑定参数、图回放、手动提交与外部同步。
 - [窗口与交换链](docs/presentation.md)：表面查询、像素尺寸和呈现。
 - [测试指南](tests/README.md)：按框架、示例与设备能力筛选测试，开启 Vulkan 同步验证。

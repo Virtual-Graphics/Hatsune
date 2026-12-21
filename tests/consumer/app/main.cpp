@@ -1,5 +1,6 @@
 #include <hatsune/hatsune.hpp>
 #include <hatsune_shaders/probe.spv.hpp>
+#include <hatsune_shaders/shared_records.hpp>
 #ifdef WITH_MANAGER
 #include <hatsune/utils/pipeline_manager.hpp>
 #endif
@@ -16,6 +17,7 @@
 
 namespace hs = hatsune;
 namespace probe = hs::shaders::probe;
+static_assert(sizeof(hs::shaders::shared_records::ConsumerRecord) == 39 * sizeof(hs::u32));
 
 auto main() -> int
 {

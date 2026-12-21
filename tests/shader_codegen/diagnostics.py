@@ -1,14 +1,62 @@
+import json
+from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, sys.argv.pop(1))
 import slang_codegen as codegen
 
+probe = Path(sys.argv.pop(1))
+
 
 def block(size, field_type):
     field = {'name': 'data', 'type': field_type, 'binding': {'offset': 0, 'size': size}}
     layout = {'binding': {'size': size}, 'type': {'kind': 'struct', 'fields': [field]}}
     return {'binding': {'kind': 'pushConstantBuffer'}, 'type': {'elementVarLayout': layout}}
+
+
+class ExportDiagnostics(unittest.TestCase):
+    def setUp(self):
+        self.reflection = json.loads(probe.with_suffix('.json').read_text(encoding='utf-8'))
+        self.module = codegen.SpirvLayouts(probe.with_suffix('.spv').read_bytes())
+
+    def generate(self, names=('BufferList', 'Basis')):
+        return codegen.types_header('buffers', names, self.reflection, self.module)
+
+    def test_buffer_only(self):
+        header = self.generate()
+        self.assertNotIn('PrivateData', header)
+        self.assertNotIn('push_data_size', header)
+        self.assertFalse(probe.with_suffix('.spv.hpp').exists())
+
+    def test_wrong_export(self):
+        for names in [('Unknown',), ('Basis', 'Basis'), ('class',), ()]:
+            with self.assertRaises(ValueError):
+                self.generate(names)
+
+    def test_missing_binding(self):
+        self.module.buffers.clear()
+        with self.assertRaisesRegex(ValueError, 'BufferList: missing or ambiguous'):
+            self.generate()
+
+    def test_bad_offset(self):
+        root, _ = self.module.record(0, 'BufferList')
+        self.module.members[root, 1][35] = (4,)
+        with self.assertRaisesRegex(ValueError, 'inconsistent SPIR-V buffer member offsets'):
+            self.generate()
+
+    def test_bad_record_stride(self):
+        root, _ = self.module.record(0, 'BufferList')
+        array = next(k for k, v in self.module.runtime_arrays.items() if v == root)
+        self.module.decorations[array][6] = (12,)
+        with self.assertRaisesRegex(ValueError, r'buffer stride 12 differs from C\+\+ stride 16'):
+            self.generate()
+
+    def test_missing_matrix_order(self):
+        root, _ = self.module.record(1, 'Basis')
+        del self.module.members[root, 0][7]
+        with self.assertRaisesRegex(ValueError, 'Basis.rows: missing SPIR-V matrix layout'):
+            self.generate()
 
 
 class Diagnostics(unittest.TestCase):

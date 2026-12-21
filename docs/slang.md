@@ -48,6 +48,34 @@ recorder.dispatch({64 / fill::thread_group_size[0], 1, 1});
 
 运行时编译与离线编译都使用标量布局，矩阵默认列主序。`ShaderMatrix` 用 `matrix(row, column)` 访问，索引顺序和 Slang 的 `matrix[row][column]` 一致。Slang JSON 不含显式主序，生成器从对应 SPIR-V 参数块读取矩阵装饰，检查步长；无法取得装饰时不猜测。见[运行时与离线读回测试](../tests/slang_layout/main.cpp)。
 
+## 单独导出缓冲区结构体
+
+只需要 C++ 数据布局时，无需为每个结构体编写 Shader 入口或把它塞进 Push Data。在可被 `#include` 的 Slang 文件中声明类型，然后显式列出要导出的缓冲区元素：
+
+```slang
+// records.slang
+struct Particle { float3 position; float mass; };
+struct Simulation { Particle* particles; uint count; };
+```
+
+```cmake
+hatsune_generate_shader_types(my_app SOURCE records.slang TYPES Particle Simulation)
+```
+
+```cpp
+#include <hatsune_shaders/records.hpp>
+namespace gpu = hatsune::shaders::records;
+std::array<gpu::Particle, 2> particles{};
+particles[1].position = {1.f, 2.f, 3.f};
+gpu::Simulation simulation{.particles = device.device_address(buffer).value(), .count = 2};
+```
+
+`NAME` 默认为文件名去掉 `.slang`，可以显式覆盖；同一目标的类型导出和入口编译使用不同的 `NAME`。`DEFINES`、`INCLUDE_DIRECTORIES` 和 include 依赖跟踪与 `hatsune_compile_shader` 一致。**使用这些结构的入口必须用相同的布局选项和宏定义编译**。这项功能只依赖构建时的 `slangc` 和 Python，不要求链接 `shader_manager`。
+
+- `TYPES` 接受不带命名空间的具名结构体。按值嵌套的结构体自动生成并去重；指针映射为 `hatsune::DeviceAddress`，不会隐式导出指针目标。上例若只列 `Simulation`，不会生成 `Particle`。支持的字段类型与 Push Data 相同，但缓冲区记录没有 256 字节上限。
+- 构建时生成一个只用于反射的计算入口，把每个类型作为 `RWStructuredBuffer` 元素。生成器按绑定定位 SPIR-V 中的记录，核对字段偏移、矩阵主序和记录数组步长，包括尾部填充。最终接口只有 `.hpp`，不需要运行这个入口，也不占用应用的描述符。见[实际设备指针读回](../tests/slang_layout)。
+- 这是构建时布局校验，不是运行时指针追踪。修改共享类型后需要重新构建宿主和依赖它的着色器。使用 TaskGraph 时仍需声明指针引用的缓冲区和纹理访问。
+
 ## 运行时编译与布局校验
 
 运行时编译需要链接 `hatsune::shader_manager`，生成的头文件只需选用布局版本。将同一计算入口的 `push_layout`、`thread_group_size` 和 `push_data_size` 一起传给 `PipelineManager`，并保持编译宏与构建期一致。
