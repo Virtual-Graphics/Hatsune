@@ -1,3 +1,4 @@
+add_subdirectory(memory_arena)
 add_subdirectory(sbt_layout)
 add_subdirectory(device_properties)
 add_subdirectory(managed_handles)

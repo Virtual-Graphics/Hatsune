@@ -4,6 +4,10 @@
 #error MOST NOT INCLUDE VULKAN H BEFORE THIS FILE!
 #endif
 
+#include <bit>
+#include <limits>
+#include <new>
+#include <stdexcept>
 #include <unordered_map>
 #include <mutex>
 #include <shared_mutex>
@@ -179,17 +183,15 @@ namespace hatsune
         std::string_view name = {};
 
         MemoryArena() = default;
+        MemoryArena(MemoryArena const &) = delete;
+        auto operator=(MemoryArena const &) -> MemoryArena & = delete;
+
         MemoryArena(std::string_view name, u64 a_size)
         {
-            a_size = std::max<uint64_t>(sizeof(u8) * name.size() + 1ull, a_size);
-            this->owned_memory = static_cast<u8*>(::operator new[](a_size, std::align_val_t(alignof(void*))));
-            this->owned_memory_count += 1ull;
-            this->memory = this->owned_memory;
-            this->current_memory_size = a_size;
-            this->total_size = this->current_memory_size;
-            this->current_memory_used_size = sizeof(void*);
-            this->total_used_size = this->current_memory_used_size;
-            *reinterpret_cast<void**>(this->owned_memory) = nullptr;
+            // Every owned block starts with a link to the preceding block.
+            if (name.size() > MAX_SIZE - sizeof(void *) - 1)
+                throw std::bad_alloc{};
+            append_block(std::max<u64>(a_size, sizeof(void *) + name.size() + 1));
             this->name = allocate_copy_string(name);
         }
         MemoryArena(std::string_view name, std::span<u8> external_memory)
@@ -198,8 +200,6 @@ namespace hatsune
             this->memory = external_memory.data();
             this->current_memory_size = external_memory.size();
             this->total_size = this->current_memory_size;
-            this->current_memory_used_size = 0ull;
-            this->total_size = 0ull;
             this->name = allocate_copy_string(name);
         }
         ~MemoryArena()
@@ -225,47 +225,41 @@ namespace hatsune
 
         auto allocate(u64 a_size, u64 a_align, u64 a_count = 1u) -> u8 *
         {
-            if (a_count == 0)
-            {
+            if (a_count == 0 || a_size == 0)
                 return nullptr;
-            }
-            u64 const new_used_size = align_up(this->current_memory_used_size, a_align) + a_size * a_count;
+            if (!std::has_single_bit(a_align) || a_align > MAX_SIZE)
+                throw std::invalid_argument("MemoryArena requires a power-of-two alignment");
+            if (a_count > MAX_SIZE / a_size)
+                throw std::bad_array_new_length{};
+            u64 const bytes = a_size * a_count;
 
-            if (new_used_size > this->current_memory_size)
+            // Align the address, not just the offset: external storage can start
+            // at any byte, and the payload can be more aligned than the block.
+            auto find_space = [&]() -> u8 *
             {
-                auto allow_growing = this->owned_memory != nullptr;
-                if (!allow_growing)
-                {
-                    HATSUNE_ASSERT(
-                        false,
-                        std::format(
-                            "MemoryArena \"{}\" ran out of memory (missing_size: {}, total_size: {}, used_size: {}) while trying to allocate: {} (align: {})!",
-                            this->name, new_used_size - this->current_memory_used_size, this->current_memory_size, this->current_memory_used_size, a_size * a_count, a_align));
+                usize space = current_memory_size - current_memory_used_size;
+                if (space < bytes)
                     return nullptr;
-                }
-                else
-                {
-                    auto previous_memory = this->owned_memory;
-                    auto new_memory_size = std::max(this->current_memory_size * 4ull, a_size * a_count * 2ull + sizeof(void*));
-                    auto new_memory = static_cast<u8*>(::operator new[](new_memory_size, std::align_val_t(alignof(void*))));
+                void * cursor = memory + current_memory_used_size;
+                return static_cast<u8 *>(std::align(a_align, bytes, cursor, space));
+            };
 
-                    this->previous_memory_size += this->current_memory_size;
-                    this->current_memory_size = new_memory_size;
-                    this->current_memory_used_size = sizeof(void*);
-                    this->owned_memory_count += 1ull;
-                    this->owned_memory = new_memory;
-                    this->memory = new_memory;
-                    this->total_size = this->previous_memory_size + new_memory_size;
-
-                    *reinterpret_cast<void**>(new_memory) = reinterpret_cast<void*>(previous_memory);
-                }
+            auto * allocation = find_space();
+            if (!allocation)
+            {
+                if (!owned_memory)
+                    throw std::bad_alloc{}; // External storage cannot grow.
+                u64 const overhead = sizeof(void *) + a_align - 1;
+                if (bytes > (MAX_SIZE - overhead) / 2 || current_memory_size > MAX_SIZE / 4)
+                    throw std::bad_alloc{};
+                append_block(std::max(current_memory_size * 4, overhead + bytes * 2));
+                allocation = find_space(); // New base address and a fresh block header.
             }
 
-            auto new_allocation = this->memory + this->current_memory_used_size;
-            this->current_memory_used_size = new_used_size;
-            this->total_used_size = this->previous_memory_size + this->current_memory_used_size;
-            this->allocations_made += 1;
-            return new_allocation;
+            current_memory_used_size = static_cast<u64>(allocation - memory) + bytes;
+            total_used_size = previous_memory_size + current_memory_used_size;
+            ++allocations_made;
+            return allocation;
         }
 
         void clear()
@@ -306,6 +300,8 @@ namespace hatsune
         template <TrivialType T>
         auto allocate_trivial_span(u64 count, u64 alignment = alignof(T)) -> std::span<T>
         {
+            if (alignment < alignof(T))
+                throw std::invalid_argument("MemoryArena alignment is too small for the element type");
             auto alloc = allocate(sizeof(T), alignment, count);
             return std::span<T>{reinterpret_cast<T *>(alloc), count};
         }
@@ -325,9 +321,28 @@ namespace hatsune
         auto allocate_copy_string(std::string_view sv) -> std::string_view
         {
             auto alloc = allocate_trivial_span<char>(sv.size() + 1u);
-            std::memcpy(alloc.data(), sv.data(), sv.size());
+            // clear() can copy the arena name back onto itself.
+            if (!sv.empty())
+                std::memmove(alloc.data(), sv.data(), sv.size());
             alloc.data()[sv.size()] = 0u; // makes debugger happy, it does not understand string view.
             return std::string_view{alloc.data(), alloc.size() - 1u};
+        }
+
+    private:
+        static constexpr u64 MAX_SIZE = std::numeric_limits<usize>::max();
+
+        void append_block(u64 size)
+        {
+            if (size > MAX_SIZE - total_size)
+                throw std::bad_alloc{};
+            auto * block = static_cast<u8 *>(::operator new[](size, std::align_val_t(alignof(void *))));
+            *reinterpret_cast<void **>(block) = owned_memory;
+            owned_memory = memory = block;
+            ++owned_memory_count;
+            previous_memory_size = total_size;
+            current_memory_size = size;
+            current_memory_used_size = sizeof(void *);
+            total_size += size;
         }
     };
 

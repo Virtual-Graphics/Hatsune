@@ -38,7 +38,9 @@ auto main() -> int
     int calls = 0;
     bool valid = true;
     {
-        auto graph = hs::TaskGraph({.device = device, .default_queue = queue, .name = "mip replay"});
+        // Force arena growth while recording. Names and attachment records from
+        // earlier blocks must survive compilation and all three executions.
+        auto graph = hs::TaskGraph({.device = device, .task_memory_pool_size = 32, .default_queue = queue, .name = "mip replay"});
         auto const slice = graph.register_image(external).mips(1, 2);
         auto task = hs::ComputeTask(std::string{"mips"});
         task.samples(hs::ImageViewType::REGULAR_2D, slice).as_mip_array();

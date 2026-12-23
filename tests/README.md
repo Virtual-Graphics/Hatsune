@@ -9,7 +9,7 @@
 ```sh
 ctest --preset hatsune -LE example  # 只运行 Hatsune 框架测试
 ctest --preset hatsune -L example   # 只运行示例测试
-ctest --preset hatsune -LE gpu  # SBT 和代码生成的 CPU 测试
+ctest --preset hatsune -LE gpu  # 内存分配、SBT 和代码生成的 CPU 测试
 ctest --preset hatsune -L offline -V  # 不加载运行时 Slang 编译器
 ctest --preset hatsune -L rt -V # 显式命令与 TaskGraph 光追回归
 ctest --preset hatsune -L mesh -V # Mesh/Task 绘制与地形网格簇剔除对照
@@ -27,6 +27,7 @@ VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 ctest --
 - [Slang + TaskGraph](slang_task_graph/main.cpp)：覆盖设备地址、Bindless `BufferId`、存储图像 `ImageViewId`，同时测试运行时编译和离线 SPIR-V。GPU 写入并复制 64 个整数，CPU 逐项检查 `3 * i + 39`。
 - [Slang 诊断](slang_diagnostics/main.cpp)：拒绝错误扩展名、缺失源码、缺失入口和不匹配的着色器阶段，随后继续编译有效入口。
 - [SBT 布局](sbt_layout/main.cpp)：乱序着色器组、多个 RayGen、空区域和记录偏移边界，不依赖 GPU。
+- [CPU 内存池](memory_arena/main.cpp)：验证名称与类型化记录混合分配、非对齐外部缓冲区、扩容和清空复用；[TaskGraph 回放](task_graph_replay/main.cpp) 还会用很小的初始内存池强制扩容。
 - [上传内存](ring_buffer/main.cpp)：通过时间线信号量分批放行 GPU 提交，验证回绕和回收行为。
 - [队列提交](task_graph_submission/main.cpp)：手动提交、图执行和后续 GPU 提交之间的依赖。
 - [Slang 热重载](slang_reload/main.cpp)：不兼容的参数布局或工作组变更不能替换有效管线。
